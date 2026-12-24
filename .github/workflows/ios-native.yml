@@ -1,0 +1,104 @@
+# The native iPhone and iPad app, on GitHub's Mac machines: build, tests,
+# screenshots, and an app file to install (nobody needs a Mac for this).
+name: Native iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, v5-reader, v5-ios-reader, v5-ios-app]
+    paths:
+      - "neuropal-ios/**"
+      - ".github/workflows/ios-native.yml"
+
+concurrency:
+  group: ios-native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Build and photograph
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: brew install --quiet xcodegen
+      - name: Build for the simulator
+        working-directory: neuropal-ios
+        run: |
+          xcodegen generate --quiet
+          set +e
+          xcodebuild -project NeuroPal.xcodeproj -scheme NeuroPal -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            build > build.log 2>&1
+          RC=$?
+          # Our own errors and warnings first; the whole log only when that says nothing.
+          grep -E "(error|warning): " build.log | grep -v "SourcePackages/checkouts" | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -120
+          [ $RC -eq 0 ] && echo "BUILD OK" || { echo "BUILD FAILED"; grep -qE "error: " build.log || tail -60 build.log; }
+          exit $RC
+      - name: The widget extension is embedded
+        run: test -x neuropal-ios/build/Build/Products/Debug-iphonesimulator/NeuroPal.app/PlugIns/NeuroPalWidgets.appex/NeuroPalWidgets
+      - name: Screenshots
+        run: neuropal-ios/scripts/ci-shots.sh neuropal-ios/build/Build/Products/Debug-iphonesimulator/NeuroPal.app shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  core:
+    name: Core tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: |
+          set +e
+          swift test --package-path neuropal-ios/Packages/NeuroPalCore > test.log 2>&1
+          RC=$?
+          grep -E "(error|warning): |recorded an issue|failed after|Fatal error" test.log | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -120
+          grep -E "Test run with|Executed [0-9]+ tests?" test.log
+          exit $RC
+
+  device:
+    name: App file for a real iPhone (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: brew install --quiet xcodegen
+      # Release, for real devices. Without a signature: whoever installs it
+      # signs it with their own Apple ID (neuropal-ios/README.md).
+      - name: Build
+        working-directory: neuropal-ios
+        run: |
+          xcodegen generate --quiet
+          set +e
+          xcodebuild -project NeuroPal.xcodeproj -scheme NeuroPal -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1
+          RC=$?
+          grep -E "error: " build.log | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -60
+          [ $RC -eq 0 ] || exit $RC
+          mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/NeuroPal.app out/Payload/
+          test -x out/Payload/NeuroPal.app/PlugIns/NeuroPalWidgets.appex/NeuroPalWidgets
+          cd out && zip -qry NeuroPal-unsigned.ipa Payload && ls -la NeuroPal-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeuroPal-unsigned-ipa
+          path: neuropal-ios/out/NeuroPal-unsigned.ipa
+          retention-days: 30

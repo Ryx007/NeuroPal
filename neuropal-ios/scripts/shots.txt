@@ -1,0 +1,13 @@
+# name | devices | appearance | text size | wait | launch arguments (see NeuroPal/LaunchOptions.swift)
+01-signin      | iphone      | dark       | large | 4 | -NPMock 1 -NPSignedOut 1
+02-home        | iphone,ipad | dark       | large | 4 | -NPMock 1 -NPScreen home
+03-library     | iphone,ipad | dark       | large | 4 | -NPMock 1 -NPScreen library
+04-reader      | iphone,ipad | dark       | large | 5 | -NPMock 1 -NPScreen reader
+05-pal         | iphone      | dark       | large | 4 | -NPMock 1 -NPScreen pal
+06-calm        | iphone      | dark       | large | 4 | -NPMock 1 -NPScreen calm
+07-settings    | iphone,ipad | dark       | large | 4 | -NPMock 1 -NPScreen settings
+08-widgets     | iphone      | dark       | large | 4 | -NPMock 1 -NPScreen widgets
+11-home        | iphone      | light      | large | 4 | -NPMock 1 -NPScreen home -NPSkin classic -NPClassicTheme light
+12-library     | iphone      | light      | large | 4 | -NPMock 1 -NPScreen library -NPSkin classic -NPClassicTheme light
+13-reader      | iphone      | light      | large | 5 | -NPMock 1 -NPScreen reader -NPSkin classic -NPClassicTheme light
+21-home-large  | iphone      | dark       | accessibility-extra-large | 4 | -NPMock 1 -NPScreen home
