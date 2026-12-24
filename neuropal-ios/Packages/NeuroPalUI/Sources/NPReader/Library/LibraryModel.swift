@@ -113,12 +113,16 @@ final class LibraryModel {
 
     func setFinished(_ list: [NPDocument], _ finished: Bool, _ api: any NeuroPalAPI) {
         chosen = nil
-        let before = list.map { ($0.id, $0.readingProgress ?? 0) }
-        for d in list { place(d.id, finished ? ReadingProgressUpdate(progress: 1) : ReadingProgressUpdate(progress: 0, lastWordIndex: 0, lastPage: 0), api) }
+        let update = finished ? ReadingProgressUpdate(progress: 1) : ReadingProgressUpdate(progress: 0, lastWordIndex: 0, lastPage: 0)
+        for d in list { place(d.id, update, api) }
         let what = list.count == 1 ? "“\(list[0].title)”" : "\(list.count) documents"
-        toast = Toast(text: finished ? "\(what) marked as finished." : "\(what) marked as unread.", undo: !finished ? nil : { [weak self] in
-            before.forEach { self?.place($0.0, ReadingProgressUpdate(progress: $0.1), api) }
-        })
+        guard finished else {
+            toast = Toast(text: "\(what) marked as unread.")
+            return
+        }
+        toast = Toast(text: "\(what) marked as finished.") { [weak self] in
+            for d in list { self?.place(d.id, ReadingProgressUpdate(progress: d.readingProgress ?? 0), api) }
+        }
     }
 
     private func place(_ id: String, _ update: ReadingProgressUpdate, _ api: any NeuroPalAPI) {

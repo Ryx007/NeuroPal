@@ -414,19 +414,6 @@ private extension StubURLProtocol.Reply {
     static var html: Self { .json(200, "<!doctype html><title>Sign in to Wi-Fi</title>", headers: ["Content-Type": "text/html"]) }
 }
 
-/// Counts calls from any thread.
-final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var n = 0
-    /// How many there were before this one.
-    func next() -> Int {
-        lock.withLock {
-            defer { n += 1 }
-            return n
-        }
-    }
-}
-
 @Suite("Pictures and files")
 struct PictureTests {
     @Test func aBusyServerIsAskedAgainForAPage() async throws {

@@ -136,10 +136,9 @@ public enum BookFiles {
         guard let url = URL(string: address) else { return nil }
         let path = url.path.split(separator: "/").map(String.init)
         guard let at = path.firstIndex(of: "epub") else { return nil }
-        var file = path[(at + 1)...]
-        if file.first == "t", file.count > 2 { file = file.dropFirst(2) }
-        guard let chapter = chapters.firstIndex(of: file.joined(separator: "/")) ?? chapters.firstIndex(where: { $0.removingPercentEncoding == file.joined(separator: "/") })
-        else { return nil }
+        // "epub/<file>", or with a pass "epub/t/<pass>/<file>"
+        let names = [path[(at + 1)...], path[(at + 1)...].first == "t" ? path[(at + 1)...].dropFirst(2) : []].map { $0.joined(separator: "/") }
+        guard let chapter = chapters.firstIndex(where: { names.contains($0) || names.contains($0.removingPercentEncoding ?? $0) }) else { return nil }
         let anchor = url.fragment?.removingPercentEncoding ?? url.fragment
         return (chapter, anchor?.isEmpty == false ? anchor : nil)
     }
