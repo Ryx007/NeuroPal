@@ -98,6 +98,8 @@ public enum PageCommand: Sendable {
     case line(Int)
     case find(chapter: Int, text: String, ref: Int)
     case math(script: String, css: String)
+    /// Lets go of the selection.
+    case clear
     case focus
 }
 
@@ -198,6 +200,7 @@ extension PageCommand: Encodable {
             try type("mathKit")
             try c.encode(script, forKey: "script")
             try c.encode(css, forKey: "css")
+        case .clear: try type("clear")
         case .focus: try type("focus")
         }
     }

@@ -134,6 +134,11 @@ public struct ReadingAnnotation: Sendable, Equatable, Identifiable, Hashable {
                           createdAt: createdAt, updatedAt: updatedAt)!
     }
 
+    func moved(to start: Int, _ end: Int, updatedAt: String) -> ReadingAnnotation {
+        ReadingAnnotation(id: id, kind: kind.rawValue, wordStart: Double(start), wordEnd: Double(end), color: color?.rawValue, excerpt: excerpt, note: note,
+                          page: page, createdAt: createdAt, updatedAt: updatedAt)!
+    }
+
     func deleted(at now: String) -> ReadingAnnotation {
         let at = ReadingStamp.later(now, than: stamp)
         return ReadingAnnotation(id: id, kind: kind.rawValue, wordStart: nil, createdAt: createdAt, updatedAt: at, deletedAt: at)!
@@ -275,6 +280,20 @@ public enum ReadingAnnotations {
 
     public static func delete(_ items: [ReadingAnnotation], id: String, now: String) -> [ReadingAnnotation] {
         items.map { $0.id == id && !$0.isDeleted ? $0.deleted(at: now) : $0 }
+    }
+
+    /// After a text was processed again: highlights whose words are somewhere
+    /// else now go there. Nil when all of them are where they were.
+    /// - Parameter words: the text document's words.
+    public static func reanchored(_ items: [ReadingAnnotation], words: [String], now: String) -> [ReadingAnnotation]? {
+        var changed = false
+        let next = items.map { a -> ReadingAnnotation in
+            guard !a.isDeleted, a.kind == .highlight,
+                  let at = ReadingText.reanchor(words, start: a.wordStart, end: a.wordEnd, excerpt: a.excerpt), at.moved else { return a }
+            changed = true
+            return a.moved(to: at.start, at.end, updatedAt: ReadingStamp.later(now, than: a.stamp))
+        }
+        return changed ? sorted(next) : nil
     }
 
     /// The bookmarks on what is in view (positions, both ends included).

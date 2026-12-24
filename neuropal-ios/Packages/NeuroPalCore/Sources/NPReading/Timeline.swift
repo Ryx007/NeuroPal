@@ -144,17 +144,24 @@ public struct ReadingPages: Sendable, Equatable {
         !label.isEmpty && label.utf8.allSatisfy { (48...57).contains($0) } ? Int(label) : nil
     }
 
-    /// The label of the page a position is on: "12", "xiv".
-    public func label(at position: Int) -> String {
+    /// Which page a position is on, counted from 0 (to tell near from far;
+    /// what the person reads is `label`).
+    public func ordinal(at position: Int) -> Int {
         let o = timeline.offset(of: position)
-        guard isReal else { return String(min(max(o / Self.wordsPerPage + 1, 1), count)) }
+        guard isReal else { return min(max(o / Self.wordsPerPage, 0), count - 1) }
         var lo = 0
         var hi = anchors.count - 1
         while lo < hi {
             let mid = (lo + hi + 1) / 2
             if anchors[mid].offset <= o { lo = mid } else { hi = mid - 1 }
         }
-        return anchors[lo].label
+        return lo
+    }
+
+    /// The label of the page a position is on: "12", "xiv".
+    public func label(at position: Int) -> String {
+        let n = ordinal(at: position)
+        return isReal ? anchors[n].label : String(n + 1)
     }
 
     /// "Page 12 of 210"

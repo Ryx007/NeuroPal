@@ -1,10 +1,15 @@
 // What is kept on this device: opened documents (docs/READER-UX.md §6: the
 // last 20, up to 200 MB, the longest unopened first out), their covers, the
 // place in each and its marks. The app's own folder, not in backups,
-// readable once the phone was unlocked, emptied at sign-out.
+// readable once the phone was unlocked.
 //
-// Reads and writes files where it is called: never on the main thread, but
-// for the small ones (a place).
+// A shelf belongs to one signed-in time. When that ends (`end`) it takes
+// nothing more, whoever still holds it: a reader that is just closing, a
+// download on its way. The next one gets a new folder, and `removeOthers`
+// deletes what is left of the old.
+//
+// Making a shelf touches no file. Everything else reads and writes where it
+// is called: never on the main thread, but for the small ones (a place).
 import Foundation
 
 public final class DocumentShelf: @unchecked Sendable {
@@ -42,15 +47,29 @@ public final class DocumentShelf: @unchecked Sendable {
     let maxDocuments: Int
     let maxBytes: Int
     private let lock = NSRecursiveLock()
+    private var prepared = false
+    private var ended = false
 
     public init(root: URL, maxDocuments: Int = 20, maxBytes: Int = 200 << 20) {
         self.root = root
         self.maxDocuments = maxDocuments
         self.maxBytes = maxBytes
-        prepare()
+    }
+
+    /// The session is over: from now on nothing is kept or found here.
+    public func end() { lock.withLock { ended = true } }
+    public var isOver: Bool { lock.withLock { ended } }
+
+    /// Deletes every shelf under `base` but the one that is used now.
+    public static func removeOthers(in base: URL, but name: String?) {
+        for old in (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [] where old != name {
+            try? FileManager.default.removeItem(at: base.appendingPathComponent(old))
+        }
     }
 
     private func prepare() {
+        guard !prepared else { return }
+        prepared = true
         var folder = root
         #if os(iOS)
         let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
@@ -81,6 +100,8 @@ public final class DocumentShelf: @unchecked Sendable {
     private func url(_ parts: String...) -> URL { parts.reduce(root) { $0.appendingPathComponent(Self.safe($1)) } }
 
     private func write(_ data: Data, to file: URL) -> Bool {
+        guard !ended else { return false }
+        prepare()
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         #if os(iOS)
         let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
@@ -90,9 +111,9 @@ public final class DocumentShelf: @unchecked Sendable {
         return (try? data.write(to: file, options: options)) != nil
     }
 
-    private func read<T: Decodable>(_ type: T.Type, _ file: URL) -> T? {
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(type, from: $0) }
-    }
+    private func bytes(_ file: URL) -> Data? { isOver ? nil : try? Data(contentsOf: file) }
+
+    private func read<T: Decodable>(_ type: T.Type, _ file: URL) -> T? { bytes(file).flatMap { try? JSONDecoder().decode(type, from: $0) } }
 
     private func save(_ value: some Encodable, to file: URL) {
         if let data = try? JSONEncoder().encode(value) { _ = write(data, to: file) }
@@ -141,7 +162,7 @@ public final class DocumentShelf: @unchecked Sendable {
     public func setKept(_ id: String, _ kept: Bool) { change(id) { $0.kept = kept } }
     public func setComplete(_ id: String) { change(id) { $0.complete = true } }
 
-    public func data(_ id: String, _ name: String) -> Data? { try? Data(contentsOf: url("documents", id, name)) }
+    public func data(_ id: String, _ name: String) -> Data? { bytes(url("documents", id, name)) }
 
     /// Keeps a file of a document that was opened. False when it isn't here (any more) or there is no room.
     @discardableResult
@@ -186,14 +207,6 @@ public final class DocumentShelf: @unchecked Sendable {
         }
     }
 
-    /// Signed out: nothing of the account stays.
-    public func removeAll() {
-        lock.withLock {
-            try? FileManager.default.removeItem(at: root)
-            prepare()
-        }
-    }
-
     // MARK: Places, marks, decks, covers
 
     private func kept<T: Decodable>(_ folder: String, _ id: String, _ type: T.Type) -> T? { lock.withLock { read(type, url(folder, id)) } }
@@ -206,6 +219,10 @@ public final class DocumentShelf: @unchecked Sendable {
     public func deck(_ id: String) -> StudyDeck? { kept("decks", id, StudyDeck.self) }
     public func saveDeck(_ id: String, _ deck: StudyDeck) { keep("decks", id, deck) }
 
+    /// A small list of the account (the library as it was last seen).
+    public func list(_ name: String) -> Data? { bytes(url("lists", name)) }
+    public func saveList(_ name: String, _ data: Data) { lock.withLock { _ = write(data, to: url("lists", name)) } }
+
     /// Documents whose place or marks the server hasn't got.
     public func waiting() -> [String] {
         lock.withLock {
@@ -215,7 +232,7 @@ public final class DocumentShelf: @unchecked Sendable {
     }
 
     /// - Parameter version: a cover belongs to one state of the document.
-    public func cover(_ id: String, version: String) -> Data? { try? Data(contentsOf: url("covers", id, version)) }
+    public func cover(_ id: String, version: String) -> Data? { bytes(url("covers", id, version)) }
 
     public func saveCover(_ id: String, version: String, _ data: Data) {
         lock.withLock {

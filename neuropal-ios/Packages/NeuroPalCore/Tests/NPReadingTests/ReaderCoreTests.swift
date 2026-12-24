@@ -109,6 +109,7 @@ private func object(_ json: String) -> [String: Any] { try! JSONSerialization.js
     #expect(epub.screen(ReadingPosition.pack(chapter: 2, word: 9)) == (2, 9))
     #expect(epub.screen(ReadingPosition.pack(chapter: 9, word: 9)) == (3, 0))
     #expect(epub.end == ReadingPosition.pack(chapter: 3, word: 39))
+    #expect(epub.pages.ordinal(at: 0) == 0 && epub.pages.ordinal(at: epub.end) == 1)
     #expect(epub.spokenPlace(ReadingPosition.pack(chapter: 1, word: 0)) == "Page 1 of 2, First")
 
     var limits = TextDocument.Limits()
@@ -197,6 +198,16 @@ private func bookmark(_ id: String, _ word: Double, _ at: String) -> ReadingAnno
     #expect(try JSONDecoder().decode(MarksState.self, from: odd).items.map(\.id) == ["a"])
 }
 
+@Test func highlightsFollowTheirWords() {
+    let words = "One two three four five six seven eight".split(separator: " ").map(String.init)
+    let at = "2026-12-24T12:00:00.000Z"
+    let mark = ReadingAnnotation(id: "h", kind: "highlight", wordStart: 2, wordEnd: 3, color: "blue", excerpt: "three four", note: "n", createdAt: at)!
+    #expect(ReadingAnnotations.reanchored([mark], words: words, now: at) == nil)
+    let moved = ReadingAnnotations.reanchored([mark, bookmark("b", 1, at)], words: ["A", "new", "line"] + words, now: at)
+    #expect(moved?.first { $0.id == "h" }.map { [$0.wordStart, $0.wordEnd] } == [5, 6])
+    #expect(moved?.first { $0.id == "h" }?.note == "n" && moved!.first { $0.id == "h" }!.updatedAt > at)
+}
+
 // MARK: - On this device
 
 private func shelf(_ body: (DocumentShelf) throws -> Void) rethrows {
@@ -238,7 +249,7 @@ private func shelf(_ body: (DocumentShelf) throws -> Void) rethrows {
     }
 }
 
-@Test func placesAndMarksOutliveTheTextAndGoWithTheAccount() {
+@Test func placesAndMarksOutliveTheText() {
     shelf { s in
         let at = "2026-12-24T12:00:00.000Z"
         s.open("a", version: "1", title: "A")
@@ -253,11 +264,36 @@ private func shelf(_ body: (DocumentShelf) throws -> Void) rethrows {
         #expect(s.cover("a", version: "1") == Data([1]) && s.cover("a", version: "2") == nil)
         s.trimCovers(keeping: ["b"])
         #expect(s.cover("a", version: "1") == nil)
-        s.removeAll()
-        #expect(s.waiting().isEmpty && s.entries().isEmpty)
-        s.open("a", version: "1", title: "A")
-        #expect(s.entry("a") != nil)
     }
+}
+
+/// Signing out: also with a reader still open, and a download on its way.
+@Test func nothingOfTheAccountStays() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("np-shelves-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: base) }
+    let at = "2026-12-24T12:00:00.000Z"
+    let place = DocumentShelf.Place(place: .init(position: 7, at: at), progress: 0.5, lastWordIndex: 7, lastPage: 1, unsent: true)
+    let first = DocumentShelf(root: base.appendingPathComponent("one"))
+    // Making one touches nothing.
+    #expect(!FileManager.default.fileExists(atPath: base.path))
+    first.open("a", version: "1", title: "A")
+    first.store("a", "text", Data("private".utf8))
+    first.savePlace("a", place)
+    #expect(first.place("a") == place)
+
+    first.end()
+    let second = DocumentShelf(root: base.appendingPathComponent("two"))
+    second.savePlace("b", place)
+    // What still holds the old one can't write any more, before or after it is deleted.
+    first.savePlace("a", place)
+    DocumentShelf.removeOthers(in: base, but: "two")
+    first.open("a", version: "1", title: "A")
+    first.savePlace("a", place)
+    first.saveCover("a", version: "1", Data([1]))
+    #expect(!first.store("a", "text", Data("private".utf8)))
+    #expect(first.isOver && first.place("a") == nil && first.entries().isEmpty && first.waiting().isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: base.path) == ["two"])
+    #expect(second.place("b") == place)
 }
 
 @Test func namesNeverLeaveTheShelf() {

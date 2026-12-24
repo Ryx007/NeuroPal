@@ -11,10 +11,16 @@ public final class ReaderSettingsStore {
     public var settings: ReaderSettings { didSet { if settings != oldValue { save() } } }
     /// What the voice does with an equation.
     public var equations: SpokenText.Equations { didSet { if equations != oldValue { save() } } }
+    /// The voice chosen for each language ("en" → its identifier).
+    public var voices: [String: String] { didSet { if voices != oldValue { save() } } }
+    /// Keys without a modifier (B, T, …) on a hardware keyboard.
+    public var singleKeys: Bool { didSet { if singleKeys != oldValue { save() } } }
 
     private struct Stored: Codable {
         var settings: ReaderSettings
         var equations: SpokenText.Equations?
+        var voices: [String: String]?
+        var singleKeys: Bool?
     }
 
     /// What earlier versions kept beside the voice (`AppPreferences`).
@@ -32,13 +38,11 @@ public final class ReaderSettingsStore {
     /// - Parameter defaults: nil keeps everything in memory (previews, screenshots, tests).
     public init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
-        if let data = defaults?.data(forKey: Self.key), let s = try? JSONDecoder().decode(Stored.self, from: data) {
-            settings = s.settings
-            equations = s.equations ?? .name
-        } else {
-            settings = Self.migrated(defaults?.data(forKey: "np.preferences.v1"))
-            equations = .name
-        }
+        let s = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
+        settings = s?.settings ?? Self.migrated(defaults?.data(forKey: "np.preferences.v1"))
+        equations = s?.equations ?? .name
+        voices = s?.voices ?? [:]
+        singleKeys = s?.singleKeys ?? true
     }
 
     static func migrated(_ data: Data?) -> ReaderSettings {
@@ -61,7 +65,7 @@ public final class ReaderSettingsStore {
     }
 
     private func save() {
-        guard let defaults, let data = try? JSONEncoder().encode(Stored(settings: settings, equations: equations)) else { return }
+        guard let defaults, let data = try? JSONEncoder().encode(Stored(settings: settings, equations: equations, voices: voices, singleKeys: singleKeys)) else { return }
         defaults.set(data, forKey: Self.key)
     }
 }
