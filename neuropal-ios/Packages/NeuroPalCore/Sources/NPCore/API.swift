@@ -61,6 +61,12 @@ public protocol NeuroPalAPI: AnyObject, Sendable {
     func palBreakdown(task: String) async throws -> PalBreakdown
     func palChat(message: String, context: PalChatContext?) async throws -> PalChatReply
     func clearPalChat() async throws
+
+    // MARK: Day (HTTP/HTTPNeuroPalAPI+Day.swift)
+    /// Sends this device's day and returns the merged one (docs/DAY-SYNC.md
+    /// §3). A 401 is thrown as `.server(status: 401)` and never ends the
+    /// session: this runs in the background.
+    func syncDay(_ day: JSONValue) async throws -> JSONValue
 }
 
 public extension NeuroPalAPI {
@@ -149,4 +155,9 @@ public enum NPDateFormat {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: date)
     }
+}
+
+public extension NeuroPalAPI {
+    /// Default: a server without day sync.
+    func syncDay(_ day: JSONValue) async throws -> JSONValue { throw APIError.notFound }
 }

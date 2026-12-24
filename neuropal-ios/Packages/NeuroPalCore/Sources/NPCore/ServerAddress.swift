@@ -108,6 +108,12 @@ public enum ServerAddress {
 
     public static func kind(of url: URL) -> Kind { kind(ofHost: url.host ?? "") }
 
+    /// An address iOS asks about before the first request ("find devices on
+    /// your local network"). Tailscale's and this device's own aren't.
+    public static func isOnLocalNetwork(_ url: URL) -> Bool {
+        [.bonjour, .privateNetwork, .linkLocal].contains(kind(of: url))
+    }
+
     /// Plain http:// — nothing on the way is encrypted.
     public static func isUnencrypted(_ url: URL) -> Bool { url.scheme?.lowercased() == "http" }
 

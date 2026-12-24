@@ -308,9 +308,32 @@ struct DeepLinkTests {
         nav.open(.pal(.sit))
         #expect(nav.palOpen && nav.palTool == .sit)
         nav.open(.calm)
-        #expect(nav.calmOpen && !nav.palOpen)
+        #expect(nav.calmOpen && nav.palOpen, "over what is open, which stays underneath")
         nav.open(.tab(.settings))
         #expect(nav.tab == .settings)
+    }
+
+    @MainActor
+    @Test func calmInTheBarOpensTheStepsAndLeavesYouWhereYouWere() async {
+        let nav = AppNavigator()
+        nav.tab = .library
+        nav.tab = .calm
+        #expect(nav.calmOpen)
+        while nav.tab == .calm { await Task.yield() }
+        #expect(nav.tab == .library)
+        #expect(NPTab.allCases.last == .calm, "always the last one")
+    }
+
+    @MainActor
+    @Test func listenStartsOnceAndOnlyWhenAsked() {
+        let nav = AppNavigator()
+        nav.open(.listen(documentID: "d"))
+        #expect(nav.tab == .library && nav.openDocumentID == "d")
+        let (first, second) = (nav.takeListen(), nav.takeListen())
+        #expect(first && !second)
+        nav.open(.listen(documentID: "d"))
+        nav.open(.reader(documentID: "e"))
+        #expect(!nav.takeListen())
     }
 }
 
@@ -333,10 +356,17 @@ struct AccountTracesTests {
         #expect(left == Set(others))
     }
 
-    @Test func theSharedFilesAreTheReadingPositionAndPalsChat() {
-        #expect(AccountTraces.sharedFiles.contains(ReadingSnapshot.fileName))
-        #expect(AccountTraces.sharedFiles.contains("pal-chat.json"))
-        // The day stays: it's the person's, not the account's.
-        #expect(!AccountTraces.sharedFiles.contains("day.json"))
+    /// (Pal's chat goes with DayStore.clearChat, tested on its real file in NPDayTests.)
+    @Test func theReadingPositionGoesTheDayStays() throws {
+        let (reading, day) = (SharedContainer.url(ReadingSnapshot.fileName), SharedContainer.url("day.json"))
+        let hadDay = FileManager.default.fileExists(atPath: day.path)
+        ReadingSnapshot(documentID: "d", title: "A private title", progress: 0.4).save()
+        if !hadDay { try Data("{}".utf8).write(to: day) }
+        defer { if !hadDay { try? FileManager.default.removeItem(at: day) } }
+
+        AccountTraces.remove()
+
+        #expect(!FileManager.default.fileExists(atPath: reading.path))
+        #expect(FileManager.default.fileExists(atPath: day.path), "it's the person's, not the account's")
     }
 }

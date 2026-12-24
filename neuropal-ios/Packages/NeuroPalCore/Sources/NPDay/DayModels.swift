@@ -1,5 +1,5 @@
 import Foundation
-@_exported import NPCore
+import NPCore
 
 /// The nervous-system check-in: green "Okay", yellow "Bit off", red "Overwhelmed".
 /// Never shown by colour alone: every state has a word and a shape
@@ -7,30 +7,12 @@ import Foundation
 public enum NervousState: String, Codable, CaseIterable, Hashable, Sendable {
     case green, yellow, red
 
-    /// The short word (slider, widgets, legends).
+    /// The state's word, the same everywhere.
     public var label: String {
         switch self {
         case .green: return "Okay"
-        case .yellow: return "Bit off"
-        case .red: return "Overwhelmed"
-        }
-    }
-
-    /// The longer words of the Home state buttons.
-    public var buttonLabel: String {
-        switch self {
-        case .green: return "I feel okay"
         case .yellow: return "A bit off"
         case .red: return "Overwhelmed"
-        }
-    }
-
-    /// What VoiceOver says for the state buttons.
-    public var spokenLabel: String {
-        switch self {
-        case .green: return "I feel okay"
-        case .yellow: return "Feeling a bit off"
-        case .red: return "Help, I'm overwhelmed"
         }
     }
 
@@ -114,141 +96,6 @@ public enum PalMood: String, Sendable, Hashable {
     case okay, off, over
 
     public init(_ state: NervousState?) { self = state?.mood ?? .okay }
-}
-
-/// One check-in: the state, the exact slider level, when.
-public struct CheckIn: Codable, Hashable, Sendable, Identifiable {
-    public var id: UUID
-    public var state: NervousState
-    /// 0…1 on the Home slider (nil for a check-in from a button or widget).
-    public var level: Double?
-    public var at: Date
-
-    public init(id: UUID = UUID(), state: NervousState, level: Double? = nil, at: Date = Date()) {
-        self.id = id
-        self.state = state
-        self.level = level
-        self.at = at
-    }
-}
-
-/// A timed anchor in the day (medication, a break, an appointment).
-public struct DayAnchor: Codable, Hashable, Sendable, Identifiable {
-    public enum Status: String, Codable, Sendable { case upcoming, done, skipped }
-
-    public var id: String
-    public var title: String
-    public var subtitle: String?
-    public var hour: Int
-    public var minute: Int
-    /// The ADHD-friendly window either side of the time, in minutes.
-    public var flexMinutes: Int
-    /// The server's Anchor categories (AnchorCategory.all): "medication" |
-    /// "meal" | "movement" | "focus" | "social" | "rest" | "wind-down" | "custom".
-    public var category: String
-    public var status: Status
-
-    public init(id: String = UUID().uuidString, title: String, subtitle: String? = nil, hour: Int, minute: Int,
-                flexMinutes: Int = DayAnchor.defaultFlex, category: String = "custom", status: Status = .upcoming) {
-        self.id = id
-        self.title = title
-        self.subtitle = subtitle
-        self.hour = hour
-        self.minute = minute
-        self.flexMinutes = flexMinutes
-        self.category = category
-        self.status = status
-    }
-
-    /// The server's default window (windowMinutesBefore/After = 30).
-    public static let defaultFlex = 30
-    /// Windows the editor offers, in minutes (0 = exactly on time).
-    public static let flexChoices = [0, 10, 15, 30, 45, 60, 90, 120]
-
-    /// Minutes after midnight.
-    public var minuteOfDay: Int { hour * 60 + minute }
-
-    /// "08:30"
-    public var clock: String { String(format: "%02d:%02d", hour, minute) }
-
-    public var kind: AnchorCategory { AnchorCategory.of(category) }
-
-    enum CodingKeys: String, CodingKey { case id, title, subtitle, hour, minute, flexMinutes, category, status }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
-        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
-        subtitle = try? c.decodeIfPresent(String.self, forKey: .subtitle)
-        hour = min(23, max(0, (try? c.decodeIfPresent(Int.self, forKey: .hour)) ?? 9))
-        minute = min(59, max(0, (try? c.decodeIfPresent(Int.self, forKey: .minute)) ?? 0))
-        flexMinutes = min(240, max(0, (try? c.decodeIfPresent(Int.self, forKey: .flexMinutes)) ?? Self.defaultFlex))
-        category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? "custom"
-        status = (try? c.decodeIfPresent(Status.self, forKey: .status)) ?? .upcoming
-    }
-}
-
-/// An anchor's kind: the server's category, a word and an SF Symbol.
-public struct AnchorCategory: Hashable, Sendable, Identifiable {
-    public let id: String
-    public let label: String
-    public let symbol: String
-
-    public init(id: String, label: String, symbol: String) {
-        self.id = id
-        self.label = label
-        self.symbol = symbol
-    }
-
-    /// The editor's choices — the backend Anchor.category enum, with the
-    /// Expo planner's words where it had them (Meds, Break, Study, Move, Other).
-    public static let all: [AnchorCategory] = [
-        AnchorCategory(id: "medication", label: "Meds", symbol: "pills.fill"),
-        AnchorCategory(id: "meal", label: "Meal", symbol: "fork.knife"),
-        AnchorCategory(id: "rest", label: "Break", symbol: "cup.and.saucer.fill"),
-        AnchorCategory(id: "focus", label: "Study", symbol: "book.fill"),
-        AnchorCategory(id: "movement", label: "Move", symbol: "figure.walk"),
-        AnchorCategory(id: "social", label: "People", symbol: "person.2.fill"),
-        AnchorCategory(id: "wind-down", label: "Wind down", symbol: "moon.stars.fill"),
-        AnchorCategory(id: "custom", label: "Other", symbol: "flag.fill"),
-    ]
-
-    public static func of(_ id: String) -> AnchorCategory {
-        all.first { $0.id == id } ?? legacy[id] ?? all[all.count - 1]
-    }
-
-    /// Categories an older build of the app wrote.
-    private static let legacy: [String: AnchorCategory] = [
-        "morning": AnchorCategory(id: "morning", label: "Morning", symbol: "sunrise.fill"),
-        "transition": AnchorCategory(id: "transition", label: "Transition", symbol: "arrow.left.arrow.right"),
-        "evening": AnchorCategory(id: "evening", label: "Evening", symbol: "moon.fill"),
-    ]
-}
-
-/// One item of the minimum viable day (3–5 core items, reset each morning).
-public struct DayTask: Codable, Hashable, Sendable, Identifiable {
-    public var id: String
-    public var title: String
-    public var done: Bool
-
-    public init(id: String = UUID().uuidString, title: String, done: Bool = false) {
-        self.id = id
-        self.title = title
-        self.done = done
-    }
-}
-
-/// One brain-dump line (Pal's Brain dump), newest first.
-public struct DumpItem: Codable, Hashable, Sendable, Identifiable {
-    public var id: String
-    public var text: String
-    public var at: Date
-
-    public init(id: String = UUID().uuidString, text: String, at: Date = Date()) {
-        self.id = id
-        self.text = text
-        self.at = at
-    }
 }
 
 /// "Sit with me": body doubling. Pal keeps you company for a block of time,
@@ -349,101 +196,95 @@ public struct SitNote: Codable, Hashable, Sendable, Identifiable {
 }
 
 /// Everything about today, saved as day.json in the shared container (the
-/// widgets read it, and the check-in widget writes check-ins into it).
-public struct DayData: Codable, Hashable, Sendable {
-    public var state: NervousState?
-    /// The exact slider level of the current state (nil = a button or
-    /// widget check-in; the knob then rests in the middle of the region).
-    public var level: Double?
-    /// Newest last; capped at `checkinCap` (see DayRules.swift).
-    public var checkins: [CheckIn]
-    public var tasks: [DayTask]
-    /// Sorted by time of day.
-    public var anchors: [DayAnchor]
-    /// "yyyy-MM-dd" of the day the checkmarks belong to.
-    public var dayStamp: String
-    /// Brain-dump lines, newest first.
-    public var dump: [DumpItem]
-    /// The running (or just-finished) "Sit with me" block.
-    public var sit: SitSession?
-    /// Notes about finished sits, newest first.
-    public var sitNotes: [SitNote]
+/// widgets read it, and the check-in widget writes check-ins into it). How it
+/// is written and read: DaySave.swift. What changes it: DayRules.swift. How it
+/// travels to the person's other devices: DayWire.swift, DaySync.swift.
+public struct DayData: Hashable, Sendable {
+    public internal(set) var state: NervousState?
+    /// The slider level of the current state (nil = a button or a widget;
+    /// the knob then rests in the middle of the region).
+    public internal(set) var level: Double?
+    /// Oldest first, the newest 200.
+    public internal(set) var checkins: [CheckIn]
+    /// The minimum day, in the order the things were made.
+    public internal(set) var tasks: [DayTask]
+    /// By time of day.
+    public internal(set) var anchors: [DayAnchor]
+    /// Newest first.
+    public internal(set) var dump: [DumpItem]
+    /// What stays of deleted items, per section.
+    var gone: Gone
 
-    public init(state: NervousState? = nil, level: Double? = nil, checkins: [CheckIn] = [], tasks: [DayTask] = [],
-                anchors: [DayAnchor] = [], dayStamp: String = DayData.stamp(Date()), dump: [DumpItem] = [],
-                sit: SitSession? = nil, sitNotes: [SitNote] = []) {
+    // This device only; day sync leaves these alone.
+
+    /// Anchors skipped, and on which day (id → "2026-11-19").
+    var skips: [String: String]
+    /// Anchors that don't ring on this device.
+    var silent: Set<String>
+    /// The running (or just finished) "Sit with me" block.
+    public internal(set) var sit: SitSession?
+    /// Notes about finished sits, newest first.
+    public internal(set) var sitNotes: [SitNote]
+    /// Whose day this is, and where sync stands.
+    public internal(set) var sync: SyncMark
+
+    struct Gone: Hashable, Sendable {
+        var anchors: [Tombstone] = []
+        var tasks: [Tombstone] = []
+        var dump: [Tombstone] = []
+    }
+
+    public struct SyncMark: Hashable, Sendable {
+        /// The account this day last synced as (`DaySync.key`); nil: never.
+        public internal(set) var owner: String?
+        /// The server's generation from the last answer (§7).
+        public internal(set) var gen: Int?
+        /// When the last answer arrived.
+        public internal(set) var at: Stamp?
+    }
+
+    init(state: NervousState? = nil, level: Double? = nil, checkins: [CheckIn] = [], tasks: [DayTask] = [],
+         anchors: [DayAnchor] = [], dump: [DumpItem] = []) {
         self.state = state
         self.level = level
         self.checkins = checkins
         self.tasks = tasks
         self.anchors = anchors
-        self.dayStamp = dayStamp
         self.dump = dump
-        self.sit = sit
-        self.sitNotes = sitNotes
+        gone = Gone()
+        skips = [:]
+        silent = []
+        sit = nil
+        sitNotes = []
+        sync = SyncMark()
     }
 
-    public static func stamp(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-    }
+    /// A first day: the starter minimum day, the same ids and words on every
+    /// client, stamped 1970 so that all copies merge into one (§8).
+    public static let starter = DayData(tasks: [
+        DayTask(id: "mvd-1", title: "Stay hydrated", subtitle: "2 glasses left", createdAt: .epoch),
+        DayTask(id: "mvd-2", title: "Take meds", subtitle: "Morning dosage", createdAt: .epoch),
+        DayTask(id: "mvd-3", title: "Walk", subtitle: "10 minutes outside", createdAt: .epoch),
+    ])
 
-    /// A first-run day: three starter tasks and four anchors.
-    public static let starter = DayData(
-        tasks: [
-            DayTask(id: "t1", title: "Take meds with breakfast"),
-            DayTask(id: "t2", title: "Read one section of the CPI paper"),
-            DayTask(id: "t3", title: "Reply to one email"),
-        ],
-        anchors: [
+    /// A day with something in it, for previews, the widget gallery and screenshots.
+    public static let sample: DayData = {
+        var day = DayData.starter
+        day.anchors = [
             DayAnchor(id: "a1", title: "Morning meds", subtitle: "With water", hour: 8, minute: 30, flexMinutes: 15,
-                      category: "medication"),
-            DayAnchor(id: "a2", title: "Deep work block", subtitle: "Phone in the other room", hour: 10, minute: 0,
-                      category: "focus"),
-            DayAnchor(id: "a3", title: "Lunch + walk", hour: 13, minute: 0, category: "meal"),
-            DayAnchor(id: "a4", title: "Wind down", hour: 21, minute: 30, category: "wind-down"),
-        ])
-
-    // Lenient decoding: an older save (or a hand-edited file) never loses
-    // the day — malformed parts are dropped, never thrown.
-    enum CodingKeys: String, CodingKey { case state, level, checkins, tasks, anchors, dayStamp, dump, sit, sitNotes }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        state = try? c.decodeIfPresent(NervousState.self, forKey: .state)
-        level = Self.cleanLevel(try? c.decodeIfPresent(Double.self, forKey: .level))
-        let rawCheckins = (try? c.decodeIfPresent([Lenient<CheckIn>].self, forKey: .checkins)) ?? []
-        checkins = rawCheckins.compactMap(\.value)
-            .map { var x = $0; x.level = Self.cleanLevel(x.level); return x }
-            .sorted { $0.at < $1.at }
-            .suffix(Self.checkinCap)
-            .map { $0 }
-        tasks = ((try? c.decodeIfPresent([Lenient<DayTask>].self, forKey: .tasks)) ?? []).compactMap(\.value)
-        anchors = ((try? c.decodeIfPresent([Lenient<DayAnchor>].self, forKey: .anchors)) ?? []).compactMap(\.value)
-            .filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .sorted { $0.minuteOfDay < $1.minuteOfDay }
-        dayStamp = (try? c.decodeIfPresent(String.self, forKey: .dayStamp)) ?? Self.stamp(Date())
-        // The first builds saved the brain dump as plain strings.
-        if let lines = try? c.decodeIfPresent([String].self, forKey: .dump) {
-            dump = lines.map { DumpItem(text: $0) }
-        } else if let items = try? c.decodeIfPresent([Lenient<DumpItem>].self, forKey: .dump) {
-            dump = items.compactMap(\.value)
-        } else {
-            dump = []
-        }
-        dump = Array(dump.prefix(Self.dumpCap))
-        sit = try? c.decodeIfPresent(SitSession.self, forKey: .sit)
-        sitNotes = Array((((try? c.decodeIfPresent([Lenient<SitNote>].self, forKey: .sitNotes)) ?? [])
-            .compactMap(\.value)).prefix(Self.sitNotesCap))
-    }
-
-    static func cleanLevel(_ value: Double?) -> Double? {
-        guard let value, value.isFinite else { return nil }
-        return min(1, max(0, value))
-    }
+                      category: "medication", createdAt: .epoch),
+            DayAnchor(id: "a2", title: "Deep work", subtitle: "Phone in the other room", hour: 10, minute: 0,
+                      category: "study", createdAt: .epoch),
+            DayAnchor(id: "a3", title: "Lunch and a walk", hour: 13, minute: 0, category: "break", createdAt: .epoch,
+                      extra: ["icon": "restaurant"]),
+            DayAnchor(id: "a4", title: "Wind down", hour: 21, minute: 30, category: "other", createdAt: .epoch,
+                      extra: ["icon": "bedtime"]),
+        ]
+        return day
+    }()
 }
 
-/// Decodes one element of an array, or nil if that element is malformed.
+/// One element of an array, or nil if that element is malformed.
 struct Lenient<T: Decodable>: Decodable {
     let value: T?
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }

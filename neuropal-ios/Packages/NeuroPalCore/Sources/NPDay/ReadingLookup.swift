@@ -1,36 +1,30 @@
 import Foundation
 import NPCore
 
-/// What is being read right now — Home's "Continue reading" and Pal's
-/// "What now?" ask the same question.
+/// What is being read right now: Home's "Continue reading" and Pal's "What
+/// now?" ask the same question.
 public enum ReadingLookup {
-    /// The newer of this device's reading.json (written by the reader) and
-    /// the server's most recently read unfinished document. With
-    /// `fallbackToFirst`, a never-opened ready document when nothing is in
+    /// The newer of reading.json (what the reader on this device left) and the
+    /// server's most recently read unfinished document. With
+    /// `fallbackToFirst`, a document nobody opened yet when nothing is in
     /// progress (Home offers to start it).
     /// - Parameters:
-    ///   - api: nil when signed out (the snapshot alone is used).
+    ///   - api: nil when signed out (reading.json alone is used).
     ///   - useSnapshot: false in previews and mock screenshots.
-    public static func current(api: (any NeuroPalAPI)?, useSnapshot: Bool,
+    public static func current(api: (any NeuroPalAPI)?, useSnapshot: Bool, wordsPerMinute: Double = 180,
                                fallbackToFirst: Bool = false) async -> PalLogic.ReadingItem? {
-        var best: PalLogic.ReadingItem?
-        if useSnapshot, let snap = ReadingSnapshot.load() {
-            best = PalLogic.ReadingItem(id: snap.documentID, title: snap.title, progress: snap.progress,
-                                        lastReadAt: snap.updatedAt)
-        }
-        guard let api, let docs = try? await api.documents(query: nil) else { return best }
-        if let b = best, !docs.contains(where: { $0.id == b.id }) { best = nil } // deleted meanwhile
-        if let fromServer = PalLogic.unfinishedReading(docs) {
-            if let b = best, b.id == fromServer.id || (b.lastReadAt ?? .distantPast) >= (fromServer.lastReadAt ?? .distantPast) {
-                best?.pageCount = docs.first { $0.id == b.id }?.pageCount
-            } else {
-                best = fromServer
-            }
-        } else if best == nil, fallbackToFirst, let first = docs.first(where: { $0.status == .ready }) {
-            best = PalLogic.ReadingItem(id: first.id, title: first.title, progress: first.readingProgress ?? 0,
-                                        lastReadAt: first.lastReadAt, pageCount: first.pageCount)
-        }
-        if let b = best, b.progress >= 1, !fallbackToFirst { return nil }
-        return best
+        let here = useSnapshot ? ReadingSnapshot.load().map(PalLogic.ReadingItem.init) : nil
+        guard let api, let docs = try? await api.documents(query: nil) else { return unfinished(here) }
+        // Deleted meanwhile: it isn't offered any more.
+        let mine = unfinished(here.flatMap { h in docs.contains { $0.id == h.id } ? h : nil })
+        let theirs = PalLogic.unfinishedReading(docs, wordsPerMinute: wordsPerMinute)
+        if let mine, (mine.lastReadAt ?? .distantPast) >= (theirs?.lastReadAt ?? .distantPast) || mine.id == theirs?.id { return mine }
+        if let theirs { return theirs }
+        guard fallbackToFirst, let first = docs.first(where: { $0.status == .ready && ($0.readingProgress ?? 0) < 1 }) else { return nil }
+        return PalLogic.ReadingItem(first, wordsPerMinute: wordsPerMinute)
+    }
+
+    private static func unfinished(_ item: PalLogic.ReadingItem?) -> PalLogic.ReadingItem? {
+        item.flatMap { $0.progress < 1 ? $0 : nil }
     }
 }

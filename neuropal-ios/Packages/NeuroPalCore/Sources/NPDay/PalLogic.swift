@@ -1,9 +1,10 @@
 import Foundation
 import NPCore
 
-/// Pal's offline brain — a port of neuropal-expo-app/src/services/palAssistant.js.
+/// Pal's offline brain, ported from neuropal-expo-app/src/services/palAssistant.js.
 /// Pure functions only, so every basic works without a server:
-///   soundsLikeCrisis  the safety net that runs BEFORE any message leaves the device
+///   soundsLikeCrisis  the safety net that runs BEFORE any message leaves the
+///                     device; soundsLikeOwnCrisis for text that isn't a talk
 ///   outgoing          a Talk message or a task, checked and cleaned the way the server does
 ///   suggestions       "What now?": one next step for this moment, with a reason
 ///   breakdown         "Break it down": crisis check, then the server, then Pal's offline steps
@@ -19,11 +20,18 @@ public enum PalLogic {
     /// sends it to a model. A safety net, not a clinical test: it can miss
     /// things, and the app says so.
     ///
-    /// The text is normalised exactly as the server does before its test
-    /// (pal.js: `raw.replace(/\s+/g, ' ').trim()`, then ’ ‘ → '), so "want
-    /// to  die", a tab or a pasted no-break space can't slip past it.
+    /// The text is cleaned as the server cleans it (`normalize` in
+    /// packages/care), so "want to  die", a tab or a pasted no-break space
+    /// can't slip past it.
     public static func soundsLikeCrisis(_ text: String) -> Bool {
         crisis.matches(crisisCheckText(text))
+    }
+
+    /// For text that isn't a talk with Pal (a brain-dump line, a wish for the
+    /// look, a question about a paper): only when it is about the person, so
+    /// "suicide rates by year" in someone's notes is left alone.
+    public static func soundsLikeOwnCrisis(_ text: String) -> Bool {
+        ownCrisis.matches(crisisCheckText(text))
     }
 
     /// The same careful answer as the server's CRISIS_REPLY.
@@ -31,15 +39,17 @@ public enum PalLogic {
         + "support right now. If you might act on these thoughts or you’re in danger, call your local emergency number "
         + "now, or go to someone you trust. The calming steps in the app are one tap away."
 
-    static let crisis = JSRegex(crisisPatternSource, fallback: #"\b(suicid\w*|kill(?:ing)? my ?self|want(?:ed)? to die|end(?:ing)? my life)\b"#)
+    static let crisis = JSRegex(crisisPatternSource, fallback: crisisFallback)
+    static let ownCrisis = JSRegex(crisisOwnPatternSource, fallback: crisisFallback)
+    /// Should a pattern ever not compile here (the tests compile both).
+    private static let crisisFallback = #"\b(suicid\w*|kill(?:ing)? my ?self|want(?:ed)? to die|end(?:ing)? my life)\b"#
 
-    /// What the server's crisis test sees: whitespace collapsed and trimmed,
-    /// then the curly apostrophes ’ ‘ made straight (one UTF-16 unit each,
-    /// mapped one by one like JavaScript's replace).
+    /// What the check sees: any run of white space is one space, the
+    /// apostrophes ’ ‘ ʼ are straight.
     static func crisisCheckText(_ text: String) -> String {
         var out = String.UnicodeScalarView()
         for u in collapseWhitespace(text).unicodeScalars {
-            out.append(u == "\u{2019}" || u == "\u{2018}" ? "'" : u)
+            out.append(["\u{2019}", "\u{2018}", "\u{02BC}"].contains(u) ? "'" : u)
         }
         return String(out)
     }
@@ -140,10 +150,10 @@ public enum PalLogic {
     public static let sitLengths = [10, 25, 45]
 
     /// The first upcoming anchor starting within the next `window` minutes.
-    public static func upcomingAnchor(_ anchors: [DayAnchor], now: Date = Date(), window: Int = anchorWindowMinutes,
+    public static func upcomingAnchor(_ day: DayData, now: Date = Date(), window: Int = anchorWindowMinutes,
                                       calendar: Calendar = .current) -> (anchor: DayAnchor, minutes: Int)? {
-        anchors
-            .filter { $0.status == .upcoming }
+        day.anchors
+            .filter { day.status(of: $0, now: now, calendar: calendar) == .upcoming }
             .map { ($0, DayData.minutesUntil($0, now: now, calendar: calendar)) }
             .filter { $0.1 >= 0 && $0.1 <= window }
             .min { $0.1 < $1.1 }
@@ -154,7 +164,7 @@ public enum PalLogic {
 
     /// Long titles are cut at a word, never mid-word.
     public static func shorten(_ text: String, _ n: Int = 42) -> String {
-        let t = DayData.clean(text, max: Int.max)
+        let t = collapseWhitespace(text)
         guard t.count > n else { return t }
         let cut = String(t.prefix(n - 1))
         var base = cut
@@ -224,32 +234,55 @@ public enum PalLogic {
         /// Reading progress 0…1.
         public var progress: Double
         public var lastReadAt: Date?
-        public var pageCount: Int?
+        public var author: String?
+        public var chapter: String?
+        /// Minutes of reading left.
+        public var minutesLeft: Int?
 
-        public init(id: String, title: String, progress: Double, lastReadAt: Date? = nil, pageCount: Int? = nil) {
+        public init(id: String, title: String, progress: Double, lastReadAt: Date? = nil, author: String? = nil,
+                    chapter: String? = nil, minutesLeft: Int? = nil) {
             self.id = id
             self.title = title
             self.progress = progress
             self.lastReadAt = lastReadAt
-            self.pageCount = pageCount
+            self.author = author
+            self.chapter = chapter
+            self.minutesLeft = minutesLeft
+        }
+
+        /// From reading.json, as the reader left it.
+        public init(_ s: ReadingSnapshot) {
+            self.init(id: s.documentID, title: s.title, progress: s.progress, lastReadAt: s.updatedAt, author: s.author,
+                      chapter: s.chapter, minutesLeft: s.minutesLeft)
+        }
+
+        /// From the server's list, which knows the length but not the place.
+        public init(_ d: NPDocument, wordsPerMinute: Double) {
+            let progress = min(1, max(0, d.readingProgress ?? 0))
+            self.init(id: d.id, title: d.title, progress: progress, lastReadAt: d.lastReadAt,
+                      minutesLeft: d.wordCount.flatMap { $0 > 0 ? Int((Double($0) * (1 - progress) / max(60, wordsPerMinute)).rounded(.up)) : nil })
+        }
+
+        /// "35 min left", "1 h 5 min left"; nil when nobody knows.
+        public var timeLeft: String? {
+            guard let m = minutesLeft, m > 0 else { return nil }
+            return m < 60 ? "\(m) min left" : m % 60 == 0 ? "\(m / 60) h left" : "\(m / 60) h \(m % 60) min left"
         }
     }
 
     /// The most recently read unfinished document (unfinishedReading).
-    public static func unfinishedReading(_ documents: [NPDocument]) -> ReadingItem? {
+    public static func unfinishedReading(_ documents: [NPDocument], wordsPerMinute: Double = 180) -> ReadingItem? {
         documents
             .filter { (($0.readingProgress ?? 0) > 0) && (($0.readingProgress ?? 0) < 1) }
             .max { ($0.lastReadAt ?? .distantPast) < ($1.lastReadAt ?? .distantPast) }
-            .map { ReadingItem(id: $0.id, title: $0.title, progress: $0.readingProgress ?? 0, lastReadAt: $0.lastReadAt,
-                               pageCount: $0.pageCount) }
+            .map { ReadingItem($0, wordsPerMinute: wordsPerMinute) }
     }
 
     /// The candidate next steps for this moment, best first. The sheet shows
-    /// one; "Another" moves to the next (suggestionsFor).
-    public static func suggestions(state: NervousState?, now: Date = Date(), anchors: [DayAnchor] = [],
-                                   tasks: [DayTask] = [], reading: ReadingItem? = nil, pal: Appearance.Pal = .init(),
-                                   calendar: Calendar = .current) -> [Suggestion] {
-        let open = tasks.filter { !$0.done && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// one; "Something else" moves to the next (suggestionsFor).
+    public static func suggestions(for day: DayData, now: Date = Date(), reading: ReadingItem? = nil,
+                                   pal: Appearance.Pal = .init(), calendar: Calendar = .current) -> [Suggestion] {
+        let open = day.openTasks(now: now, calendar: calendar)
         let night = partOfDay(now, calendar: calendar) == .night
         var out: [Suggestion] = []
         func add(_ s: Suggestion) { if !out.contains(where: { $0.id == s.id }) { out.append(s) } }
@@ -264,11 +297,11 @@ public enum PalLogic {
             action: .open(.dump))
         func smallStep(_ t: DayTask, _ why: String) -> Suggestion {
             Suggestion(id: "task:\(t.id)", title: palLine(pal, task: quoted(t.title)), why: why,
-                       action: .sit(minutes: 10, label: t.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                       action: .sit(minutes: 10, label: t.title,
                                     taskID: t.id, anchorID: nil))
         }
 
-        switch state {
+        switch day.state {
         case .red:
             add(Suggestion(id: "calm", title: "Take a 2-minute reset",
                            why: "You said you’re overwhelmed. Body first; everything else can wait.", action: .calm))
@@ -297,7 +330,7 @@ public enum PalLogic {
         case .green, nil:
             // Okay, or not checked in yet (treated as okay; the panel offers a
             // check-in above the suggestion).
-            if let soon = upcomingAnchor(anchors, now: now, calendar: calendar) {
+            if let soon = upcomingAnchor(day, now: now, calendar: calendar) {
                 let a = soon.anchor
                 let m = soon.minutes
                 if m <= anchorLeadMinutes + 2 {
@@ -309,7 +342,7 @@ public enum PalLogic {
                     add(Suggestion(
                         id: "anchor:\(a.id)", title: "One small thing before \(quoted(a.title))",
                         why: "It starts in \(m) min, so nothing big. I’ll call time \(anchorLeadMinutes) min before.",
-                        action: .sit(minutes: sit, label: "Before \(a.title.trimmingCharacters(in: .whitespacesAndNewlines))",
+                        action: .sit(minutes: sit, label: "Before \(a.title)",
                                      taskID: nil, anchorID: a.id)))
                 }
             }
@@ -325,7 +358,7 @@ public enum PalLogic {
                 add(Suggestion(id: "task:\(t.id)", title: Tokens.palSay(pal, "focus", ["task": quoted(t.title)]),
                                why: i == 0 && reading == nil ? "A good window for focus. Stop whenever it’s done."
                                    : "Next on today’s list. Stop whenever it’s done.",
-                               action: .sit(minutes: 25, label: t.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                               action: .sit(minutes: 25, label: t.title,
                                             taskID: t.id, anchorID: nil)))
             }
             add(dump)
@@ -359,7 +392,7 @@ public enum PalLogic {
         var out: [String] = []
         var seen = Set<String>()
         for item in raw {
-            var s = DayData.clean(item, max: Int.max)
+            var s = collapseWhitespace(item)
             s = numbering.replaceFirst(in: s, with: "")
             s = bullet.replaceFirst(in: s, with: "")
             s = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -512,20 +545,15 @@ public enum PalLogic {
     // MARK: - Talk
 
     /// Chat context for POST /api/pal/chat — only what helps a short reply.
-    public static func chatContext(state: NervousState?, now: Date = Date(), anchors: [DayAnchor] = [],
-                                   tasks: [DayTask] = [], pal: Appearance.Pal = .init(),
+    public static func chatContext(for day: DayData, now: Date = Date(), pal: Appearance.Pal = .init(),
                                    calendar: Calendar = .current) -> PalChatContext {
         let c = calendar.dateComponents([.hour, .minute], from: now)
-        let pending = anchors
-            .filter { $0.status == .upcoming }
-            .map { ($0, DayData.minutesUntil($0, now: now, calendar: calendar)) }
-            .filter { $0.1 >= 0 }
-            .min { $0.1 < $1.1 }
+        let pending = upcomingAnchor(day, now: now, window: 24 * 60, calendar: calendar)
         return PalChatContext(
-            state: state?.rawValue,
+            state: day.state?.rawValue,
             localTime: String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0),
-            nextAnchor: pending.map { .init(title: String($0.0.title.prefix(80)), at: $0.0.clock, inMinutes: $0.1) },
-            minimumDay: Array(tasks.filter { !$0.done }.map { String($0.title.prefix(80)) }.filter { !$0.isEmpty }.prefix(8)),
+            nextAnchor: pending.map { .init(title: String($0.anchor.title.prefix(80)), at: $0.anchor.clock, inMinutes: $0.minutes) },
+            minimumDay: day.openTasks(now: now, calendar: calendar).prefix(8).map { String($0.title.prefix(80)) },
             palName: pal.name,
             talkStyle: pal.talk,
             people: pal.people)
