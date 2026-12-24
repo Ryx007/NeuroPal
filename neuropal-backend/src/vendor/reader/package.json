@@ -1,0 +1,6 @@
+{
+  "name": "@neuropal/reader-vendored",
+  "private": true,
+  "type": "module",
+  "main": "index.js"
+}

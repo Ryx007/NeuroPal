@@ -29,6 +29,11 @@ jobs:
         run: npm test
       - name: Generated copies are in sync (Expo, platform, backend, Dart, Swift, CSS)
         run: node packages/tokens/scripts/sync.js --check
+      - name: Reader rules tests
+        working-directory: packages/reader
+        run: node --test test/*.test.js
+      - name: Generated reader copies are up to date
+        run: node packages/reader/scripts/sync.js --check
 
   backend:
     name: Backend

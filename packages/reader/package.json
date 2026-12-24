@@ -1,0 +1,16 @@
+{
+  "name": "@neuropal/reader",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The reader's shared rules: positions, stable page numbers, time left, bookmarks, highlights and notes, search, night warmth. One JS implementation (Expo, web, backend), ported to Dart and Swift and proven against fixtures/cases.json.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "sync": "node scripts/sync.js",
+    "check": "node scripts/sync.js --check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
