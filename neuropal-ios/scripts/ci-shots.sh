@@ -1,15 +1,31 @@
 #!/bin/bash
 # Screenshots of the app in the simulator, on GitHub's Mac machines (or any Mac).
-#   scripts/ci-shots.sh <NeuroPal.app> <output folder>
+#   scripts/ci-shots.sh <NeuroPal.app> <output folder> <iphone|ipad>
 # What to photograph is in scripts/shots.txt, one per line:
 #   name | iphone,ipad | light,dark | text size | seconds to wait | launch arguments
-# Ends with one contact sheet per device: sheet-iphone.jpg, sheet-ipad.jpg
-set -euo pipefail
-APP="$1"; OUT="$2"; HERE="$(cd "$(dirname "$0")" && pwd)"
-BUNDLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+# Ends with a contact sheet: sheet-iphone.jpg or sheet-ipad.jpg
+#
+# One device per run: two simulators starting together on GitHub's machines take a
+# quarter of an hour, and then one of them stops answering. For the same reason every
+# call has a time limit: a simulator that hangs costs a picture, not the whole run.
+set -uo pipefail
+APP="$1"; OUT="$2"; WHICH="$3"; HERE="$(cd "$(dirname "$0")" && pwd)"
+BUNDLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist") || exit 1
 mkdir -p "$OUT"
+say() { echo "$(date +%H:%M:%S) $*"; }
 
-# The newest runtime there is, a small phone (like the owner's 12 mini) and an iPad.
+# `limit 60 command …`: macOS has no `timeout`.
+limit() {
+  perl -e 'my $s = shift; my $p = fork; if (!$p) { exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub { kill 9, $p; exit 124 }; alarm $s; waitpid $p, 0; exit($? >> 8)' "$@" </dev/null
+}
+sim() {
+  local rc=0; limit "${LIMIT:-60}" xcrun simctl "$@" || rc=$?
+  [ $rc -eq 0 ] || say "simctl $1: $([ $rc -eq 124 ] && echo "no answer after ${LIMIT:-60} s" || echo "exit $rc")" >&2
+  return $rc
+}
+
+# The newest runtime there is, on a small phone (like the owner's 12 mini) or an iPad.
 pick() { # name pattern → a device's id, made if there is none
   local id type runtime
   id=$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
@@ -28,33 +44,39 @@ print(best[1] if best else "")' "$1")
   fi
   echo "$id"
 }
-IPHONE=$(pick '^iPhone (13|12) mini$|^iPhone 1[67]e?$'); IPAD=$(pick '^iPad (Air|Pro) 11-inch|^iPad Air')
-for id in "$IPHONE" "$IPAD"; do
-  xcrun simctl boot "$id" 2>/dev/null || true
-done
-for id in "$IPHONE" "$IPAD"; do
-  xcrun simctl bootstatus "$id" -b >/dev/null
-  xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 >/dev/null 2>&1 || true
-  xcrun simctl install "$id" "$APP" || { sleep 8; xcrun simctl install "$id" "$APP"; }
-done
+case "$WHICH" in
+  iphone) ID=$(pick '^iPhone (13|12) mini$|^iPhone 1[67]e?$') ;;
+  ipad) ID=$(pick '^iPad (Air|Pro) 11-inch|^iPad Air') ;;
+  *) echo "iphone or ipad?"; exit 2 ;;
+esac
+say "starting $WHICH $ID"
+LIMIT=900 sim bootstatus "$ID" -b >/dev/null || exit 1
+say "started"
+sim status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 >/dev/null
+LIMIT=180 sim install "$ID" "$APP" || { sleep 8; LIMIT=180 sim install "$ID" "$APP" || exit 1; }
 
+LAST_LOOK=""; LAST_SIZE=""
 while IFS='|' read -r name devices looks size wait args; do
   name=$(echo "$name" | xargs); [ -z "$name" ] && continue; [ "${name:0:1}" = "#" ] && continue
-  for which in $(echo "$devices" | tr ',' ' '); do
-    id=$([ "$which" = ipad ] && echo "$IPAD" || echo "$IPHONE")
-    for look in $(echo "$looks" | tr ',' ' '); do
-      xcrun simctl ui "$id" appearance "$look" || true
-      xcrun simctl ui "$id" content_size "$(echo "$size" | xargs)" || true
-      xcrun simctl terminate "$id" "$BUNDLE" 2>/dev/null || true
-      # shellcheck disable=SC2086 — the arguments are meant to split
-      eval "xcrun simctl launch $id $BUNDLE $args" >/dev/null
-      sleep "$(echo "$wait" | xargs)"
-      xcrun simctl io "$id" screenshot --type=png "$OUT/$which-$name-$look.png" >/dev/null 2>&1
-      # Did it stay open?
-      xcrun simctl spawn "$id" launchctl list 2>/dev/null | grep -q "$BUNDLE" || { echo "CLOSED BY ITSELF: $which $name $look"; touch "$OUT/failed"; }
-    done
+  [[ ",$(echo "$devices" | tr -d ' ')," == *",$WHICH,"* ]] || continue
+  size=$(echo "$size" | xargs); wait=$(echo "$wait" | xargs)
+  for look in $(echo "$looks" | tr ',' ' '); do
+    [ "$look" = "$LAST_LOOK" ] || { sim ui "$ID" appearance "$look"; LAST_LOOK="$look"; }
+    [ "$size" = "$LAST_SIZE" ] || { sim ui "$ID" content_size "$size"; LAST_SIZE="$size"; }
+    limit 20 xcrun simctl terminate "$ID" "$BUNDLE" 2>/dev/null
+    eval "set -- $args"
+    # The first start after installing can take a while; one more try, then the next picture.
+    LIMIT=120 sim launch "$ID" "$BUNDLE" "$@" >/dev/null || LIMIT=120 sim launch "$ID" "$BUNDLE" "$@" >/dev/null ||
+      { say "NOT STARTED: $name $look"; touch "$OUT/failed"; continue; }
+    sleep "$wait"
+    sim io "$ID" screenshot --type=png "$OUT/$WHICH-$name-$look.png" >/dev/null 2>&1
+    # Did it stay open? (No answer is not a no.)
+    running=$(sim spawn "$ID" launchctl list 2>/dev/null)
+    [ -z "$running" ] || [[ "$running" == *"$BUNDLE"* ]] || { say "CLOSED BY ITSELF: $name $look"; touch "$OUT/failed"; }
+    say "$name $look"
   done
 done < "$HERE/shots.txt"
+limit 60 xcrun simctl shutdown "$ID" >/dev/null 2>&1
 
 python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow
 python3 - "$OUT" <<'PY'
@@ -77,4 +99,4 @@ for which, h, cols in (("iphone", 900, 6), ("ipad", 720, 4)):
     sheet.save(f"{out}/sheet-{which}.jpg", quality=72)
 PY
 ls -la "$OUT" | tail -40
-[ ! -e "$OUT/failed" ]
+[ ! -e "$OUT/failed" ] && ls "$OUT/$WHICH"-*.png >/dev/null
