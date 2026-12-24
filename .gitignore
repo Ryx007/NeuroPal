@@ -63,3 +63,4 @@ neuropal-expo-app/ios/
 # ── VPS deploy: made on the server, never committed ──
 deploy/vps/backups/
 deploy/vps/cloudflared/
+deploy/vps/web/

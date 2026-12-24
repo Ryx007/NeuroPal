@@ -48,7 +48,12 @@ ensure GEMINI_API_KEY ""
 ensure GEMINI_MODEL gemini-flash-latest
 ensure ANTHROPIC_API_KEY ""
 ensure ANTHROPIC_MODEL claude-sonnet-4-5
-ensure CORS_ORIGINS "https://ryx007.work,https://www.ryx007.work"
+ensure CORS_ORIGINS "https://app.ryx007.work,https://ryx007.work,https://www.ryx007.work"
+# an .env from before the web app had its own address
+if ! grep -q '^CORS_ORIGINS=.*https://app\.ryx007\.work' .env; then
+    sed -i 's#^CORS_ORIGINS=#CORS_ORIGINS=https://app.ryx007.work,#' .env
+    echo "  + https://app.ryx007.work may use the API"
+fi
 ensure APK_PATH ""
 
 if grep -q '^GEMINI_API_KEY=$' .env && [ -t 0 ]; then
@@ -69,7 +74,9 @@ mkdir -p backups cloudflared
 
 echo "[2/3] building and starting the stack"
 # (the tunnel joins later: ./tunnel.sh enables its compose profile)
-docker compose up -d --build
+docker compose up -d --build api mongo qdrant ollama ollama-pull backup
+# The web app is built apart and may wait: the API doesn't need it.
+./update-web.sh || echo "  the web app isn't there yet; the API goes on without it (later: ./update-web.sh)"
 
 echo "[3/3] waiting for the API"
 for i in $(seq 1 60); do
@@ -78,7 +85,7 @@ for i in $(seq 1 60); do
         echo
         echo "API is up (inside the private network)."
         echo "Invite code for new accounts: $(grep '^SIGNUP_INVITE_CODE=' .env | cut -d= -f2-)"
-        [ -f cloudflared/config.yml ] || echo "Next: ./tunnel.sh to publish it at https://api.ryx007.work"
+        [ -f cloudflared/config.yml ] || echo "Next: ./tunnel.sh to publish it at https://api.ryx007.work and https://app.ryx007.work"
         exit 0
     fi
     sleep 3

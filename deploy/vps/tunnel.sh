@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Publish the API at https://<hostname> through a Cloudflare Tunnel.
+# Publish the API and the web app through one Cloudflare Tunnel.
 #
-#   ./tunnel.sh                       # hostname defaults to api.ryx007.work
-#   ./tunnel.sh api.example.com
+#   ./tunnel.sh                       # api.ryx007.work and app.ryx007.work
+#   ./tunnel.sh api.example.com app.example.com
 #
 # First run prints a Cloudflare login link: open it, pick the domain, click
-# Authorize. Then the tunnel is created, the DNS record added, and
+# Authorize. Then the tunnel is created, the DNS records added, and
 # cloudflared/config.yml written. Safe to re-run.
 # No port on this server is opened — cloudflared dials OUT to Cloudflare.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 HOST="${1:-api.ryx007.work}"
+APP="${2:-app.ryx007.work}"
 NAME="neuropal-api"
 IMAGE="cloudflare/cloudflared:2026.10.3"
 DIR="$PWD/cloudflared"
@@ -45,18 +46,20 @@ fi
 TUNNEL_ID="$(basename "$(ls "$DIR"/*.json | head -1)" .json)"
 echo "tunnel: $TUNNEL_ID"
 
-# Adds a proxied CNAME  $HOST -> <id>.cfargotunnel.com. If the name already
-# has a DNS record, this fails loudly — check the record in Cloudflare first.
-if ! out="$(cf tunnel route dns "$TUNNEL_ID" "$HOST" 2>&1)"; then
-    echo "$out"
-    if echo "$out" | grep -qi "already"; then
-        echo "tunnel: $HOST already has a DNS record. If it's this tunnel, that's fine; otherwise remove it in Cloudflare and run ./tunnel.sh again." >&2
+# Adds a proxied CNAME  <name> -> <id>.cfargotunnel.com. If the name already
+# has a DNS record, this says so — check the record in Cloudflare first.
+route() {
+    local out
+    if ! out="$(cf tunnel route dns "$TUNNEL_ID" "$1" 2>&1)"; then
+        echo "$out"
+        echo "$out" | grep -qi "already" || exit 1
+        echo "tunnel: $1 already has a DNS record. If it's this tunnel, that's fine; otherwise remove it in Cloudflare and run ./tunnel.sh again." >&2
     else
-        exit 1
+        echo "$out"
     fi
-else
-    echo "$out"
-fi
+}
+route "$HOST"
+route "$APP"
 
 cat > "$DIR/config.yml" <<YAML
 tunnel: $TUNNEL_ID
@@ -66,6 +69,8 @@ ingress:
     service: http://api:4000
     originRequest:
       connectTimeout: 30s
+  - hostname: $APP
+    service: http://web:8080
   - service: http_status:404
 YAML
 chown 65532:65532 "$DIR/config.yml"
@@ -76,4 +81,6 @@ chmod 600 "$DIR"/*
 # from now on every `docker compose …` here includes the tunnel
 grep -q '^COMPOSE_PROFILES=' .env || printf 'COMPOSE_PROFILES=tunnel\n' >> .env
 docker compose --profile tunnel up -d cloudflared
-echo "Done. In a minute: curl https://$HOST/healthz"
+# (a running one reads its config only when it starts)
+docker compose --profile tunnel restart cloudflared
+echo "Done. In a minute: https://$APP and https://$HOST/healthz"

@@ -1,13 +1,16 @@
-# NeuroPal on the Contabo VPS — the public backend behind a Cloudflare Tunnel.
+# NeuroPal on the Contabo VPS — the public backend and the web app behind a
+# Cloudflare Tunnel.
 #
 #   https://api.ryx007.work  ──Cloudflare edge──▶  cloudflared ──▶ api:4000
+#   https://app.ryx007.work  ──────────────────────────────────▶ web:8080
 #
 # NOTHING here publishes a host port: the server keeps its existing
 # nginx/mail/other services untouched, and MongoDB, Qdrant and Ollama are
 # unreachable from the internet. The only way in is the tunnel, which the
 # server dials out to Cloudflare. Two private networks: `edge` (cloudflared ↔
 # api) and `data` (api ↔ databases), so the tunnel container can't reach the
-# databases even if it were compromised.
+# databases even if it were compromised. (`web` is on `edge` too: static files,
+# it needs nothing else.)
 #
 # Run from this directory (bootstrap.sh does all of it the first time):
 #   docker compose up -d --build        start / update
@@ -77,6 +80,33 @@ services:
     # (oom_score_adj), never the server's other services. On a bigger
     # machine, the NP_* keys in .env raise the caps.
     mem_limit: ${NP_API_MEM:-1024m}
+    oom_score_adj: 900
+
+  # The web app: finished files, built into ./web by update-web.sh. The API's
+  # image is used for its Node, nothing else of it.
+  web:
+    <<: *restart
+    image: neuropal-api:local
+    entrypoint: ["/usr/bin/tini", "--", "node", "/web/current/serve.mjs", "/web/current/site"]
+    command: []
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8080"
+      NP_API_ORIGIN: ${NP_API_URL:-https://api.ryx007.work}
+    volumes:
+      - ./web:/web:ro
+    depends_on: [api]
+    networks: [edge]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    mem_limit: 128m
     oom_score_adj: 900
 
   mongo:
@@ -171,7 +201,7 @@ services:
     command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
     volumes:
       - ./cloudflared:/etc/cloudflared:ro
-    depends_on: [api]
+    depends_on: [api, web]
     networks: [edge]
     mem_limit: 256m
     oom_score_adj: 500
