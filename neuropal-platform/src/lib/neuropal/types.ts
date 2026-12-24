@@ -21,8 +21,17 @@ export interface NPDocument {
   /** Reading progress 0–1, joined from ReadingSession by GET /api/documents. */
   readingProgress?: number;
   lastReadAt?: string | null;
+  /** When the last word was reached, or it was marked as finished. */
+  finishedAt?: string | null;
   createdAt?: string;
   ingestError?: string;
+  ingestStage?: string;
+  /** Changes when the text does (a note edited, a document processed again). */
+  ingestFinishedAt?: string | null;
+  meta?: { authors?: string[]; year?: number };
+  /** GET /documents/:id/cover has a picture. */
+  hasCover?: boolean;
+  file?: { sizeBytes?: number };
 }
 
 export const docId = (d: { _id?: string; id?: string }): string => String(d._id ?? d.id ?? "");
@@ -51,6 +60,8 @@ export interface ReadingProgress {
   lastWordIndex: number | null;
   lastPage: number | null;
   lastOpenedAt: string | null;
+  /** When the person was at that place (lastOpenedAt on older servers). */
+  positionAt?: string | null;
 }
 
 export interface Citation {
@@ -68,6 +79,8 @@ export interface QueryAnswer {
   model?: string;
   provider?: string;
   chunksUsed?: number;
+  /** The question was about the person: the server's careful reply, no model. */
+  crisis?: boolean;
 }
 
 export interface ChatMessage {
@@ -116,16 +129,33 @@ export interface FlashcardsReply {
 export interface EpubManifest {
   id: string;
   title: string;
-  spine: { index: number; href: string }[];
+  spine: { href: string; title?: string | null; words: number }[];
+  totalWords?: number;
   toc: EpubTocNode[];
-  pageList: { page: string | number; href: string; anchor?: string }[];
+  pageList: { page: string | number; chapter: number | null; word: number }[];
+  meta?: { title?: string | null; authors?: string[]; language?: string | null };
 }
 
 export interface EpubTocNode {
   title: string;
-  href?: string;
-  anchor?: string;
+  /** Spine index; null when the entry points nowhere in the book. */
+  chapter: number | null;
+  word: number;
   children?: EpubTocNode[];
+}
+
+/** GET /documents/:id/epub-search */
+export interface EpubHits {
+  q: string;
+  hits: { chapter: number; start: number; end: number; before: string; match: string; after: string }[];
+  more: boolean;
+}
+
+/** POST /documents/:id/recap: what came before the place. */
+export interface Recap {
+  where: string;
+  points: string[];
+  terms: { term: string; meaning: string }[];
 }
 
 export interface PalBreakdown {

@@ -24,8 +24,6 @@ const initialState = {
   pal: { ...PAL_DEFAULT },
   home: { tiles: HOME_DEFAULT.tiles.map((t) => ({ ...t })), rules: [] },
   updatedAt: null,
-  // One-time "two skins now" card on Home.
-  introSeen: false,
 };
 
 const stamp = (state) => {
@@ -44,7 +42,6 @@ const lookSlice = createSlice({
       state.pal = normalizePal(p.pal);
       state.home = normalizeHome(p.home);
       state.updatedAt = typeof p.updatedAt === "string" ? p.updatedAt : null;
-      state.introSeen = Boolean(p.introSeen);
     },
     setSkin(state, action) {
       state.skin = action.payload === "signal" ? "signal" : "classic";
@@ -56,10 +53,6 @@ const lookSlice = createSlice({
     },
     patchSignal(state, action) {
       state.signal = normalizeSignal({ ...state.signal, ...action.payload });
-      stamp(state);
-    },
-    setSuggestLooks(state, action) {
-      state.suggestLooks = Boolean(action.payload);
       stamp(state);
     },
     patchPal(state, action) {
@@ -83,9 +76,6 @@ const lookSlice = createSlice({
       // immediately echo it back as a "newer" local change.
       state.updatedAt = action.meta?.adopt && a.updatedAt ? a.updatedAt : new Date().toISOString();
     },
-    setIntroSeen(state) {
-      state.introSeen = true;
-    },
     // Classic theme/accent live in uiSlice and older screens (Tweaks sheet,
     // Settings) change them directly — the sync service stamps those edits
     // here so they still reach the server.
@@ -100,10 +90,8 @@ export const {
   setSkin,
   setSignal,
   patchSignal,
-  setSuggestLooks,
   patchPal,
   setHome,
-  setIntroSeen,
   touchLook,
 } = lookSlice.actions;
 

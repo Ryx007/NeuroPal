@@ -61,7 +61,7 @@ import {
   setReaderTotalWords,
   setReaderWord,
 } from "../store/slices/readerSlice";
-import { createNoteRemote, setPendingOpenNote } from "../store/slices/notesSlice";
+import { addNote } from "../store/slices/notesSlice";
 import { setVoice, setWpm } from "../store/slices/uiSlice";
 import {
   blockMathOf,
@@ -676,29 +676,19 @@ function TextReader() {
   // backend (documentId + word/page anchor), then the Notes screen opens
   // straight into the editor. The current paragraph is quoted as a seed so
   // the note starts with its context.
-  async function noteHere() {
+  function noteHere() {
     if (!document) return;
     const idx = appStore.getState().reader.wordIndex;
     const { paragraph } = paragraphAtCursor();
-    try {
-      const note = await dispatch(
-        createNoteRemote({
-          kind: "typed",
-          title: `${activeDocument.title} — note`,
-          contentMarkdown: paragraph ? `> ${paragraph.slice(0, 300)}\n\n` : "",
-          documentId: activeDocument.id,
-          anchor: {
-            wordStart: idx,
-            wordEnd: idx,
-            page: pageSync.pageAtWord(idx) ?? undefined,
-          },
-        })
-      ).unwrap();
-      dispatch(setPendingOpenNote(note.id));
-      navigation.navigate("Notes");
-    } catch (error) {
-      Toast.show({ type: "error", text1: "Could not create note", text2: error?.message });
-    }
+    const { payload: note } = dispatch(
+      addNote({
+        title: `${activeDocument.title}: note`,
+        blocks: paragraph ? [{ id: "b-quote", type: "text", x: 16, y: 16, w: -1, content: `> ${paragraph.slice(0, 300)}\n\n` }] : [],
+        documentId: activeDocument.id,
+        anchor: { wordStart: idx, wordEnd: idx, page: pageSync.pageAtWord(idx) ?? undefined },
+      })
+    );
+    navigation.navigate("Note", { id: note.id });
   }
 
   // ---- ask / q&a -----------------------------------------------------------
@@ -892,7 +882,7 @@ function TextReader() {
                 ? currentHeading
                 : null
           }
-          onMenu={() => navigation.openDrawer()}
+          onMenu={() => navigation.navigate("Library")}
           onBack={() => navigation.navigate("Library")}
           onToc={() => setTocOpen(true)}
           onDisplay={() => setDisplayOpen(true)}
@@ -906,7 +896,7 @@ function TextReader() {
           drawer's edge-swipe gesture. */}
       {Platform.OS === "web" && !chromeVisible ? (
         <Pressable
-          onPress={() => navigation.openDrawer()}
+          onPress={() => navigation.navigate("Library")}
           accessibilityRole="button"
           accessibilityLabel="Open navigation menu"
           style={{

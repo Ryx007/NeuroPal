@@ -314,12 +314,10 @@
 
 .segLegend {
   padding: 0;
-  font-family: var(--font-label);
-  font-size: 0.75rem;
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-ls);
-  text-transform: uppercase;
-  color: var(--label-color);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.43;
+  color: var(--np-on-surface-variant);
 }
 
 .segNote {

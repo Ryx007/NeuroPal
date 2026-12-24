@@ -3,7 +3,8 @@
 import type { Session } from "@/lib/api";
 import { ApiError, currentBase, currentSession, fileUrl, request, seg } from "./client";
 import { endSession, onForget } from "./localData";
-import type { ChatMessage, DocumentText, EpubManifest, NPDocument, QueryAnswer, ReadingProgress } from "./types";
+import type { Annotation } from "./reader/core";
+import type { ChatMessage, DocumentText, EpubHits, EpubManifest, NPDocument, QueryAnswer, ReadingProgress, Recap } from "./types";
 
 export const listDocuments = (q?: string, signal?: AbortSignal) =>
   request<NPDocument[]>("/documents", { query: { q }, signal });
@@ -29,10 +30,29 @@ export const getText = (id: string, signal?: AbortSignal) =>
 export const getProgress = (id: string, signal?: AbortSignal) =>
   request<ReadingProgress>(`/documents/${seg(id)}/progress`, { signal });
 
-export const saveProgress = (
-  id: string,
-  p: { progress: number; lastWordIndex: number; lastPage?: number | null; timeSpentSec?: number },
-) => request<unknown>(`/documents/${seg(id)}/progress`, { method: "PATCH", body: { json: p } });
+export interface PlaceBody {
+  progress?: number;
+  lastWordIndex?: number;
+  lastPage?: number | null;
+  timeSpentSec?: number;
+  /** When the person was there: an older place never replaces a newer one. */
+  at?: string;
+}
+
+/** Answers with the place that holds now (a newer one from another device wins). */
+export const saveProgress = (id: string, p: PlaceBody) =>
+  request<ReadingProgress>(`/documents/${seg(id)}/progress`, { method: "PATCH", body: { json: p } });
+
+/** Send what changed in bookmarks and highlights (at most 500); answers with the whole list. */
+export const syncMarks = (id: string, items: Annotation[], leaving = false) =>
+  // (a request that outlives its page may carry 64 KB)
+  request<{ items: unknown[] }>(`/documents/${seg(id)}/annotations/sync`, { method: "POST", body: { json: { items } }, keepalive: leaving && items.length < 60 });
+
+export const searchEpub = (id: string, q: string, signal?: AbortSignal) => request<EpubHits>(`/documents/${seg(id)}/epub-search`, { query: { q }, signal });
+
+/** A reminder of what comes before this place, never of what comes after. */
+export const getRecap = (id: string, place: { chapter: number; word: number }, signal?: AbortSignal) =>
+  request<Recap>(`/documents/${seg(id)}/recap`, { method: "POST", body: { json: place }, signal, timeoutMs: 120000 });
 
 /** Grounded answer with sources. AI calls can take a while. */
 export const ask = (id: string, question: string, threadId?: string, signal?: AbortSignal) =>
@@ -110,11 +130,6 @@ export function forgetTickets() {
 
 onForget(forgetTickets);
 
-/** The server refused this ticket: the next ask gets a new one. */
-function dropTicket(id: string, ticket: string) {
-  if (ticketCache.get(id)?.ticket === ticket) ticketCache.delete(id);
-}
-
 /** One EPUB entry path, each segment encoded ("OEBPS/Text/ch 1.xhtml"). */
 export const epubPath = (href: string) =>
   href
@@ -127,6 +142,48 @@ export const epubPath = (href: string) =>
 export function epubChapterBase(id: string, href: string, ticket: string | null): string {
   const dir = href.includes("/") ? href.slice(0, href.lastIndexOf("/") + 1) : "";
   return `${epubBaseUrl(id, ticket)}${epubPath(dir)}${dir ? "/" : ""}`;
+}
+
+/** A file of a book with a fresh ticket when the old one has run out. */
+export async function fetchBookFile(id: string, href: string, signal?: AbortSignal): Promise<Response> {
+  let ticket = await ticketFor(id);
+  let res = await fileResponse(`${epubBaseUrl(id, ticket)}${epubPath(href)}`, ticket ? null : (currentSession()?.token ?? null), signal);
+  if (res.status === 401 && ticket) {
+    ticket = await ticketFor(id, true);
+    res = await fileResponse(`${epubBaseUrl(id, ticket)}${epubPath(href)}`, null, signal);
+  }
+  if (!res.ok) throw errorFrom(res.status, await res.text(), res.headers.get("Retry-After"));
+  return res;
+}
+
+/** The document's cover, or null when it has none. */
+export async function fetchCover(id: string, width: number, signal?: AbortSignal): Promise<Blob | null> {
+  const token = currentSession()?.token ?? null;
+  const res = await fileResponse(fileUrl(`/documents/${seg(id)}/cover`, { w: width }), token, signal);
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    applySessionRule(res.status, token);
+    throw errorFrom(res.status, await res.text(), res.headers.get("Retry-After"));
+  }
+  return res.blob();
+}
+
+/** One GET for a file, whole: the time limit covers the body too. */
+async function fileResponse(url: string, token: string | null, signal?: AbortSignal): Promise<Response> {
+  const ctrl = new AbortController();
+  const stop = () => ctrl.abort(signal?.reason);
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = window.setTimeout(() => ctrl.abort(new DOMException("timeout", "TimeoutError")), 30000);
+  try {
+    const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : undefined, credentials: "omit", referrerPolicy: "no-referrer", signal: ctrl.signal });
+    return new Response(await res.blob(), { status: res.status, headers: res.headers });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError(ctrl.signal.aborted ? "The server took too long to answer." : "Can’t reach your NeuroPal server right now.", 0);
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }
 
 function applySessionRule(status: number, sentToken: string | null) {
@@ -146,34 +203,8 @@ function errorFrom(status: number, text: string, retryHeader: string | null): Ap
   return new ApiError(message, status, retry, data);
 }
 
-/** A chapter's XHTML as text (the ticket URL needs no header; otherwise the session's). */
-export async function fetchEpubChapter(id: string, href: string, ticket: string | null, signal?: AbortSignal): Promise<string> {
-  const base = currentBase();
-  if (!base) throw new ApiError("Connect to your NeuroPal server first.", 0);
-  const session = ticket ? null : currentSession();
-  const url = `${epubBaseUrl(id, ticket)}${epubPath(href)}`;
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: session ? { Authorization: `Bearer ${session.token}` } : undefined,
-      credentials: "omit",
-      cache: "default",
-      referrerPolicy: "no-referrer",
-      signal,
-    });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new ApiError("Can’t reach your NeuroPal server right now.", 0);
-  }
-  const text = await res.text();
-  if (res.ok) return text;
-  if (ticket && res.status === 401) dropTicket(id, ticket);
-  applySessionRule(res.status, session?.token ?? null);
-  throw errorFrom(res.status, text, res.headers.get("Retry-After"));
-}
-
 /** Save the resume point while the page is going away (keepalive; best effort). */
-export function saveProgressOnExit(id: string, p: { progress: number; lastWordIndex: number; lastPage?: number | null; timeSpentSec?: number }) {
+export function saveProgressOnExit(id: string, p: PlaceBody) {
   const base = currentBase();
   const session = currentSession();
   if (!base) return;

@@ -1,39 +1,27 @@
-import { Platform, ScrollView, Text, View } from "react-native";
+import { memo } from "react";
+import { Platform, Text, View } from "react-native";
 
 import { MathView } from "../MathView";
 import { blockMathOf, latexToUnicode, tokenizeMathParagraph } from "../../utils/math";
 import { withAlpha } from "../primitives";
 
-// P6/Issue 2 — the notes Markdown renderer: a small, honest Markdown subset
-// plus the reader's math pipeline ($$…$$ → KaTeX, $…$ → prettified unicode).
-// Shared between the unified canvas editor's text blocks and any full-page
-// preview. Extracted from TypedNoteEditor when the editors merged.
+// What typed text in a note looks like when it isn't being written: a small part
+// of Markdown, and maths the way the reader shows it ($$…$$ set, $…$ in line).
+// Lines stay the lines they were typed as.
 
-export function MarkdownPreview({ markdown, palette }) {
-  const blocks = String(markdown || "").split(/\n{2,}/);
-  return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
-      {blocks.map((block, i) => (
-        <PreviewBlock key={i} block={block.trim()} palette={palette} />
-      ))}
-    </ScrollView>
-  );
-}
-
-// One Markdown paragraph/block (no scroll container) — what canvas text
-// blocks render when not being edited.
-export function MarkdownBlocks({ markdown, palette, fontSize = 15 }) {
-  const blocks = String(markdown || "").split(/\n{2,}/);
+export const MarkdownBlocks = memo(function MarkdownBlocks({ markdown, palette, fontSize = 15 }) {
   return (
     <View>
-      {blocks.map((block, i) => (
-        <PreviewBlock key={i} block={block.trim()} palette={palette} fontSize={fontSize} />
-      ))}
+      {String(markdown || "")
+        .split(/\n{2,}/)
+        .map((block, i) => (
+          <PreviewBlock key={i} block={block.trim()} palette={palette} fontSize={fontSize} />
+        ))}
     </View>
   );
-}
+});
 
-export function PreviewBlock({ block, palette, fontSize = 15 }) {
+function PreviewBlock({ block, palette, fontSize }) {
   if (!block) return null;
 
   // display math → KaTeX (same component the reader uses)
@@ -98,16 +86,19 @@ export function PreviewBlock({ block, palette, fontSize = 15 }) {
     );
   }
 
+  const quote = /^>\s?/.test(block);
   return (
-    <View style={{ marginVertical: 4 }}>
-      <InlineText text={block.replace(/\n/g, " ")} palette={palette} fontSize={fontSize} />
+    <View style={[{ marginVertical: 4 }, quote ? { paddingLeft: 12, borderLeftWidth: 3, borderLeftColor: palette.outlineVariant } : null]}>
+      {block.split("\n").map((line, i) => (
+        <InlineText key={i} text={quote ? line.replace(/^>\s?/, "") : line} palette={palette} fontSize={fontSize} />
+      ))}
     </View>
   );
 }
 
 // Inline rendering: $…$ via the reader's tokenizer (gold prettified unicode),
 // then **bold** / *italic* / `code` as styled spans.
-export function InlineText({ text, palette, fontSize = 15 }) {
+function InlineText({ text, palette, fontSize }) {
   const tokens = tokenizeMathParagraph(text);
   return (
     <Text
@@ -115,8 +106,8 @@ export function InlineText({ text, palette, fontSize = 15 }) {
         color: palette.onSurface,
         fontFamily: palette.fonts.body,
         fontSize,
-        lineHeight: Math.round(fontSize * 1.6),
-        flex: 1,
+        lineHeight: Math.round(fontSize * 1.5),
+        flexShrink: 1,
       }}
     >
       {tokens.map((tok, i) => {

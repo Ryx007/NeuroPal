@@ -1,11 +1,8 @@
 import axios from 'axios';
 import { useCallback } from 'react';
-import { useDispatch } from 'react-redux';
 import Toast from '../components/toast';
 
-import { baseUrl, clearSession, getHeaders, isCurrentSession401, recheckApi, subscribeApi } from './ApiLink';
-import { socket } from './Socket';
-import { updateLogin } from './slices/authSlice';
+import { baseUrl, getHeaders, hostOf, isCurrentSession401, notifyUnauthorized, recheckApi, subscribeApi } from './ApiLink';
 
 // Single shared axios instance. The header interceptor reads the JWT from
 // AsyncStorage on every request, so token rotation Just Works without the
@@ -31,7 +28,7 @@ subscribeApi(() => {
 
 axiosInstance.interceptors.request.use(
     async (config) => {
-        const headers = await getHeaders();
+        const headers = await getHeaders(config.baseURL);
         config.headers = { ...config.headers, ...headers };
         return config;
     },
@@ -39,8 +36,6 @@ axiosInstance.interceptors.request.use(
 );
 
 export const useApiRequest = () => {
-    const dispatch = useDispatch();
-
     const handleError = useCallback(
         (error) => {
             const status = error?.response?.status;
@@ -50,19 +45,11 @@ export const useApiRequest = () => {
             const isAuthCall = /(^|\/)auth\//.test(String(error?.config?.url || ''));
 
             if (status === 401 && !isAuthCall) {
-                // Only when the 401 is about the session we hold now — a
-                // stale answer to an older request must not undo a sign-in.
+                // Only when the 401 is about the session we hold now (a stale
+                // answer must not undo a sign-in); services/session.js ends it.
                 isCurrentSession401(error)
                     .catch(() => true)
-                    .then((current) => {
-                        if (!current) return;
-                        dispatch(updateLogin(false));
-                        clearSession().catch(() => {});
-                        Toast.show({ type: 'error', text1: 'Session expired' });
-                        try {
-                            socket.disconnect();
-                        } catch (e) {}
-                    });
+                    .then((current) => current && notifyUnauthorized(hostOf(error.config?.baseURL)));
                 return;
             }
 
@@ -77,7 +64,7 @@ export const useApiRequest = () => {
                 text2: !serverMsg ? error.message : undefined,
             });
         },
-        [dispatch],
+        [],
     );
 
     // GET — `endpoint` is relative to ApiLink.baseUrl

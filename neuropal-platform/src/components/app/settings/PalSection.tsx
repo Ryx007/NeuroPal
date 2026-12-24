@@ -12,7 +12,9 @@ import { announce } from "../common/announce";
 import { ChoiceChips, Switch } from "../common/bits";
 import { PlayIcon, StopIcon } from "../common/icons";
 import { PalAvatar, palImageLabel } from "../common/PalAvatar";
-import { speakSample, speechAvailable, stopSpeaking } from "../common/speech";
+import { speechSupported } from "@/lib/neuropal/reader/tts";
+import { voiceFor, useVoices } from "@/lib/neuropal/reader/voices";
+import { speakSample, stopSpeaking } from "../common/speech";
 import styles from "./settings.module.css";
 
 // Pal and the Home layout aren't part of the look's undo history: they are
@@ -26,6 +28,7 @@ export function PalSection() {
   const id = useId();
   const { appearance } = useAppearance();
   const prefs = usePrefs();
+  const voices = useVoices();
   const pal = normalizePal(appearance.pal);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [speaking, setSpeaking] = useState(false);
@@ -48,7 +51,7 @@ export function PalSection() {
       return;
     }
     const v = palVoice(pal);
-    if (speakSample(palSay(pal, "helloOkay"), { voiceURI: prefs.voiceURI, rate: v.rate, pitch: v.pitch, onEnd: () => setSpeaking(false) })) setSpeaking(true);
+    if (speakSample(palSay(pal, "helloOkay"), { voiceURI: voiceFor("en", prefs.voices, voices), rate: v.rate, pitch: v.pitch, onEnd: () => setSpeaking(false) })) setSpeaking(true);
   };
 
   return (
@@ -94,7 +97,7 @@ export function PalSection() {
 
       <div className={styles.voicePick}>
         <ChoiceChips label="Voice" value={pal.voice} choices={Object.keys(PAL_OPTIONS.voice).map((v) => ({ value: v, label: v }))} onChange={(voice) => savePal({ voice })} />
-        <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={hear} aria-disabled={!speechAvailable()}>
+        <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={hear} aria-disabled={!speechSupported()}>
           {speaking ? <StopIcon /> : <PlayIcon />}
           {speaking ? "Stop" : `Hear ${pal.name}`}
         </button>

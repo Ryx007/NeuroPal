@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { CalmView } from "@/components/app/calm/CalmView";
+import { CalmPage } from "@/components/app/calm/CalmPage";
 
 export const metadata: Metadata = { title: "Calming steps" };
 
 export default function Page() {
-  return <CalmView />;
+  return <CalmPage />;
 }

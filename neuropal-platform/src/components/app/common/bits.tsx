@@ -44,23 +44,26 @@ export function Switch({
   labelledBy,
   describedBy,
   id,
+  disabled,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   labelledBy: string;
   describedBy?: string;
   id?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       id={id}
       type="button"
       role="switch"
+      aria-disabled={disabled || undefined}
       aria-checked={checked}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       className={styles.switch}
-      onClick={() => onChange(!checked)}
+      onClick={() => !disabled && onChange(!checked)}
     >
       <span className={styles.switchTrack} aria-hidden="true">
         <span className={styles.switchKnob} />
@@ -100,7 +103,7 @@ export function ChoiceChips<T extends string | number>({
   const id = useId();
   return (
     <div className={`${styles.choice} ${className ?? ""}`}>
-      <p id={`${id}-label`} className={hideLabel ? "np-sr-only" : `np-label ${styles.choiceLabel}`}>
+      <p id={`${id}-label`} className={hideLabel ? "np-sr-only" : "np-label"}>
         {label}
       </p>
       <div role="group" aria-labelledby={`${id}-label`} className={styles.chips}>
