@@ -1,40 +1,56 @@
 import AVFoundation
 import MediaPlayer
 import NPCore
+import NPReading
 import NPTheme
 import Observation
 import UIKit
 
 /// The app's one read-aloud voice. A single instance, so the lock screen,
 /// the remote controls and the audio session always agree about what's
-/// playing; the reader that owns the content hooks in with `onWord`.
+/// playing; the open document hooks in with `onWord`.
 ///
-/// Speech runs unit by unit (a paragraph, long ones split at a sentence),
-/// three utterances queued ahead. The spoken word comes from
-/// `willSpeakRangeOfSpeechString`, mapped back through each utterance's
-/// offset table. Pausing stops the synthesizer; playing restarts at the
-/// current word (reliable across voice and speed changes, and after an
-/// interruption).
+/// Speech runs utterance by utterance (`SpokenText`), three queued ahead. The
+/// spoken word comes from `willSpeakRangeOfSpeechString`. Pausing stops the
+/// synthesizer; playing restarts at the current word (reliable across voice
+/// and speed changes, and after an interruption).
 @MainActor
 @Observable
 final class ReadAloudPlayer {
     static let shared = ReadAloudPlayer()
+    /// The player when there is one already. Making it starts the speech
+    /// synthesizer: nothing to do only to stop it.
+    static var existing: ReadAloudPlayer? { wasMade ? shared : nil }
+    private static var wasMade = false
 
-    /// The content loaded (nil = nothing to read).
-    private(set) var scriptID: String?
+    /// What the voice reads: a text, or one chapter of a book.
+    struct Script {
+        /// Tells one content from another.
+        let id: String
+        let text: SpokenText
+        /// For the lock screen.
+        let title: String
+        let subtitle: String
+        /// The document's own; nil when it can't be told.
+        let language: String?
+    }
+
     /// The document the voice belongs to.
     private(set) var documentID: String?
     private(set) var isPlaying = false
-    /// The word being spoken, or where the voice starts next.
-    private(set) var word = 0
 
-    /// The screen that owns the voice: every spoken word, the end, and the
+    /// The word being spoken, or where the voice starts next.
+    @ObservationIgnored private(set) var word = 0
+    @ObservationIgnored private(set) var script: Script?
+
+    /// The open document: every spoken word, the end of the script, and the
     /// remote "next/previous" buttons.
     @ObservationIgnored var onWord: (@MainActor (Int) -> Void)?
     @ObservationIgnored var onFinish: (@MainActor () -> Void)?
     @ObservationIgnored var onStep: (@MainActor (_ forward: Bool) -> Void)?
+    /// Played or paused, from wherever.
+    @ObservationIgnored var onState: (@MainActor () -> Void)?
 
-    @ObservationIgnored private(set) var script: SpeechScript?
     @ObservationIgnored private var settings = VoiceSettings()
     @ObservationIgnored private var voice: AVSpeechSynthesisVoice?
     @ObservationIgnored private let synth = AVSpeechSynthesizer()
@@ -47,41 +63,30 @@ final class ReadAloudPlayer {
     @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var commandTargets: [Any] = []
-    /// The owner said more is coming after this content (the next EPUB
-    /// chapter): the audio session stays up meanwhile.
-    @ObservationIgnored private var awaitingMore = false
 
     private struct Queued {
         let generation: Int
-        let unit: Int
         let utterance: AVSpeechUtterance
-        /// UTF-16 offset of each spoken word in the utterance string.
-        let offsets: [Int]
-        /// The global word index of each spoken word.
-        let words: [Int]
+        let said: SpokenText.Utterance
     }
 
     private init() {
+        Self.wasMade = true
         synth.usesApplicationAudioSession = true
         synth.delegate = delegate
         delegate.player = self
-        voice = Self.resolveVoice(nil)
         observeSession()
     }
 
     // MARK: Content
 
-    /// Load content (stopping whatever else was reading). Same content: no change.
-    func load(_ script: SpeechScript, documentID: String, at word: Int) {
-        if scriptID == script.id, self.documentID == documentID {
-            self.script = script
-            return
-        }
+    /// Load content (stopping whatever else was reading).
+    func load(_ script: Script, documentID: String, at word: Int) {
         halt()
         self.script = script
-        scriptID = script.id
-        self.documentID = documentID
+        if self.documentID != documentID { self.documentID = documentID }
         self.word = clamp(word)
+        voice = VoiceChoice.voice(for: script.language, settings: settings)
         updateNowPlaying()
     }
 
@@ -91,11 +96,11 @@ final class ReadAloudPlayer {
     func stop() {
         halt()
         script = nil
-        scriptID = nil
         documentID = nil
         onWord = nil
         onFinish = nil
         onStep = nil
+        onState = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         setCommandsEnabled(false)
         deactivateSoon()
@@ -108,29 +113,31 @@ final class ReadAloudPlayer {
     // MARK: Transport
 
     func play(from start: Int? = nil) {
-        guard let script, script.count > 0 else { return }
+        guard let script, script.text.count > 0 else { return }
         prepareCommands()
         activateSession()
+        resumeAfterInterruption = false
         generation += 1
         let gen = generation
         queued.removeAll()
         restartWork?.cancel()
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
         word = clamp(start ?? word)
-        isPlaying = true
-        nextUnit = script.unit(containing: word)
+        setPlaying(true)
+        nextUnit = script.text.unit(at: word)
         updateNowPlaying()
         // Speak on the next turn of the run loop: a stop and a speak in the
         // same turn can drop the new utterance.
         DispatchQueue.main.async { [weak self] in
             onMain {
                 guard let self, self.generation == gen, self.isPlaying else { return }
-                self.fill(startingAt: self.word)
+                self.fill(from: self.word)
             }
         }
     }
 
     func pause() {
+        resumeAfterInterruption = false
         guard isPlaying else { return }
         halt()
         updateNowPlaying()
@@ -156,9 +163,8 @@ final class ReadAloudPlayer {
     /// Speed, pitch and voice. A change while reading restarts at the current word.
     func apply(_ next: VoiceSettings) {
         guard next != settings else { return }
-        let voiceChanged = next.voiceIdentifier != settings.voiceIdentifier
         settings = next
-        if voiceChanged || voice == nil { voice = Self.resolveVoice(next.voiceIdentifier) }
+        if let script { voice = VoiceChoice.voice(for: script.language, settings: next) }
         guard isPlaying else {
             updateNowPlaying()
             return
@@ -176,78 +182,59 @@ final class ReadAloudPlayer {
 
     // MARK: Queue
 
+    private func setPlaying(_ on: Bool) {
+        guard isPlaying != on else { return }
+        isPlaying = on
+        onState?()
+    }
+
     private func halt() {
         generation += 1
         queued.removeAll()
         restartWork?.cancel()
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
-        isPlaying = false
+        setPlaying(false)
     }
 
-    private func fill(startingAt start: Int?) {
-        guard let script else { return }
+    private func fill(from start: Int?) {
+        guard let text = script?.text else { return }
         var from = start
-        while queued.count < 3, nextUnit < script.units.count {
+        while queued.count < 3, nextUnit < text.units.count {
             let unit = nextUnit
             nextUnit += 1
-            let range = script.units[unit]
-            let first = from.map { max(range.lowerBound, min($0, range.upperBound - 1)) } ?? range.lowerBound
-            from = nil
-            enqueue(unit: unit, first: first, script: script)
-        }
-        if queued.isEmpty, nextUnit >= script.units.count { finished() }
-    }
-
-    private func enqueue(unit: Int, first: Int, script: SpeechScript) {
-        let range = script.units[unit]
-        guard first < range.upperBound else { return }
-        var text = ""
-        var utf16 = 0
-        var offsets: [Int] = []
-        var words: [Int] = []
-        for w in first..<range.upperBound {
-            let say = script.speech[w]
-            if say.isEmpty { continue }
-            if !text.isEmpty {
-                text += " "
-                utf16 += 1
+            // (a unit of pictures only says nothing)
+            guard let said = text.utterance(unit, from: from ?? 0) else {
+                from = nil
+                continue
             }
-            offsets.append(utf16)
-            words.append(w)
-            text += say
-            utf16 += say.utf16.count
+            from = nil
+            let utterance = AVSpeechUtterance(string: said.text)
+            utterance.rate = AppPreferences.speechRate(forWordsPerMinute: settings.wordsPerMinute)
+            utterance.pitchMultiplier = Float(min(2, max(0.5, settings.pitch)))
+            utterance.volume = settings.muted ? 0 : 1
+            utterance.voice = voice
+            utterance.postUtteranceDelay = text.pauses[unit]
+            utterance.prefersAssistiveTechnologySettings = false
+            queued[ObjectIdentifier(utterance)] = Queued(generation: generation, utterance: utterance, said: said)
+            synth.speak(utterance)
         }
-        guard !words.isEmpty else { return } // a silent unit (figures only)
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.rate = AppPreferences.speechRate(forWordsPerMinute: settings.wordsPerMinute)
-        utterance.pitchMultiplier = Float(min(2, max(0.5, settings.pitch)))
-        utterance.volume = settings.muted ? 0 : 1
-        utterance.voice = voice
-        utterance.postUtteranceDelay = unit < script.pauses.count ? script.pauses[unit] : 0.1
-        utterance.prefersAssistiveTechnologySettings = false
-        queued[ObjectIdentifier(utterance)] = Queued(generation: generation, unit: unit, utterance: utterance,
-                                                     offsets: offsets, words: words)
-        synth.speak(utterance)
+        if queued.isEmpty, nextUnit >= text.units.count { finished() }
     }
 
     private func finished() {
-        isPlaying = false
-        word = max(0, (script?.count ?? 1) - 1)
-        updateNowPlaying()
-        awaitingMore = false
-        // The owner may carry straight on (the next chapter, read ahead):
-        // then the session never drops, and iOS keeps the app running.
+        word = max(0, (script?.text.count ?? 1) - 1)
+        // The document may carry straight on (the next chapter, read ahead):
+        // the session never drops, and iOS keeps the app running.
+        let gen = generation
         onFinish?()
-        if !isPlaying { deactivateSoon(after: awaitingMore ? 30 : 1.2) }
+        guard generation == gen else { return }
+        setPlaying(false)
+        updateNowPlaying()
+        // Long enough for a chapter that is still on its way.
+        deactivateSoon(after: 40)
     }
 
-    /// Called from `onFinish` when more text follows shortly (a chapter that
-    /// is still loading): the audio session stays active for a while.
-    func expectMore() {
-        awaitingMore = true
-    }
-
-    private func clamp(_ w: Int) -> Int { min(max(0, w), max(0, (script?.count ?? 1) - 1)) }
+    private func clamp(_ w: Int) -> Int { min(max(0, w), max(0, (script?.text.count ?? 1) - 1)) }
 
     private func setWord(_ w: Int) {
         guard w != word else { return }
@@ -266,46 +253,26 @@ final class ReadAloudPlayer {
     }
 
     fileprivate func didStart(_ utterance: AVSpeechUtterance) {
-        guard let q = entry(utterance), q.generation == generation, let first = q.words.first else { return }
+        guard let q = entry(utterance), q.generation == generation, let first = q.said.words.first else { return }
         setWord(first)
         updateNowPlaying()
     }
 
     fileprivate func willSpeak(_ utterance: AVSpeechUtterance, at location: Int) {
-        guard let q = entry(utterance), q.generation == generation, !q.offsets.isEmpty else { return }
-        var lo = 0
-        var hi = q.offsets.count - 1
-        var hit = 0
-        while lo <= hi {
-            let mid = (lo + hi) / 2
-            if q.offsets[mid] <= location {
-                hit = mid
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        setWord(q.words[hit])
+        guard let q = entry(utterance), q.generation == generation else { return }
+        setWord(q.said.word(at: location))
     }
 
     fileprivate func didFinish(_ utterance: AVSpeechUtterance) {
         guard let q = entry(utterance) else { return }
         queued.removeValue(forKey: ObjectIdentifier(utterance))
         guard q.generation == generation else { return }
-        fill(startingAt: nil)
+        fill(from: nil)
     }
 
     fileprivate func didCancel(_ utterance: AVSpeechUtterance) {
         guard entry(utterance) != nil else { return }
         queued.removeValue(forKey: ObjectIdentifier(utterance))
-    }
-
-    // MARK: Voice
-
-    /// The chosen voice, or the system default for the current language.
-    static func resolveVoice(_ identifier: String?) -> AVSpeechSynthesisVoice? {
-        if let identifier, let v = AVSpeechSynthesisVoice(identifier: identifier) { return v }
-        return AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
     }
 
     // MARK: Audio session
@@ -320,7 +287,7 @@ final class ReadAloudPlayer {
         let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             onMain {
-                guard let self, !self.isPlaying, self.generation == gen else { return }
+                guard let self, !self.isPlaying, self.generation == gen, !self.resumeAfterInterruption else { return }
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
         }
@@ -328,23 +295,17 @@ final class ReadAloudPlayer {
 
     private func observeSession() {
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
-                                            queue: .main) { [weak self] note in
-            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-                .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-            let options = AVAudioSession.InterruptionOptions(
-                rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             onMain { self?.interrupted(type, options) }
         })
         // The calming steps come first: the voice pauses when they open.
-        observers.append(center.addObserver(forName: AppNavigator.calmingStepsOpened, object: nil,
-                                            queue: .main) { [weak self] _ in
+        observers.append(center.addObserver(forName: AppNavigator.calmingStepsOpened, object: nil, queue: .main) { [weak self] _ in
             onMain { self?.pause() }
         })
-        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil,
-                                            queue: .main) { [weak self] note in
-            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
-                .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             // Headphones out: stop talking out loud in the room.
             onMain { if reason == .oldDeviceUnavailable { self?.pause() } }
         })
@@ -352,11 +313,17 @@ final class ReadAloudPlayer {
 
     private func interrupted(_ type: AVAudioSession.InterruptionType?, _ options: AVAudioSession.InterruptionOptions) {
         if type == .began {
-            resumeAfterInterruption = isPlaying
-            pause()
+            // A call, Siri. The system has silenced the session by itself; it
+            // must not be switched off here as well, or iOS never says when
+            // the interruption is over.
+            let was = isPlaying
+            halt()
+            updateNowPlaying()
+            resumeAfterInterruption = was
         } else if type == .ended {
-            if resumeAfterInterruption, options.contains(.shouldResume) { play() }
+            let resume = resumeAfterInterruption && options.contains(.shouldResume)
             resumeAfterInterruption = false
+            if resume { play() } else { deactivateSoon() }
         }
     }
 
@@ -367,33 +334,26 @@ final class ReadAloudPlayer {
         guard !commandsReady else { return }
         commandsReady = true
         let c = MPRemoteCommandCenter.shared()
-        commandTargets.append(c.playCommand.addTarget { [weak self] _ in
-            onMain { self?.play() }
-            return .success
-        })
-        commandTargets.append(c.pauseCommand.addTarget { [weak self] _ in
-            onMain { self?.pause() }
-            return .success
-        })
-        commandTargets.append(c.togglePlayPauseCommand.addTarget { [weak self] _ in
-            onMain { self?.toggle() }
-            return .success
-        })
-        commandTargets.append(c.nextTrackCommand.addTarget { [weak self] _ in
-            onMain { self?.onStep?(true) }
-            return .success
-        })
-        commandTargets.append(c.previousTrackCommand.addTarget { [weak self] _ in
-            onMain { self?.onStep?(false) }
-            return .success
-        })
+        /// Commands can come on any thread.
+        func on(_ command: MPRemoteCommand, _ act: @escaping @MainActor @Sendable (ReadAloudPlayer) -> Void) {
+            commandTargets.append(command.addTarget { [weak self] _ in
+                DispatchQueue.main.async { onMain { if let self { act(self) } } }
+                return .success
+            })
+        }
+        on(c.playCommand) { $0.play() }
+        on(c.pauseCommand) { $0.pause() }
+        on(c.togglePlayPauseCommand) { $0.toggle() }
+        on(c.nextTrackCommand) { $0.onStep?(true) }
+        on(c.previousTrackCommand) { $0.onStep?(false) }
         commandTargets.append(c.changePlaybackPositionCommand.addTarget { [weak self] event in
             let seconds = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0
-            onMain {
-                guard let self else { return }
-                let w = Int(seconds * max(60, self.settings.wordsPerMinute) / 60)
-                self.seek(to: w)
-                self.onWord?(self.word)
+            DispatchQueue.main.async {
+                onMain {
+                    guard let self else { return }
+                    self.seek(to: SpokenText.words(minutes: seconds / 60, wordsPerMinute: self.settings.wordsPerMinute))
+                    self.onWord?(self.word)
+                }
             }
             return .success
         })
@@ -401,8 +361,7 @@ final class ReadAloudPlayer {
 
     private func setCommandsEnabled(_ on: Bool) {
         let c = MPRemoteCommandCenter.shared()
-        for command in [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.nextTrackCommand,
-                        c.previousTrackCommand, c.changePlaybackPositionCommand] {
+        for command in [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.nextTrackCommand, c.previousTrackCommand, c.changePlaybackPositionCommand] {
             command.isEnabled = on
         }
     }
@@ -413,17 +372,55 @@ final class ReadAloudPlayer {
             return
         }
         let wpm = max(60, settings.wordsPerMinute)
-        let info: [String: Any] = [
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: script.title,
-            MPMediaItemPropertyArtist: script.subtitle ?? "NeuroPal",
-            MPMediaItemPropertyAlbumTitle: "NeuroPal",
-            MPMediaItemPropertyPlaybackDuration: Double(script.count) * 60 / wpm,
+            MPMediaItemPropertyArtist: script.subtitle,
+            MPMediaItemPropertyPlaybackDuration: Double(script.text.count) * 60 / wpm,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(word) * 60 / wpm,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+}
+
+/// How the voice sounds.
+struct VoiceSettings: Equatable {
+    var wordsPerMinute: Double = 180
+    var pitch: Double = 1
+    /// The voice chosen in Settings, for its own language.
+    var voiceIdentifier: String?
+    /// The voices chosen in the reader, by language.
+    var voices: [String: String] = [:]
+    /// Screenshots and UI checks read silently.
+    var muted = false
+}
+
+/// Which voice reads a document: one that speaks its language, whatever
+/// language the phone is set to.
+enum VoiceChoice {
+    /// - Parameter language: the document's ("en", "it-IT"); nil when it can't be told.
+    static func voice(for language: String?, settings: VoiceSettings) -> AVSpeechSynthesisVoice? {
+        let chosen = settings.voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+        guard let language, !language.isEmpty else {
+            return chosen ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        }
+        let base = VoiceDirectory.base(language)
+        if let own = settings.voices[base].flatMap(AVSpeechSynthesisVoice.init(identifier:)) { return own }
+        if let chosen, VoiceDirectory.base(chosen.language) == base { return chosen }
+        return best(language) ?? chosen
+    }
+
+    /// The system's own pick for the language: the document's region, else
+    /// the phone's when it speaks the same language, else the best quality.
+    private static func best(_ language: String) -> AVSpeechSynthesisVoice? {
+        let base = VoiceDirectory.base(language)
+        let device = AVSpeechSynthesisVoice.currentLanguageCode()
+        for code in [language.contains("-") ? language : "", VoiceDirectory.base(device) == base ? device : "", base == "en" ? "en-US" : ""] where !code.isEmpty {
+            if let v = AVSpeechSynthesisVoice(language: code) { return v }
+        }
+        return AVSpeechSynthesisVoice.speechVoices().filter { VoiceDirectory.base($0.language) == base }
+            .max { ($0.quality.rawValue, $1.language) < ($1.quality.rawValue, $0.language) }
     }
 }
 
@@ -437,31 +434,25 @@ private final class SpeechDelegate: NSObject, AVSpeechSynthesizerDelegate {
         let utterance: AVSpeechUtterance
     }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+    private func hop(_ utterance: AVSpeechUtterance, _ act: @escaping @MainActor @Sendable (ReadAloudPlayer, AVSpeechUtterance) -> Void) {
         let ref = Ref(utterance: utterance)
-        DispatchQueue.main.async { [weak player = self.player] in onMain { player?.didStart(ref.utterance) } }
+        DispatchQueue.main.async { [weak player = self.player] in onMain { if let player { act(player, ref.utterance) } } }
     }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange,
-                           utterance: AVSpeechUtterance) {
-        let ref = Ref(utterance: utterance)
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) { hop(utterance) { $0.didStart($1) } }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
         let location = characterRange.location
-        DispatchQueue.main.async { [weak player = self.player] in onMain { player?.willSpeak(ref.utterance, at: location) } }
+        hop(utterance) { $0.willSpeak($1, at: location) }
     }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let ref = Ref(utterance: utterance)
-        DispatchQueue.main.async { [weak player = self.player] in onMain { player?.didFinish(ref.utterance) } }
-    }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { hop(utterance) { $0.didFinish($1) } }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        let ref = Ref(utterance: utterance)
-        DispatchQueue.main.async { [weak player = self.player] in onMain { player?.didCancel(ref.utterance) } }
-    }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { hop(utterance) { $0.didCancel($1) } }
 }
 
-/// Runs `body` on the main actor from a callback that UIKit, AVFoundation or
-/// MediaPlayer delivers on the main thread (traps if that's ever not true).
+/// Runs `body` on the main actor from code that is on the main thread already
+/// (traps if that's ever not true).
 func onMain(_ body: @MainActor () -> Void) {
     MainActor.assumeIsolated(body)
 }

@@ -1,10 +1,11 @@
 import Foundation
 import NPCore
+import NPReading
 import Observation
 import SwiftUI
 
-/// A conversation with one document: its history, sending, plain-words
-/// problems with a retry. The thread continues the most recent one.
+/// A conversation with the open document: its history, sending, problems in
+/// plain words with a way to try again. The thread continues the last one.
 @MainActor
 @Observable
 final class AskModel {
@@ -27,33 +28,24 @@ final class AskModel {
     let documentID: String
     private(set) var items: [Item] = []
     var input = ""
+    /// Words picked in the document: the question is about them.
+    var quote: String?
     private(set) var sending = false
     private(set) var loaded = false
-    private(set) var document: NPDocument?
-    private(set) var loadProblem: String?
     @ObservationIgnored private var threadID: String?
 
-    init(documentID: String) {
-        self.documentID = documentID
-    }
+    init(documentID: String) { self.documentID = documentID }
 
-    /// Ask works once ingest has finished (the answers come from the index).
-    var canAsk: Bool { document?.isReady ?? true }
-
-    func load(api: any NeuroPalAPI) async {
+    func load(_ api: any NeuroPalAPI) async {
         guard !loaded else { return }
-        document = try? await api.document(id: documentID)
         do {
             let history = try await api.chat(documentID: documentID, threadID: nil)
-            items = history.compactMap(Self.item)
+            items = history.compactMap(Self.item) + items
             threadID = history.last(where: { $0.threadId != nil })?.threadId
-            loadProblem = nil
-        } catch is CancellationError {
-            return
+            loaded = true
         } catch {
-            loadProblem = ReaderCopy.problem(error)
+            // Earlier answers are missing; asking still works.
         }
-        loaded = true
     }
 
     private static func item(_ m: ChatMessage) -> Item? {
@@ -62,9 +54,11 @@ final class AskModel {
         return nil
     }
 
-    func send(_ raw: String, api: any NeuroPalAPI) async {
-        let question = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !sending else { return }
+    func send(_ raw: String, _ api: any NeuroPalAPI) async {
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, !sending else { return }
+        let question = quote.map { "About this passage: “\($0.prefix(1200))”\n\n\(typed)" } ?? typed
+        quote = nil
         items.append(Item(id: UUID().uuidString, kind: .question, text: question, citations: []))
         sending = true
         defer { sending = false }
@@ -76,79 +70,50 @@ final class AskModel {
         } catch {
             let message = ReaderCopy.problem(error)
             items.append(Item(id: UUID().uuidString, kind: .problem(message), text: "", citations: [], question: question))
-            AccessibilityNotification.Announcement("The question wasn't answered. \(message)").post()
+            AccessibilityNotification.Announcement("The question wasn’t answered. \(message)").post()
         }
     }
 
-    /// Try a failed question again (its question bubble and the problem go away first).
-    func retry(_ problem: Item, api: any NeuroPalAPI) async {
+    /// Try a failed question again (its question and the problem go away first).
+    func retry(_ problem: Item, _ api: any NeuroPalAPI) async {
         guard let question = problem.question, let index = items.firstIndex(of: problem) else { return }
         items.remove(at: index)
         if index > 0, items[index - 1].kind == .question, items[index - 1].text == question { items.remove(at: index - 1) }
-        await send(question, api: api)
+        await send(question, api)
     }
 }
 
-/// Answers are untrusted server text: inline Markdown only (bold, italic,
-/// code), links made inert, headings and bullets turned into plain lines,
-/// `$…$` maths shown as Unicode.
-enum AskText {
-    static func attributed(_ raw: String) -> AttributedString {
-        var lines: [String] = []
-        for line in raw.components(separatedBy: "\n") {
-            var l = line
-            if let r = l.range(of: "^#{1,6}\\s+", options: .regularExpression) {
-                let rest = l[r.upperBound...].trimmingCharacters(in: .whitespaces)
-                l = rest.isEmpty ? "" : "**\(rest)**"
-            } else if let r = l.range(of: "^\\s*[-*+]\\s+", options: .regularExpression) {
-                l = "• " + l[r.upperBound...]
+extension Citation {
+    /// "Page 4, Limits", numbered as the answer counts it.
+    func label(_ number: Int) -> String {
+        let parts = [page.map { "Page \($0)" }, sectionHeading?.trimmingCharacters(in: .whitespaces)].compactMap { $0 }.filter { !$0.isEmpty }
+        return "\(number). " + (parts.isEmpty ? "Source" : parts.joined(separator: ", "))
+    }
+}
+
+extension ReaderSession {
+    /// Shows the passage a source quotes. The model may have shortened it, so
+    /// its first words are looked for; the page it names is the second best.
+    func show(_ c: Citation) async {
+        guard let loaded else { return }
+        let quote = c.excerpt ?? ""
+        let words = ReadingText.searchQuery(String(quote.prefix(200)))
+        var found: ClosedRange<Int>?
+        for length in [12, 6, 4] where found == nil && words.count >= min(length, 4) {
+            let query = Array(words.prefix(length))
+            if let text = loaded.book.text {
+                found = await Task.detached { ReadingText.search(ReadingText.searchIndex(text.words), for: query, limit: 1).first.map { $0.start...$0.end } }.value
+            } else if let hit = try? await api.epubSearch(documentID: documentID, query: query.joined(separator: " ")).hits.first {
+                found = ReadingPosition.pack(chapter: hit.chapter, word: hit.start)...ReadingPosition.pack(chapter: hit.chapter, word: hit.end)
             }
-            lines.append(l)
         }
-        let text = prettifyMath(lines.joined(separator: "\n"))
-        var options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        options.failurePolicy = .returnPartiallyParsedIfPossible
-        var out = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-        let linked = out.runs.filter { $0.link != nil }.map(\.range)
-        for range in linked { out[range].link = nil }
-        return out
-    }
-
-    static func plain(_ raw: String) -> String {
-        String(attributed(raw).characters)
-    }
-
-    /// `$…$` islands → their Unicode rendering.
-    static func prettifyMath(_ s: String) -> String {
-        guard s.contains("$") else { return s }
-        let c = Array(s)
-        var out = ""
-        var i = 0
-        while i < c.count {
-            if c[i] == "$", let found = MathText.island(c, from: i) {
-                let shown = MathText.display(found.0)
-                out += shown.isEmpty ? String(c[i..<found.1]) : shown
-                i = found.1
-                continue
-            }
-            out.append(c[i])
-            i += 1
+        skimming = false
+        if let found {
+            jump(to: found.lowerBound, flash: found)
+        } else if let page = c.page, goToPage(String(page)) {
+            say("The passage itself wasn’t found. This is its page.")
+        } else {
+            say("This passage wasn’t found in the text.")
         }
-        return out
-    }
-
-    /// "p. 4 · 4 Limits"
-    static func citationLabel(_ c: Citation, index: Int) -> String {
-        let parts = [c.page.map { "p. \($0)" }, c.sectionHeading?.trimmingCharacters(in: .whitespaces)]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-        return parts.isEmpty ? "[\(index + 1)] Source" : "[\(index + 1)] " + parts.joined(separator: " · ")
-    }
-
-    static func citationSpoken(_ c: Citation, index: Int) -> String {
-        var parts = ["Source \(index + 1)"]
-        if let page = c.page { parts.append("page \(page)") }
-        if let heading = c.sectionHeading, !heading.isEmpty { parts.append(heading) }
-        return parts.joined(separator: ", ")
     }
 }
