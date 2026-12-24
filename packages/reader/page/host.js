@@ -340,7 +340,8 @@ export class PageView {
       ({ payload, math } = this.typeset(c));
       if (math && !this.renderMath && !this.askedMath) {
         this.askedMath = true;
-        this.emit("needMath");
+        // Not from in here: the answer may come at once, and this frame isn't made yet.
+        queueMicrotask(() => this.emit("needMath"));
       }
     }
     const el = document.createElement("iframe");
@@ -408,17 +409,15 @@ export class PageView {
     if (!this.renderMath) return;
     const here = this.frames.get(this.current);
     for (const [i, f] of [...this.frames]) {
-      if (!f.math || i === this.current) continue;
+      if (!f.math) continue;
       f.el.remove();
       this.frames.delete(i);
     }
-    if (here && here.math) {
-      const at = { word: here.first };
-      here.el.remove();
-      this.frames.delete(this.current);
-      this.target = this.target || { chapter: this.current, at, reason: "layout", dir: 0 };
-      this.show();
-    } else this.idle();
+    if (here && here.math && !this.target) this.target = { chapter: this.current, at: { word: here.first }, reason: "layout", dir: 0 };
+    // The chapter we are on the way to can be among them: at the start it always
+    // is, and nothing else is on the screen then.
+    if (!this.target) this.idle();
+    else if (!this.frames.has(this.target.chapter)) this.show();
   }
 
   show() {
