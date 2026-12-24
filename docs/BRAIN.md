@@ -107,11 +107,14 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `GET /api/documents/:id` | — | Document — poll this or the list for `status`/`progress` |
 | `GET /api/documents/:id/text` | — | `{id,title,text,pageCount,wordCount,toc,pageMap,source:'chunks'\|'raw-file'}` — reader/TTS source. `toc` = real chapters (P2): `[{title,order,startParagraph,startPage}]`, startParagraph indexes THIS text's paragraph list. `pageMap` (P4) = `[{page,startParagraph}]` real page anchors in the same paragraph domain (empty when the tier knew no pages). `raw-file` = ingest not finished; for binary types that's mojibake, so the client only fetches when status is `ready`. |
 | `POST /api/documents/:id/query` | `{question[,threadId][,provider]}` | `{answer, citations:[{chunkId,page,excerpt}], verbatim[], threadId, mode:'rag'\|'fallback', model, provider, chunksUsed}` |
-| `GET /api/documents/:id/chat` | `?threadId=` | ChatMessage[] (oldest first, cap 100) |
-| `GET /api/documents/:id/progress` | — | `{progress,lastWordIndex,lastPage,lastOpenedAt}` — reader resume point (Audible-style); nulls when never opened |
-| `PATCH /api/documents/:id/progress` | `{progress,lastWordIndex,lastPage,timeSpentSec}` | ReadingSession (reading progress lives HERE, not on Document) |
+| `GET /api/documents/:id/chat` | `?threadId=` | the newest 100 ChatMessages, oldest of them first; 404 once the document is deleted |
+| `GET /api/documents/:id/progress` | — | `{progress,lastWordIndex,lastPage,timeSpentSec,positionAt,lastOpenedAt,completedAt}` — where the person is; nulls when never opened. How clients use it: `packages/reader/src/place.js`, `docs/READER-UX.md` §6 |
+| `PATCH /api/documents/:id/progress` | `{progress,lastWordIndex,lastPage,timeSpentSec,at}` | the stored ReadingSession. `at` (ISO) = when the person was there: an older place never replaces a newer one, the time spent always counts, a clock that runs ahead is taken as now (2026-12-24) |
+| `GET /api/documents/:id/cover` | `?w=160…640`, `?t=<ticket>` optional | 2026-12-24: page 1 of a PDF as JPEG (made once, `storage/covers/<id>/`), an EPUB's own cover picture; 404 = none (the apps draw `coverFor(title)`). The list says `hasCover` |
+| `GET /api/documents/:id/epub-search` | `?q=` | 2026-12-24: `{q, hits:[{chapter,start,end,before,match,after}], more}` over the whole book (its words are kept in `.words.json` beside the unpacked files). Text documents are searched on the device |
+| `POST /api/documents/:id/recap` | `{word, chapter?}` | 2026-12-24, "Catch me up": `{where, points[], terms[{term,meaning}]}` made ONLY from the text before that place; 422 when there is under 300 words; the same place asked again within 12 h costs no AI call |
 | `POST /api/documents/:id/reingest` | — | wipes chunks (Mongo+Qdrant), re-runs ingest |
-| `DELETE /api/documents/:id` | — | soft-delete + cascade chunks/session |
+| `DELETE /api/documents/:id` | — | soft-delete; chunks, session and made pictures go at once. 30 days later `services/purge.js` removes the file, questions, marks and the row for good (notes stay, unattached) |
 | `POST /api/documents/:id/summarize` | `{depth: quick\|intuitive\|comprehensive[,provider]}` | `{answer:<Markdown>, citations, threadId, model, provider, depth, chunksUsed}` — 409 if doc not `ready` |
 | `POST /api/documents/:id/quiz` | `{count≤25, difficulty[,provider]}` | same envelope; answer = numbered Markdown questions with `**Answer:**` lines |
 | `POST /api/documents/:id/cheatsheet` | `{[provider]}` | same envelope |
@@ -125,6 +128,7 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `POST /api/documents/:id/annotations` | `{kind:'highlight'\|'bookmark', wordStart, wordEnd[,color,excerpt,note,page]}` | 201 Annotation |
 | `PATCH /api/annotations/:id` | `{color?,note?}` | updated Annotation |
 | `DELETE /api/annotations/:id` | — | soft-delete |
+| `POST /api/documents/:id/annotations/sync` | `{items:[{id,kind,wordStart,wordEnd,color,excerpt,note,page,createdAt,updatedAt,deletedAt}]}` (≤ 500) | 2026-12-24: `{items, now}` — the merged list, deletions as tombstones (kept 180 days). By id, the newest change wins (`mergeAnnotations` in `packages/reader`). New clients use this; the four routes above stay for old ones and take part |
 | `GET /api/documents/:id/epub-manifest` | — | Issue 1 (2026-07-19): `{id,title,spine:[{index,href}],toc,pageList}` — spine in reading order (linear=no skipped), `toc` = NESTED tree `[{title,href,anchor,children[]}]` from the EPUB3 nav doc (`epub:type="toc"`) with toc.ncx fallback, `pageList` = REAL print pages `[{page,href,anchor}]` from `epub:type="page-list"` (empty when the book ships none — never fabricated). EPUB docs only (400 otherwise); works the moment the file is on disk (reading never waits for ingest) |
 | `GET /api/documents/:id/epub/<path>` and `…/epub/t/<ticket>/<path>` | — | one file of the book (chapter XHTML, css, images, fonts), correct content-type, 24 h private cache, `CSP: sandbox`, `ACAO: *`. Since 2026-10-24 the EPUB is unpacked ONCE in a child process (`services/epubStore.js` → `epubUnpack.js`, zip budget: ≤ 10 000 entries, ≤ 64 MB each, ≤ 1 GB total) into `STORAGE_ROOT/epub/<docId>/` and served with sendFile — the API process never opens the zip. The ticket sits in the PATH so the reader's `<base>` makes every relative href inherit it |
 | `GET /api/documents/:id/raw` | — | `{id,title,type,text}` — verbatim on-disk source; **md/txt only** (400 otherwise) |
@@ -152,6 +156,16 @@ recorded by the chunker since 2026-07-08) so the reader gets duplicate-free
 text. Chunks ingested BEFORE that have `overlapChars:0` and still show
 boundary duplicates until the doc is reingested — all library docs were
 reingested on 2026-07-08.
+
+**One ingest per document at a time** (2026-12-24): starting another run (saving a note
+again, Reingest) stops the older one (`runs` in `ingestPipeline.js`, `Document.ingestRun`).
+Cutting text and anchoring happen in the child process with extraction (`childWork.js`),
+so no upload can hold up the API. PDF pages and covers are drawn two at a time, the one
+asked for last first (`pdfPictures.js`; 503 = ask again).
+
+**Words** mean the same everywhere: text documents `packages/reader/src/text.js`, EPUB chapters
+`services/epubWords.js` (server) = `packages/reader/page/frame.js` (page), compared in
+`packages/reader/e2e/books.test.mjs`. An equation, a picture or a drawing is one word.
 
 Upload formats: pdf, epub, docx (mammoth), pptx (zip+XML slide text), md
 (syntax stripped for ingest; raw kept for the editor), txt, djvu (djvutxt —

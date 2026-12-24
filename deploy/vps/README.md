@@ -23,10 +23,11 @@ phone / laptop ──HTTPS──▶ Cloudflare edge ──tunnel──▶ cloudf
 ## First install (as root on the VPS)
 
 ```bash
-git clone --branch v4-android-web https://github.com/Ryx007/NeuroPal.git /opt/neuropal
+git clone --branch v5-reader https://github.com/Ryx007/NeuroPal.git /opt/neuropal
 cd /opt/neuropal/deploy/vps
 ./bootstrap.sh      # secrets → .env, asks for the Gemini key, builds, starts
 ./tunnel.sh         # prints a Cloudflare link once; then https://api.ryx007.work
+                    # and the web app at https://app.ryx007.work
 ```
 
 Approve the Cloudflare link within about 9 minutes. After that, cloudflared
@@ -40,8 +41,13 @@ system packages is a deliberate step of its own.
 ## Update to the latest code
 
 ```bash
-cd /opt/neuropal && git pull && cd deploy/vps && docker compose up -d --build api
+cd /opt/neuropal && git pull && cd deploy/vps && docker compose up -d --build api && ./update-web.sh
 ```
+
+`update-web.sh` builds the web app in a container capped at 900 MB (it stops
+by itself when the server has less than 1.1 GB to spare) and switches over
+only when the build is complete. `./update-web.sh --back` returns to the
+version before.
 
 ## Everyday
 
