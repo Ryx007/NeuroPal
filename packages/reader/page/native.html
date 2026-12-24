@@ -1195,7 +1195,7 @@ body a[href] { text-decoration: underline; text-underline-offset: .15em; }
 body pre, body code { white-space: pre-wrap !important; overflow-wrap: anywhere; }
 body img, body svg, body video { max-width: 100% !important; max-height: ${pictureHeight}px !important; object-fit: contain; break-inside: avoid; }
 body [data-np-big] { display: block !important; margin-left: auto !important; margin-right: auto !important; }
-body img, body video { height: auto; }
+body img, body video, body svg[viewBox][width] { height: auto; }
 body table { max-width: 100% !important; }
 body figure, body tr { break-inside: avoid; }
 ${justify ? "[data-np-align] { text-align: justify !important; }" : "[data-np-align=j] { text-align: start !important; }"}
@@ -1601,7 +1601,8 @@ class PageView {
       ({ payload, math } = this.typeset(c));
       if (math && !this.renderMath && !this.askedMath) {
         this.askedMath = true;
-        this.emit("needMath");
+        // Not from in here: the answer may come at once, and this frame isn't made yet.
+        queueMicrotask(() => this.emit("needMath"));
       }
     }
     const el = document.createElement("iframe");
@@ -1669,17 +1670,15 @@ class PageView {
     if (!this.renderMath) return;
     const here = this.frames.get(this.current);
     for (const [i, f] of [...this.frames]) {
-      if (!f.math || i === this.current) continue;
+      if (!f.math) continue;
       f.el.remove();
       this.frames.delete(i);
     }
-    if (here && here.math) {
-      const at = { word: here.first };
-      here.el.remove();
-      this.frames.delete(this.current);
-      this.target = this.target || { chapter: this.current, at, reason: "layout", dir: 0 };
-      this.show();
-    } else this.idle();
+    if (here && here.math && !this.target) this.target = { chapter: this.current, at: { word: here.first }, reason: "layout", dir: 0 };
+    // The chapter we are on the way to can be among them: at the start it always
+    // is, and nothing else is on the screen then.
+    if (!this.target) this.idle();
+    else if (!this.frames.has(this.target.chapter)) this.show();
   }
 
   show() {
