@@ -98,7 +98,7 @@ const PICK = [
   "surface", "surfaceLowest", "surfaceLow", "surfaceContainer", "surfaceHigh", "surfaceHighest",
   "onSurface", "onSurfaceVariant", "outline", "outlineVariant", "primary", "primaryContainer", "onPrimary",
   "secondary", "tertiary", "error", "warn", "accent", "accentGlow", "skin", "dark", "accentFill", "accentInk",
-  "accentDeep", "accentText", "line", "control", "shadowColor", "panelColor", "panelAlpha", "grid", "gridAlpha",
+  "accentDeep", "accentText", "selected", "selectedInk", "selectedLine", "calm", "calmInk", "line", "control", "shadowColor", "panelColor", "panelAlpha", "grid", "gridAlpha",
   "palBody", "shape", "motion", "field", "texture", "type", "ratio",
 ];
 const pick = (p) => Object.fromEntries(PICK.map((k) => [k, p[k]]));
