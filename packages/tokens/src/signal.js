@@ -1,4 +1,4 @@
-import { contrastRatio, fitContrast, hexToRgb, inkFor, isHex, mix, rgbToHex, withAlpha } from "./color.js";
+import { contrastRatio, fitContrast, hexToRgb, inkFor, isHex, mix, quietColours, rgbToHex, withAlpha } from "./color.js";
 import {
   SIGNAL_ACCENTS,
   SIGNAL_BASES,
@@ -85,6 +85,7 @@ export function resolveSignalPalette(input = {}) {
     accentInk: rgbToHex(ink),
     accentDeep: rgbToHex(deep),
     accentText: rgbToHex(accText),
+    ...quietColours({ container: B.surfaceContainer, surface: B.surface, onSurface: B.onSurface, accentFill: s.acc, accentText: rgbToHex(accText), dark: B.dark }),
     line: B.line,
     control: B.control,
     shadowColor: B.shadow,

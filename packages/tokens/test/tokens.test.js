@@ -29,8 +29,11 @@ import {
   normalizeHome,
   normalizeSignal,
   palVisor,
+  resolveClassicPalette,
   resolveClassicTokens,
   resolveSignalPalette,
+  COVER_JACKETS,
+  coverFor,
 } from "../src/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -220,4 +223,32 @@ test("Classic keeps its original Home until the user arranges it", () => {
   assert.equal(effectiveTiles(homeForSkin({}, "signal"), new Date("2026-10-22T09:00:00")).length, 6);
   const arranged = normalizeHome({ tiles: [{ id: "reading", size: "L" }] });
   assert.equal(homeForSkin(arranged, "classic").tiles[0].id, "reading");
+});
+
+test("quiet colours: words on a chosen row and on the calm button read in every look", () => {
+  const looks = [
+    ...Object.keys(SIGNAL_BASES).flatMap((base) => Array.from({ length: 24 }, (_, i) => resolveSignalPalette({ acc: hslToHex(i * 15, 1, 0.56), base }))),
+    ...CLASSIC_THEME_NAMES.flatMap((theme) => CLASSIC_ACCENT_NAMES.map((accent) => resolveClassicPalette({ theme, accent }))),
+  ];
+  const cr = (a, b) => contrastRatio(hexToRgb(a), hexToRgb(b));
+  for (const p of looks) {
+    const name = `${p.skin} ${p.theme || p.settings.base} ${p.accentFill}`;
+    assert.ok(cr(p.selectedInk, p.selected) >= 4.5, `${name}: chosen ${cr(p.selectedInk, p.selected).toFixed(2)}`);
+    assert.ok(cr(p.calmInk, p.calm) >= 4.5, `${name}: calm button`);
+    assert.ok(cr(p.calm, p.surface) >= 4.5 && cr(p.calm, p.surfaceContainer) >= 4.5, `${name}: calm as text`);
+    assert.notEqual(p.selected, p.surfaceContainer, `${name}: a tint that shows`);
+  }
+});
+
+test("covers: readable, the same for the same title, different for different ones", () => {
+  for (const j of COVER_JACKETS) assert.ok(contrastRatio(hexToRgb(j.background), hexToRgb(j.ink)) >= 7, j.name);
+  assert.deepEqual(coverFor("Notes  on Light"), coverFor(" notes on light "));
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const c = coverFor(`Paper ${i}`);
+    seen.add(JSON.stringify(c));
+    assert.ok(c.circles.length + c.lines.length > 5 && c.circles.length + c.lines.length < 90);
+    for (const n of [...c.circles.flat(), ...c.lines.flatMap((l) => [l.width, ...l.points])]) assert.ok(Number.isFinite(n));
+  }
+  assert.ok(seen.size > 190);
 });

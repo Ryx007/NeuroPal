@@ -101,3 +101,24 @@ export function withAlpha(hex, alpha) {
   if (!rgb) return hex;
   return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
 }
+
+/**
+ * Quiet colours, the same rule in both skins.
+ *   selected       what is chosen (a tab, a filter, a row): a tint, not the
+ *                  full accent, which belongs to the one main action
+ *   selectedInk    text and icons on it
+ *   selectedLine   its edge, where a tint alone would be too faint
+ *   calm, calmInk  the calming steps' own button: never the skin's red
+ */
+export function quietColours({ container, surface, onSurface, accentFill, accentText, dark }) {
+  const box = hexToRgb(container);
+  const selected = mix(box, hexToRgb(accentFill), dark ? 0.2 : 0.14);
+  const calm = fitContrast(fitContrast(hexToRgb(dark ? "#8FD9B6" : "#1B5E40"), box), hexToRgb(surface));
+  return {
+    selected: rgbToHex(selected),
+    selectedInk: rgbToHex(fitContrast(hexToRgb(onSurface), selected)),
+    selectedLine: accentText,
+    calm: rgbToHex(calm),
+    calmInk: rgbToHex(inkFor(calm)),
+  };
+}

@@ -6,3 +6,4 @@ export * from "./pal.js";
 export * from "./home.js";
 export * from "./appearance.js";
 export * from "./interpret.js";
+export * from "./cover.js";

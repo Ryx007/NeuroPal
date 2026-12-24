@@ -1,4 +1,4 @@
-import { contrastRatio, fitContrast, hexToRgb, rgbToHex } from "./color.js";
+import { contrastRatio, fitContrast, hexToRgb, quietColours, rgbToHex } from "./color.js";
 import { CLASSIC_ACCENT_NAMES, CLASSIC_ACCENT_VARIANTS, CLASSIC_SHAPE, CLASSIC_THEMES, CLASSIC_THEME_NAMES } from "./tokens.js";
 
 export function normalizeClassic(input = {}) {
@@ -37,6 +37,7 @@ export function resolveClassicPalette(input = {}) {
     accentInk: t.onPrimary,
     accentDeep: t.primaryContainer,
     accentText: rgbToHex(accText),
+    ...quietColours({ container: t.surfaceContainer, surface: t.surface, onSurface: t.onSurface, accentFill: t.primary, accentText: rgbToHex(accText), dark }),
     line: t.outlineVariant,
     control: t.outline,
     shadowColor: "#000000",
