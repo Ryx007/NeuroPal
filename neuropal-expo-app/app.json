@@ -2,8 +2,8 @@
   "expo": {
     "name": "NeuroPal",
     "slug": "neuropal",
-    "version": "0.4.0",
-    "orientation": "portrait",
+    "version": "0.5.0",
+    "orientation": "default",
     "scheme": "neuropal",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -19,7 +19,7 @@
           "audio"
         ]
       },
-      "buildNumber": "3"
+      "buildNumber": "4"
     },
     "android": {
       "package": "io.neuropal.app",
@@ -29,10 +29,9 @@
         "backgroundColor": "#131313"
       },
       "permissions": [
-        "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.INTERNET"
       ],
-      "versionCode": 4
+      "versionCode": 5
     },
     "web": {
       "bundler": "metro",
@@ -97,7 +96,8 @@
           ]
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "./plugins/with-storage-room"
     ],
     "experiments": {
       "reactCompiler": true

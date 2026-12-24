@@ -1,23 +1,21 @@
 import { createSlice } from "@reduxjs/toolkit";
 
-// Reminders: [{ id, title, at (epoch ms), notificationId, done }]
+// Reminders: [{ id, title, at (epoch ms), category: "reminder" | "medication",
+// done, notifiedAt }]. Their alarms follow from this list (services/alarms.js).
 
-const initialState = {
-  items: [],
-};
+const initialState = { items: [] };
+const byTime = (a, b) => a.at - b.at;
 
 const remindersSlice = createSlice({
   name: "reminders",
   initialState,
   reducers: {
     hydrateReminders(state, action) {
-      if (Array.isArray(action.payload?.items)) {
-        state.items = action.payload.items;
-      }
+      if (Array.isArray(action.payload?.items)) state.items = action.payload.items.filter((r) => r && r.id && Number.isFinite(r.at));
     },
     addReminder(state, action) {
       state.items.push(action.payload);
-      state.items.sort((a, b) => a.at - b.at);
+      state.items.sort(byTime);
     },
     removeReminder(state, action) {
       state.items = state.items.filter((r) => r.id !== action.payload);
@@ -26,38 +24,28 @@ const remindersSlice = createSlice({
       const item = state.items.find((r) => r.id === action.payload);
       if (item) item.done = !item.done;
     },
-    // The in-app popup fired for this reminder — never pop it twice.
-    markReminderNotified(state, action) {
-      const item = state.items.find((r) => r.id === action.payload);
-      if (item) item.notifiedAt = Date.now();
+    // Shown in the open app: never twice.
+    markReminderNotified: {
+      reducer(state, action) {
+        const item = state.items.find((r) => r.id === action.payload.id);
+        if (item) item.notifiedAt = action.payload.at;
+      },
+      prepare: (id) => ({ payload: { id, at: Date.now() } }),
     },
-    // P8: re-arm on launch reschedules dropped one-shots — record the new id
-    setReminderNotificationId(state, action) {
-      const { id, notificationId } = action.payload;
-      const item = state.items.find((r) => r.id === id);
-      if (item) item.notificationId = notificationId;
-    },
-    snoozeReminder(state, action) {
-      const { id, minutes } = action.payload;
-      const item = state.items.find((r) => r.id === id);
-      if (item) {
-        item.at = Date.now() + minutes * 60000;
-        item.notifiedAt = undefined;
+    snoozeReminder: {
+      reducer(state, action) {
+        const item = state.items.find((r) => r.id === action.payload.id);
+        if (!item) return;
+        item.at = action.payload.at;
         item.done = false;
-      }
-      state.items.sort((a, b) => a.at - b.at);
+        delete item.notifiedAt;
+        state.items.sort(byTime);
+      },
+      prepare: ({ id, minutes }) => ({ payload: { id, at: Date.now() + minutes * 60000 } }),
     },
   },
 });
 
-export const {
-  hydrateReminders,
-  addReminder,
-  removeReminder,
-  toggleReminderDone,
-  markReminderNotified,
-  setReminderNotificationId,
-  snoozeReminder,
-} = remindersSlice.actions;
+export const { hydrateReminders, addReminder, removeReminder, toggleReminderDone, markReminderNotified, snoozeReminder } = remindersSlice.actions;
 
 export default remindersSlice.reducer;

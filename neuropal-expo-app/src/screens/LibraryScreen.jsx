@@ -35,7 +35,6 @@ import {
 import { usePalette } from "../theme/ThemeProvider";
 import { withAlpha } from "../components/primitives";
 import { KeyboardSafeScrollView } from "../components/KeyboardSafeScrollView";
-import { usePalBubbleClearance } from "../components/pal/openPalSheet";
 
 // Backend → UI normalisation. Mongo gives us `_id` + ingest status; the
 // card renderer below reads `id`, `progress`, `subtitle`. One shared mapper
@@ -104,7 +103,6 @@ const FILTERS = [
 ];
 
 export function LibraryScreen() {
-  const palClear = usePalBubbleClearance();
   const palette = usePalette();
   const navigation = useNavigation();
   const dispatch = useDispatch();
@@ -249,7 +247,7 @@ export function LibraryScreen() {
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 20,
-          paddingBottom: Math.max(40, palClear),
+          paddingBottom: 40,
         }}
       >
         <Text
