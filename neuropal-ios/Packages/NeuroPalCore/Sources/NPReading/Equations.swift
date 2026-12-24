@@ -335,3 +335,107 @@ public enum ReadingMath {
         return s.isEmpty ? "▢" : s.string
     }
 }
+
+// MARK: - Aloud
+
+extension ReadingMath {
+    private static let said: [String: String] = [
+        "=": "equals", "+": "plus", "-": "minus", "\u{2212}": "minus", "/": "over", "<": "is less than", ">": "is greater than", "*": "times", "!": "factorial",
+        "hbar": "h bar", "infty": "infinity", "partial": "d", "nabla": "del", "pm": "plus or minus", "mp": "minus or plus", "times": "times", "cdot": "times",
+        "approx": "is about", "simeq": "is about", "sim": "is of the order of", "propto": "is proportional to", "equiv": "is identical to",
+        "neq": "is not equal to", "ne": "is not equal to", "leq": "is at most", "le": "is at most", "geq": "is at least", "ge": "is at least",
+        "ll": "is much less than", "gg": "is much greater than", "int": "the integral of", "oint": "the closed integral of", "sum": "the sum of",
+        "prod": "the product of", "otimes": "tensor", "oplus": "direct sum", "dagger": "dagger", "dag": "dagger", "ast": "star", "star": "star",
+        "rightarrow": "goes to", "to": "goes to", "Rightarrow": "implies", "leftrightarrow": "is equivalent to", "ell": "l", "prime": "prime", "degree": "degrees",
+        "circ": "degrees", "ldots": "and so on", "cdots": "and so on", "dots": "and so on", "in": "in", "varepsilon": "epsilon", "varphi": "phi", "vartheta": "theta",
+        "langle": "", "rangle": "", "quad": "", "qquad": "", "left": "", "right": "", "displaystyle": "", "perp": "perpendicular", "bullet": "",
+    ]
+
+    /// An equation in words: "E equals h bar omega". Good for short ones; what
+    /// it doesn't know it leaves out.
+    public static func spoken(_ tex: String) -> String {
+        let brackets = Set("[]()|&~".utf16)
+        let s = tex.utf16.prefix(1200).map { brackets.contains($0) ? U.space : $0 }
+        var i = 0
+        let words = phrase(s, &i, 0).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return words.isEmpty ? "equation" : words
+    }
+
+    /// Up to the brace that closes this group.
+    private static func phrase(_ s: Units, _ i: inout Int, _ depth: Int) -> String {
+        var out: [String] = []
+        while i < s.count {
+            if s[i] == U.closeBrace {
+                i += 1
+                break
+            }
+            if s[i] == U.caret || s[i] == U.underscore {
+                let up = s[i] == U.caret
+                i += 1
+                let what = one(s, &i, depth)
+                switch (up, what) {
+                case (true, "2"): out.append("squared")
+                case (true, "3"): out.append("cubed")
+                case (true, "dagger"), (true, "prime"), (true, "star"), (true, "times"), (true, "degrees"): out.append(what)
+                case (true, _): out.append("to the \(what)")
+                case (false, _): out.append(what)
+                }
+                continue
+            }
+            out.append(one(s, &i, depth))
+        }
+        return out.joined(separator: " ")
+    }
+
+    /// The next thing: a group, a command with what belongs to it, a number, a sign.
+    private static func one(_ s: Units, _ i: inout Int, _ depth: Int) -> String {
+        while i < s.count, U.isSpace(s[i]) { i += 1 }
+        guard i < s.count, depth < 12 else {
+            i = s.count
+            return ""
+        }
+        if s[i] == U.openBrace {
+            i += 1
+            return phrase(s, &i, depth + 1)
+        }
+        if s[i] == U.backslash {
+            guard let c = command(s, i) else {
+                i = min(s.count, i + 2)
+                return ""
+            }
+            i = c.end
+            let name = c.name.string
+            switch name {
+            case "frac", "dfrac", "tfrac":
+                let top = one(s, &i, depth + 1)
+                return "\(top) over \(one(s, &i, depth + 1))"
+            case "sqrt": return "the square root of \(one(s, &i, depth + 1))"
+            case "hat", "widehat": return one(s, &i, depth + 1) + " hat"
+            case "tilde", "widetilde": return one(s, &i, depth + 1) + " tilde"
+            case "bar", "overline": return one(s, &i, depth + 1) + " bar"
+            case "vec": return "vector " + one(s, &i, depth + 1)
+            case "dot": return one(s, &i, depth + 1) + " dot"
+            case "ket": return "ket " + one(s, &i, depth + 1)
+            case "bra": return "bra " + one(s, &i, depth + 1)
+            case "mathrm", "mathbf", "mathcal", "mathbb", "mathit", "text", "boldsymbol", "operatorname", "braket":
+                // (a word in letters stays a word)
+                while i < s.count, U.isSpace(s[i]) { i += 1 }
+                if let b = braces(s, i), b.inside.allSatisfy({ U.isLetter($0) || U.isSpace($0) }) {
+                    i = b.end
+                    return b.inside.string
+                }
+                return one(s, &i, depth + 1)
+            default: return said[name] ?? name
+            }
+        }
+        if U.isDigit(s[i]) {
+            let from = i
+            while i < s.count, U.isDigit(s[i]) || (s[i] == 0x2e && i + 1 < s.count && U.isDigit(s[i + 1])) { i += 1 }
+            return s[from..<i].string
+        }
+        let from = i
+        i += UTF16.isLeadSurrogate(s[i]) && i + 1 < s.count ? 2 : 1
+        let c = s[from..<i].string
+        return said[c] ?? c
+    }
+}
