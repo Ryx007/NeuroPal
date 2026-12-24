@@ -71,6 +71,20 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("a drawing wider than the page keeps its shape, and a small one its size", async () => {
+      const page = await fresh();
+      const rect = '<rect width="100%" height="100%" fill="#4a7"/>';
+      const body = `<p>One</p><svg xmlns="http://www.w3.org/2000/svg" id="wide" width="600" height="300" viewBox="0 0 600 300">${rect}</svg><p>two <svg xmlns="http://www.w3.org/2000/svg" id="icon" height="16" viewBox="0 0 24 24" style="width:16px">${rect}</svg> <svg xmlns="http://www.w3.org/2000/svg" id="line" height="16" viewBox="0 0 24 24">${rect}</svg></p>`;
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      const f = await inside(page, 0);
+      const box = (id) => f.evaluate((q) => { const r = document.getElementById(q).getBoundingClientRect(); return [r.width, r.height]; }, id);
+      const [w, h] = await box("wide");
+      assert.ok(w < 380 && Math.abs(w / h - 2) < 0.02, `${w} × ${h}`);
+      assert.deepEqual((await box("icon")).map(Math.round), [16, 16]);
+      assert.equal(Math.round((await box("line"))[1]), 16);
+      await page.context().close();
+    });
+
     test("a book can't put another page in its place", async () => {
       const evil = `${net.appUrl}/phish`;
       const tries = [

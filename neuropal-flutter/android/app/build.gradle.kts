@@ -32,11 +32,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        // The key of the test builds is in the repository, like the one React Native
+        // puts in every project, so a new build installs over the last one no matter
+        // which machine made it. It protects nothing: a store version needs its own key.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
-            // Personal side-loaded build: signed with the debug key so
-            // `flutter build apk --release` works without a keystore.
-            // Use a real upload key before any store submission.
+            // Installed by hand, so the test key will do (see signingConfigs).
             signingConfig = signingConfigs.getByName("debug")
         }
     }

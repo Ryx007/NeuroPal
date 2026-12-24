@@ -295,6 +295,39 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("KaTeX may arrive at any moment, also while the first chapter is still loading", async () => {
+      for (const wait of [0, 1, 25, 700]) {
+        const page = await fresh();
+        await page.waitForFunction(() => window.up);
+        const one = { kind: "text", title: "One", blocks: [{ kind: "text", text: paragraph() }, { kind: "math", tex: "E=mc^2", show: "E = mc²" }, { kind: "text", text: paragraph() }] };
+        await page.evaluate(
+          ({ chapters, wait }) => {
+            window.chapters = chapters;
+            window.mount();
+            const kit = () => window.view.mathKit({ css: ".k{color:red}", renderMath: (tex) => `<span class="k">${tex}</span>` });
+            const push = window.events.push;
+            window.events.push = function (e) {
+              if (e.type === "needMath") wait ? setTimeout(kit, wait) : kit();
+              return push.call(this, e);
+            };
+            window.view.receive({ type: "style", settings: {}, look: { colours: {} } });
+            window.view.receive({ type: "open", chapters: chapters.length, at: { chapter: 0 } });
+          },
+          { chapters: [one, one, textChapter(3)], wait },
+        );
+        await page.waitForFunction(() => window.last("page"), null, { timeout: 5000 });
+        await page.waitForTimeout(wait + 500);
+        assert.equal((await lastPage(page)).chapter, 0);
+        const f = await inside(page, 0);
+        assert.equal(await f.locator(".k").count(), 1, `after ${wait} ms`);
+        // One frame for each chapter, the neighbour drawn again too.
+        const [shown, known] = await page.evaluate(() => [document.querySelectorAll("iframe").length, window.view.frames.size]);
+        assert.equal(shown, known);
+        assert.equal(await (await inside(page, 1)).locator(".k").count(), 1);
+        await page.context().close();
+      }
+    });
+
     test("a chapter that can't be loaded says so and tries again", async () => {
       const page = await fresh({ touch: false });
       await page.waitForFunction(() => window.up);
