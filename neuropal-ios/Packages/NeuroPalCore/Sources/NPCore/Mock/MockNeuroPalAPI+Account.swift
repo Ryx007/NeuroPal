@@ -4,6 +4,7 @@ extension MockNeuroPalAPI {
     public func authConfig() async throws -> AuthConfig {
         await pause()
         try requireNetwork()
+        try onAuthConfig?()
         return AuthConfig(localMode: false, signup: "invite")
     }
 
@@ -14,8 +15,7 @@ extension MockNeuroPalAPI {
         try requireNetwork()
         if password == "wrong-password" { throw APIError.server(status: 401, message: "invalid email or password") }
         if password == "slow-down" { throw APIError.rateLimited(retryAfter: 42) }
-        token = "mock-token"
-        return AuthResult(token: "mock-token", user: NPUser(id: MockFixtures.user.id, email: email, name: MockFixtures.user.name))
+        return signedIn(email: email, name: MockFixtures.user.name)
     }
 
     /// The invite code is "np-mock".
@@ -23,15 +23,28 @@ extension MockNeuroPalAPI {
         await pause()
         try requireNetwork()
         if inviteCode != "np-mock" { throw APIError.forbidden("That invite code is not right") }
-        token = "mock-token"
-        return AuthResult(token: "mock-token", user: NPUser(id: MockFixtures.user.id, email: email, name: name))
+        return signedIn(email: email, name: name)
+    }
+
+    /// A session of its own each time, and an account of its own per address
+    /// (the sample one for Ryx's).
+    private func signedIn(email: String, name: String?) -> AuthResult {
+        let result = lock.withLock {
+            logins += 1
+            let fixture = MockFixtures.user
+            userStore = NPUser(id: email.lowercased() == fixture.email ? fixture.id : "mock-\(email.lowercased())", email: email,
+                               name: name)
+            return AuthResult(token: "mock-token-\(logins)", user: userStore)
+        }
+        token = result.token
+        return result
     }
 
     public func me() async throws -> MeResult {
         await pause()
         try requireNetwork()
         try requireSession()
-        var user = MockFixtures.user
+        var user = lock.withLock { userStore }
         user.appearance = lock.withLock { appearanceStore }
         return MeResult(user: user)
     }
@@ -46,8 +59,8 @@ extension MockNeuroPalAPI {
         await pause()
         try requireSession()
         if current == "wrong-password" { throw APIError.server(status: 401, message: "the current password is not right") }
-        token = "mock-token-2"
-        return "mock-token-2"
+        token = "mock-token-new"
+        return "mock-token-new"
     }
 
     public func appearance() async throws -> JSONValue? {

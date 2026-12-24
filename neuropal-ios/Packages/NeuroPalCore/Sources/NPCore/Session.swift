@@ -295,24 +295,42 @@ public final class AppSession {
         await check(splash: !fromSignIn, keepSignIn: fromSignIn)
     }
 
-    /// Whether a NeuroPal server answers at `host` — asked before switching
-    /// to it (GET /api/auth/config; an older server without it, GET
-    /// /api/auth/me). Nothing of the current session is sent.
-    public func serverAnswers(at host: URL) async -> Bool {
+    /// Whether a NeuroPal server answers at `host`, asked before switching
+    /// to it. Nothing of the current session is sent.
+    ///
+    /// `patience`: how long to go on asking a server at home. The first
+    /// request to one makes iOS ask whether NeuroPal may use the local
+    /// network, and until that is answered every request fails (Apple's
+    /// TN3179): the first "Save and connect" would always say "no".
+    public func serverAnswers(at host: URL, patience: Duration = .zero, every pause: Duration = .seconds(1)) async -> Bool {
         let probe = makeAPI(host)
         probe.token = nil
+        let end = ContinuousClock.now + (ServerAddress.isOnLocalNetwork(host) ? patience : .zero)
+        while true {
+            if let answer = await Self.isNeuroPal(probe) { return answer }
+            guard ContinuousClock.now < end, (try? await Task.sleep(for: pause)) != nil else { return false }
+        }
+    }
+
+    /// GET /api/auth/config (an older server without it: /api/auth/me).
+    /// nil: nothing answered.
+    private static func isNeuroPal(_ api: any NeuroPalAPI) async -> Bool? {
         do {
-            _ = try await probe.authConfig()
+            _ = try await api.authConfig()
             return true
         } catch APIError.notFound, APIError.decoding {
             do {
-                _ = try await probe.me()
+                _ = try await api.me()
                 return true
             } catch APIError.unauthorized, APIError.server(status: 401, _) {
                 return true
+            } catch APIError.offline {
+                return nil
             } catch {
                 return false
             }
+        } catch APIError.offline {
+            return nil
         } catch {
             return false
         }
