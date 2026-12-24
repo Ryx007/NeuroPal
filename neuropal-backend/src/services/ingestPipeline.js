@@ -1,4 +1,5 @@
 const path = require('path');
+const { randomUUID } = require('crypto');
 const { v5: uuidv5 } = require('uuid');
 
 // Deterministic Qdrant point ids: uuidv5(docId:chunkIndex). Re-running an
@@ -37,21 +38,56 @@ const { Document, DocumentChunk } = require('../models');
 const { getQdrant } = require('../db/qdrant');
 // Extraction runs in a child process (memory cap + timeout): a hostile or
 // broken file can then only kill that child, never the shared API.
-const { extractTextIsolated: extractText } = require('./extractIsolated');
+const { extractAndPrepare, prepareIsolated } = require('./extractIsolated');
 const { arxivIdFromPath } = require('./arxivLatex');
-const { chunkText } = require('./chunker');
 const { embedBatch, getModelName, getDim } = require('./embedder');
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
 const QDRANT_BATCH = 100;
+
+// One run at a time per document, the newest wins. Saving a note twice in a
+// few seconds, or pressing Reingest twice, used to run two ingests side by
+// side: both wrote chunks, and the document ended up with a mix of old and
+// new text, or "failed". A new run now stops the one before it (its child
+// process too), waits until it is really over, and then starts.
+const runs = new Map(); // documentId → { controller, done }
+
+function ingestDocument(documentId, opts = {}) {
+    const key = String(documentId);
+    const before = runs.get(key);
+    const controller = new AbortController();
+    const run = { controller };
+    if (before) before.controller.abort();
+    run.done = (async () => {
+        if (before) await before.done;
+        if (!controller.signal.aborted) await runIngest(documentId, opts, controller.signal);
+    })()
+        .catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error('[ingest] run failed:', key, err);
+        })
+        .finally(() => {
+            if (runs.get(key) === run) runs.delete(key);
+        });
+    runs.set(key, run);
+    return run.done;
+}
+
+// Stop a document's ingest and wait until it is over (deleting a document).
+async function cancelIngest(documentId) {
+    const run = runs.get(String(documentId));
+    if (!run) return;
+    run.controller.abort();
+    await run.done;
+}
 
 // Drives Document.status through the state machine:
 //   pending → parsing → chunking → embedding → ready (or → failed)
 //
 // Designed to be fire-and-forget from the upload route. Errors are caught
 // internally and written back to the Document row — the caller never sees
-// a rejection.
-async function ingestDocument(documentId, ingestOpts = {}) {
+// a rejection. opts: { wipe: start from scratch, forceMath }
+async function runIngest(documentId, ingestOpts, signal) {
     let doc = await Document.findById(documentId);
     if (!doc) {
         // eslint-disable-next-line no-console
@@ -64,9 +100,17 @@ async function ingestDocument(documentId, ingestOpts = {}) {
     let stage = 'parsing';
     let embedded = 0;
     let totalChunks = 0;
+    // After every wait: a newer run may have taken over.
+    const check = () => {
+        if (signal.aborted) throw new Error('superseded by a newer run');
+    };
 
     try {
+        if (ingestOpts.wipe) await deleteDocumentChunks(doc._id);
+        check();
+
         // ---- 1) parsing ----
+        doc.ingestRun = randomUUID();
         doc.status = 'parsing';
         doc.progress = 0;
         doc.ingestStartedAt = new Date();
@@ -84,7 +128,7 @@ async function ingestDocument(documentId, ingestOpts = {}) {
         let lastParseWrite = 0;
         const onOcrProgress = (done, total) => {
             const now = Date.now();
-            if (now - lastParseWrite < 1500 && done < total) return;
+            if (signal.aborted || (now - lastParseWrite < 1500 && done < total)) return;
             lastParseWrite = now;
             Document.updateOne(
                 { _id: doc._id },
@@ -102,12 +146,18 @@ async function ingestDocument(documentId, ingestOpts = {}) {
         // waits for Nougat — allowMath:false keeps parsing fast so the book
         // is readable in minutes; math-dense PDFs get a background Nougat
         // upgrade queued after `ready` (see upgradeMathText below).
-        const { text, pageCount, wordCount, extractor, toc: tocDraft, pagesText } = await extractText(absPath, doc.type, {
-            allowOcr: true, // scanned books get tesseract'd (services/ocr.js)
-            allowMath: false, // math handled by the background upgrade pass
-            arxivId,
-            onOcrProgress,
-        });
+        const { text, pageCount, wordCount, extractor, authors, prepared } = await extractAndPrepare(
+            absPath,
+            doc.type,
+            {
+                allowOcr: true, // scanned books get tesseract'd (services/ocr.js)
+                allowMath: false, // math handled by the background upgrade pass
+                arxivId,
+                onOcrProgress,
+            },
+            signal,
+        );
+        check();
         if (!text || !text.trim()) {
             throw new Error('extractor returned empty text');
         }
@@ -115,6 +165,9 @@ async function ingestDocument(documentId, ingestOpts = {}) {
         doc.pageCount = pageCount;
         doc.wordCount = wordCount;
         doc.extractor = extractor;
+        if (Array.isArray(authors) && authors.length && !doc.meta?.authors?.length) {
+            doc.set('meta.authors', authors.slice(0, 20).map((a) => String(a).slice(0, 200)));
+        }
         await doc.save();
 
         // Best-effort arxivId backfill for legacy imports — a duplicate-key
@@ -135,29 +188,13 @@ async function ingestDocument(documentId, ingestOpts = {}) {
         doc.status = 'chunking';
         await doc.save();
 
-        const chunks = chunkText(text);
+        const { chunks, toc, pageMap, chunkPages } = prepared;
         if (chunks.length === 0) throw new Error('chunker produced 0 chunks');
         totalChunks = chunks.length;
-
-        // P2: anchor the TOC to the paragraph indexes of the text THE CLIENT
-        // WILL SEE (chunks reconstructed exactly as GET /:id/text serves
-        // them) — computing on anything else drifts once a long paragraph
-        // gets length-split.
-        doc.toc = resolveTocAnchors(chunks, tocDraft);
-        if (doc.toc.length > 0) {
-            // eslint-disable-next-line no-console
-            console.log(`[ingest] toc: ${doc.toc.length} chapters for ${doc._id}`);
-        }
-
-        // P4: real page anchors in the same canonical-paragraph domain as the
-        // TOC. Tiers without per-page text return empty — the client then
-        // keeps its proportional mapping (honest absence, never fabrication).
-        const { pageMap, chunkPages } = resolvePageAnchors(chunks, pagesText);
+        doc.toc = toc;
         doc.pageMap = pageMap;
-        if (pageMap.length > 0) {
-            // eslint-disable-next-line no-console
-            console.log(`[ingest] pageMap: ${pageMap.length}/${pagesText?.length ?? 0} pages anchored for ${doc._id}`);
-        }
+        // eslint-disable-next-line no-console
+        console.log(`[ingest] ${doc._id}: ${toc.length} chapters, ${pageMap.length} pages anchored`);
 
         // ---- 3+4) embed → upsert → persist, in WINDOWS (Issue 1) ----
         // A 644-page book is thousands of chunks. Working in windows of 200:
@@ -180,7 +217,7 @@ async function ingestDocument(documentId, ingestOpts = {}) {
         let lastProgressWrite = 0;
         const onProgress = (done, total) => {
             const now = Date.now();
-            if (now - lastProgressWrite < 1500 && done < total) return;
+            if (signal.aborted || (now - lastProgressWrite < 1500 && done < total)) return;
             lastProgressWrite = now;
             Document.updateOne(
                 { _id: doc._id },
@@ -232,7 +269,9 @@ async function ingestDocument(documentId, ingestOpts = {}) {
             const vectors = await embedBatch(
                 windowChunks.map((c) => c.text),
                 (done) => onProgress(base + done, chunks.length),
+                signal,
             );
+            check();
             if (vectors.length !== windowChunks.length) {
                 throw new Error(
                     `embedding count mismatch: ${vectors.length} vs ${windowChunks.length} in window`,
@@ -281,6 +320,7 @@ async function ingestDocument(documentId, ingestOpts = {}) {
                 embeddingDim: dim,
             }));
             await DocumentChunk.insertMany(rows, { ordered: false });
+            check();
 
             embedded += windowChunks.length;
             onProgress(embedded, chunks.length);
@@ -314,6 +354,13 @@ async function ingestDocument(documentId, ingestOpts = {}) {
         );
         if (wantsUpgrade) queueMathUpgrade(doc._id);
     } catch (err) {
+        if (signal.aborted) {
+            // Not a failure: the newer run (or the deletion) owns the
+            // document now, its status included.
+            // eslint-disable-next-line no-console
+            console.log(`[ingest] ${doc._id}: stopped at ${stage}, a newer run took over`);
+            return;
+        }
         const where =
             stage === 'embedding' || stage === 'upserting'
                 ? `${stage} (chunk ${embedded}/${totalChunks || '?'})`
@@ -365,6 +412,7 @@ async function upgradeMathText(documentId) {
     const doc = await Document.findById(documentId);
     if (!doc || doc.deletedAt || doc.status !== 'ready') return;
     if (doc.mathUpgrade !== 'queued') return;
+    const { ingestRun } = doc;
     doc.mathUpgrade = 'running';
     await doc.save();
 
@@ -392,9 +440,6 @@ async function upgradeMathText(documentId) {
         }
 
         // ---- build everything while the old text still serves ----
-        const chunks = chunkText(nougat.text);
-        if (chunks.length === 0) throw new Error('chunker produced 0 chunks');
-
         // TOC draft: the PDF's embedded outline beats nougat headings when
         // it exists (same preference as the extractor's inline path)
         let draft = (nougat.headings || []).map((title, i) => ({
@@ -412,8 +457,12 @@ async function upgradeMathText(documentId) {
         } catch (e) {
             // outline is optional — nougat headings remain the draft
         }
-        const newToc = resolveTocAnchors(chunks, draft);
-        const { pageMap, chunkPages } = resolvePageAnchors(chunks, nougat.pagesText);
+        const { chunks, toc: newToc, pageMap, chunkPages } = await prepareIsolated({
+            text: nougat.text,
+            tocDraft: draft,
+            pagesText: nougat.pagesText,
+        });
+        if (chunks.length === 0) throw new Error('chunker produced 0 chunks');
 
         const modelName = getModelName();
         const dim = getDim();
@@ -433,6 +482,14 @@ async function upgradeMathText(documentId) {
         }
 
         // ---- the swap (seconds) ----
+        // The file may have been processed again (or deleted) meanwhile: that
+        // run's text is the newer one, and it decides about its own upgrade.
+        const now = await Document.findById(documentId).select('ingestRun status deletedAt').lean();
+        if (!now || now.deletedAt || now.status !== 'ready' || now.ingestRun !== ingestRun || runs.has(String(documentId))) {
+            // eslint-disable-next-line no-console
+            console.log(`[math-upgrade] ${doc._id}: dropped, the document changed meanwhile`);
+            return;
+        }
         await deleteDocumentChunks(doc._id);
         const qdrant = getQdrant();
         for (let w = 0; w < chunks.length; w += 200) {
@@ -594,197 +651,9 @@ async function resumeStuckIngests() {
     }
 }
 
-// P4 — real page anchors. Each page's raw text is fingerprinted (normalized
-// line prefixes: first lines + a mid-page line, since running heads and page
-// numbers often die in cleaning) and located in the canonical
-// chunk-reconstructed paragraph list via one monotonic indexOf sweep.
-// Returns { pageMap: [{page, startParagraph}], chunkPages: page per chunk }.
-// Too few locatable pages → empty (a sparse map would jump around worse
-// than the client's proportional fallback).
-function resolvePageAnchors(chunks, pagesText) {
-    const empty = { pageMap: [], chunkPages: chunks.map(() => null) };
-    if (!Array.isArray(pagesText) || pagesText.length < 2) return empty;
-
-    // canonical paragraphs + the paragraph index each chunk starts at
-    const paragraphs = [];
-    const chunkStartPara = [];
-    for (const c of chunks) {
-        chunkStartPara.push(paragraphs.length);
-        const piece = c.overlapChars ? c.text.slice(c.overlapChars) : c.text;
-        for (const p of piece.split(/\n{2,}/)) {
-            const t = p.trim();
-            if (t) paragraphs.push(t);
-        }
-    }
-
-    const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
-    // one normalized haystack + paragraph start offsets → each fingerprint
-    // is a single indexOf from a monotonic cursor. Joining without a
-    // separator lets a fingerprint that ends in a hyphenated/rejoined word
-    // still match as a prefix of the joined form.
-    const offsets = [];
-    let haystack = '';
-    for (const p of paragraphs) {
-        offsets.push(haystack.length);
-        haystack += norm(p);
-    }
-    const paraAt = (charIdx) => {
-        let lo = 0;
-        let hi = offsets.length - 1;
-        while (lo < hi) {
-            const mid = (lo + hi + 1) >> 1;
-            if (offsets[mid] <= charIdx) lo = mid;
-            else hi = mid - 1;
-        }
-        return lo;
-    };
-
-    const fingerprints = (raw) => {
-        const lines = String(raw || '')
-            .split('\n')
-            .map((l) => norm(l))
-            .filter((l) => l.length >= 24); // shorter is too ambiguous
-        const cands = lines.slice(0, 3);
-        const mid = lines[Math.floor(lines.length / 2)];
-        if (mid && !cands.includes(mid)) cands.push(mid);
-        return cands.map((c) => c.slice(0, 64));
-    };
-
-    const pageMap = [];
-    let cursor = 0;
-    let consecutiveMisses = 0;
-    for (let i = 0; i < pagesText.length; i++) {
-        // every miss scans cursor→end of the whole haystack — on a book
-        // whose page text simply doesn't correspond to the canonical text
-        // (heavy OCR garble, image-only pages) that's O(pages × text) for
-        // nothing; a long dry streak this early means the domains don't
-        // match and the 30% threshold below would reject the map anyway
-        if (consecutiveMisses >= 60 && pageMap.length < i * 0.05) {
-            return empty;
-        }
-        let best = -1;
-        for (const fp of fingerprints(pagesText[i])) {
-            const at = haystack.indexOf(fp, cursor);
-            if (at !== -1 && (best === -1 || at < best)) best = at;
-        }
-        if (best === -1) {
-            consecutiveMisses += 1;
-            continue;
-        }
-        consecutiveMisses = 0;
-        const para = paraAt(best);
-        // strictly-advancing anchors only — two pages may share a paragraph
-        // (short pages), in which case the later page adds nothing
-        if (pageMap.length === 0 || para > pageMap[pageMap.length - 1].startParagraph) {
-            pageMap.push({ page: i + 1, startParagraph: para });
-        }
-        cursor = best;
-    }
-
-    if (pageMap.length < Math.max(2, Math.floor(pagesText.length * 0.3))) {
-        return empty;
-    }
-
-    const pageForPara = (para) => {
-        let page = pageMap[0].page;
-        for (const e of pageMap) {
-            if (e.startParagraph <= para) page = e.page;
-            else break;
-        }
-        return page;
-    };
-    return { pageMap, chunkPages: chunkStartPara.map(pageForPara) };
-}
-
-// Map extractor TOC drafts onto the canonical paragraph list. Title-anchored
-// entries are matched (normalized, forward-scanning) against reconstructed
-// paragraphs — extractor-precomputed indexes are only a fallback, since
-// length-splitting can shift them. Page-only entries pass through for the
-// client's proportional mapping. Fewer than 2 survivors → no TOC (the
-// client keeps its honest synthetic parts).
-function resolveTocAnchors(chunks, draft) {
-    if (!Array.isArray(draft) || draft.length === 0) return [];
-
-    const reconstructed = chunks
-        .map((c) => (c.overlapChars ? c.text.slice(c.overlapChars) : c.text))
-        .join('\n\n');
-    const paragraphs = reconstructed
-        .split(/\n{2,}/)
-        .map((p) => p.trim())
-        .filter(Boolean);
-    const norm = (str) => String(str).toLowerCase().replace(/[^a-z0-9]+/g, '');
-    const paraNorms = paragraphs.map(norm);
-
-    // Title scan from a starting paragraph. The book's own PRINTED contents
-    // page is the classic trap: every chapter title appears there first, in
-    // a tight consecutive cluster, and a naive first-match scan anchors all
-    // chapters to that one page (one-line "chapters"). We scan twice: if the
-    // first pass's matches cluster suspiciously (median gap of a real book's
-    // chapters is dozens-to-hundreds of paragraphs; a contents block is ~1),
-    // rescan starting after that cluster.
-    const scan = (fromIdx) => {
-        let cursor = fromIdx;
-        const matches = new Map(); // draft index → paragraph index
-        draft.forEach((entry, di) => {
-            const t = entry.title ? norm(entry.title) : '';
-            if (t.length < 3) return;
-            for (let i = cursor; i < paragraphs.length; i++) {
-                if (
-                    paraNorms[i] === t ||
-                    (paraNorms[i].startsWith(t) && paraNorms[i].length <= t.length + 24)
-                ) {
-                    matches.set(di, i);
-                    cursor = i + 1;
-                    break;
-                }
-            }
-        });
-        return matches;
-    };
-
-    let matches = scan(0);
-    if (matches.size >= 3) {
-        const idxs = [...matches.values()];
-        const span = idxs[idxs.length - 1] - idxs[0];
-        if (span < matches.size * 3) {
-            // contents-page cluster — rescan after it
-            const rescanned = scan(idxs[idxs.length - 1] + 1);
-            if (rescanned.size >= Math.min(2, matches.size)) matches = rescanned;
-        }
-    }
-
-    const out = [];
-    let cursor = 0;
-    draft.forEach((entry, di) => {
-        let startParagraph = matches.has(di) ? matches.get(di) : null;
-        if (startParagraph === null && typeof entry.startParagraph === 'number') {
-            startParagraph = entry.startParagraph;
-        }
-        if (startParagraph !== null) cursor = Math.max(cursor, startParagraph + 1);
-        if (startParagraph === null && entry.startPage == null) return;
-        out.push({
-            title: String(entry.title || '').slice(0, 300),
-            order: out.length,
-            startParagraph,
-            startPage: entry.startPage ?? null,
-        });
-    });
-
-    // paragraph anchors must be strictly increasing
-    let last = -1;
-    const clean = out.filter((e) => {
-        if (e.startParagraph === null) return true;
-        if (e.startParagraph > last) {
-            last = e.startParagraph;
-            return true;
-        }
-        return false;
-    });
-    return clean.length >= 2 ? clean : [];
-}
-
 module.exports = {
     ingestDocument,
+    cancelIngest,
     deleteDocumentChunks,
     resumeStuckIngests,
     queueMathUpgrade,

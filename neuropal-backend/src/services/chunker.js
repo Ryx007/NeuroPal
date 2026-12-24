@@ -33,10 +33,16 @@ function mathSpans(text) {
     return spans;
 }
 
+// spans are sorted and don't overlap: halve the list (a paragraph can hold
+// a hundred thousand of them)
 function spanContaining(pos, spans) {
-    for (const span of spans) {
-        if (pos >= span[0] && pos < span[1]) return span;
-        if (span[0] > pos) break; // sorted — no later span can contain pos
+    let lo = 0;
+    let hi = spans.length - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (spans[mid][1] <= pos) lo = mid + 1;
+        else if (spans[mid][0] > pos) hi = mid - 1;
+        else return spans[mid];
     }
     return null;
 }
@@ -77,7 +83,7 @@ function chunkText(fullText) {
     );
     const paragraphs = normalized.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
     if (paragraphs.length === 0) {
-        return splitByLength(fullText, 0).map((piece, i) => buildChunk(piece, i, 0));
+        return splitByLength(fullText).map((piece, i) => buildChunk(piece, i, 0));
     }
 
     const out = [];
@@ -123,7 +129,7 @@ function chunkText(fullText) {
         // paragraph itself into target-sized pieces on sentence boundaries.
         if (para.length > TARGET_CHARS) {
             flush();
-            const pieces = splitByLength(para, paragraphIdx);
+            const pieces = splitByLength(para);
             for (const piece of pieces) {
                 buf = piece;
                 bufStartParaIdx = paragraphIdx;
@@ -160,30 +166,36 @@ function buildChunk(text, chunkIndex, paragraphIndex, overlapChars = 0) {
 }
 
 // Cut a single oversized string into target-sized pieces at sentence
-// boundaries when possible.
-function splitByLength(text, paragraphIndex) {
+// boundaries when possible. The equations are located once and the text is
+// walked by position: finding them again for every piece made one long
+// paragraph cost quadratic time (a 2 MB text file froze the API for 45 s).
+function splitByLength(text) {
     const pieces = [];
-    let remaining = text;
-    while (remaining.length > TARGET_CHARS) {
-        // spans recomputed per iteration — slicing shifts every offset
-        const spans = mathSpans(remaining);
-        let cut = findSentenceBoundary(remaining, TARGET_CHARS, spans);
-        if (cut <= 0) cut = TARGET_CHARS;
+    const spans = mathSpans(text);
+    const skipSpace = (i) => {
+        let at = i;
+        while (at < text.length && /\s/.test(text[at])) at += 1;
+        return at;
+    };
+    let from = skipSpace(0);
+    while (text.length - from > TARGET_CHARS) {
+        let cut = findSentenceBoundary(text, from, from + TARGET_CHARS, spans);
         // never cut inside an equation: push the cut to the span's end
         const span = spanContaining(cut, spans) || spanContaining(cut - 1, spans);
         if (span) cut = span[1];
-        if (cut >= remaining.length) break;
-        pieces.push(remaining.slice(0, cut).trim());
-        remaining = remaining.slice(cut).trim();
+        if (cut >= text.length) break;
+        pieces.push(text.slice(from, cut).trim());
+        from = skipSpace(cut);
     }
-    if (remaining.length > 0) pieces.push(remaining);
+    const rest = text.slice(from).trim();
+    if (rest) pieces.push(rest);
     return pieces;
 }
 
 // Walk backwards from `approx` looking for ., !, ? that sit OUTSIDE math
 // spans. Falls back to `approx` if nothing found in the look-back window.
-function findSentenceBoundary(text, approx, spans = []) {
-    const lookback = Math.max(0, approx - 400);
+function findSentenceBoundary(text, from, approx, spans) {
+    const lookback = Math.max(from, approx - 400);
     for (let i = Math.min(approx, text.length - 1); i >= lookback; i--) {
         const c = text[i];
         if ((c === '.' || c === '!' || c === '?') && !spanContaining(i, spans)) {

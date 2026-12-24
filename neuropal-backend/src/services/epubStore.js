@@ -11,7 +11,9 @@ const { runChildJob } = require('./childJobs');
 // The first open of a book triggers the unpack (deduplicated per document);
 // reading never waits for ingest.
 
-const LAYOUT_VERSION = 1;
+// 2: word counts, contents entries located, cover, authors, .words.json.
+// Books unpacked by an older version are unpacked again when next opened.
+const LAYOUT_VERSION = 2;
 const inflight = new Map(); // docId -> Promise<{dir, manifest}>
 
 function storageRoot() {
@@ -49,6 +51,12 @@ async function ensureEpub(doc) {
                     },
                 },
             );
+            if (r.manifest.meta?.authors?.length) {
+                await Document.updateOne(
+                    { _id: doc._id, 'meta.authors.0': { $exists: false } },
+                    { $set: { 'meta.authors': r.manifest.meta.authors } },
+                );
+            }
             return { dir, manifest: r.manifest };
         })().finally(() => inflight.delete(id));
         inflight.set(id, job);

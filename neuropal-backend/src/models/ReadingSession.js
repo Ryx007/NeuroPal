@@ -24,6 +24,9 @@ const ReadingSessionSchema = new Schema(
         lastWordIndex: { type: Number, min: 0, default: 0 },
         lastSectionId: { type: String },
         lastPage: { type: Number, min: 0 },
+        // When the person was at that place, by the device's clock. A phone
+        // that was offline may only move it forward in time.
+        positionAt: { type: Date },
 
         // Aggregated time-on-page, in seconds. Incremented by reader
         // heartbeat. Useful for the weekly companion summary.

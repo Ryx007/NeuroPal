@@ -3,6 +3,7 @@ const path = require('path');
 
 const { assertZipBudget } = require('./zipBudget');
 const { buildEpubManifest } = require('./epubServe');
+const { WORDS_FILE } = require('./epubSearch');
 
 // Runs in a CHILD process (childWorker.js): opens a user's EPUB once, checks
 // it against the zip budget (entry count, sizes), writes its files to disk
@@ -11,6 +12,7 @@ const { buildEpubManifest } = require('./epubServe');
 // or a zip bomb can only cost this child.
 //
 // Layout:  <dest>/<the book's own paths…>   plus  <dest>/.complete
+//          and <dest>/.words.json, every chapter's words (epubSearch.js)
 // Written to <dest>.tmp-<pid> first and renamed, so a half-written folder is
 // never served.
 
@@ -46,7 +48,8 @@ async function unpackEpub(src, dest) {
         bytes += data.length;
     }
 
-    const manifest = await buildEpubManifest(`unpack:${dest}`, async () => fs.readFileSync(src));
+    const { words, ...manifest } = await buildEpubManifest(`unpack:${dest}`, async () => fs.readFileSync(src));
+    fs.writeFileSync(path.join(tmp, WORDS_FILE), JSON.stringify(words));
     fs.writeFileSync(path.join(tmp, '.complete'), JSON.stringify({ files, bytes, at: new Date().toISOString() }));
 
     const old = `${dest}.old-${process.pid}`;

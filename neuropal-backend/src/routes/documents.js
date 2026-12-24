@@ -9,9 +9,11 @@ const { requireDocAccess } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
 const { uploadName } = require('../utils/uploadName');
 const { issueDocTicket } = require('../services/docTicket');
-const { ingestDocument, deleteDocumentChunks } = require('../services/ingestPipeline');
+const { ingestDocument, cancelIngest, deleteDocumentChunks } = require('../services/ingestPipeline');
 const { ensureEpub, resolveEntry, removeUnpacked } = require('../services/epubStore');
 const { CONTENT_TYPES } = require('../services/epubServe');
+const { coverFile, hasCover, removeCovers } = require('../services/cover');
+const { searchBook } = require('../services/epubSearch');
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
 
@@ -96,10 +98,7 @@ router.post(
         // Fire-and-forget — ingestPipeline catches its own errors and writes
         // them back to the Document row. We don't await so the client gets
         // an immediate 201 and can poll status.
-        ingestDocument(doc._id).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error('[upload] ingest kickoff failed:', err);
-        });
+        ingestDocument(doc._id);
 
         res.status(201).json(doc);
     }),
@@ -147,7 +146,12 @@ router.get(
             ];
         }
 
-        const docs = await Document.find(filter).sort({ createdAt: -1 }).lean();
+        // Without the reading data (chapters, page anchors, EPUB files): up to
+        // 80 KB per book that only the reader needs, and it asks for it.
+        const docs = await Document.find(filter)
+            .select('-toc -pageMap -epub.manifest.spine -epub.manifest.toc -epub.manifest.pageList -epub.files -epub.bytes')
+            .sort({ createdAt: -1 })
+            .lean();
 
         // one batch lookup — reading state per doc (progress 0..1, last opened)
         const sessions = await ReadingSession.find({
@@ -161,6 +165,10 @@ router.get(
             const s = byDoc.get(String(d._id));
             d.readingProgress = s ? s.progress || 0 : 0;
             d.lastReadAt = s ? s.lastOpenedAt || null : null;
+            d.finishedAt = s ? s.completedAt || null : null;
+            // Whether GET /:id/cover is worth asking for.
+            d.hasCover = hasCover(d);
+            delete d.epub;
         }
 
         res.json(docs);
@@ -225,7 +233,15 @@ router.get(
             });
         }
 
-        // Fallback: raw file. Useful while a doc is still pending/parsing.
+        // Fallback: the raw file while a plain-text document is still being
+        // prepared. For anything else the file's bytes aren't text.
+        if (doc.type !== 'md' && doc.type !== 'txt') {
+            return res.status(409).json({
+                error: doc.status === 'failed' ? 'this document could not be read' : 'this document is still being prepared',
+                status: doc.status,
+                progress: doc.progress ?? 0,
+            });
+        }
         if (!doc.file?.relativePath) {
             return res.status(404).json({ error: 'file path missing on document' });
         }
@@ -461,11 +477,8 @@ router.put(
 
         // Same wipe-then-reingest flow as POST /:id/reingest — the edited
         // text replaces the chunks/vectors so reader + RAG see the new copy.
-        await deleteDocumentChunks(doc._id);
-        ingestDocument(doc._id).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error('[raw-edit] reingest kickoff failed:', err);
-        });
+        // A run that is still busy with the text before this one is stopped.
+        ingestDocument(doc._id, { wipe: true });
 
         res.json(doc);
     }),
@@ -537,6 +550,54 @@ router.get(
 );
 
 // ---------------------------------------------------------------------------
+// GET /api/documents/:id/cover?w=320
+// The document's cover: the first page of a PDF, an EPUB's own cover image.
+// 404 when there is none (the apps draw one from the title). Header or doc
+// ticket.
+// ---------------------------------------------------------------------------
+router.get(
+    '/:id/cover',
+    requireDocAccess,
+    asyncHandler(async (req, res) => {
+        const doc = await Document.findOne({
+            _id: req.params.id,
+            userId: req.userId,
+            deletedAt: null,
+        })
+            .select('type file epub')
+            .lean();
+        if (!doc) return res.status(404).json({ error: 'document not found' });
+        const cover = await coverFile(doc, Number(req.query.w));
+        if (!cover) return res.status(404).json({ error: 'no cover' });
+        res.setHeader('Content-Type', cover.type);
+        // private: the user's own file, no shared cache may keep a copy
+        res.setHeader('Cache-Control', 'private, max-age=604800');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        res.sendFile(cover.file, { dotfiles: 'deny' });
+    }),
+);
+
+// ---------------------------------------------------------------------------
+// GET /api/documents/:id/epub-search?q=
+// Search in the whole book (text documents are searched on the device, which
+// has all their words). Hits are word ranges in a chapter.
+// → { q, hits: [{ chapter, start, end, before, match, after }], more }
+// ---------------------------------------------------------------------------
+router.get(
+    '/:id/epub-search',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+        const q = String(req.query.q || '').trim().slice(0, 200);
+        if (!q) return res.status(400).json({ error: 'q is required' });
+        const doc = await findEpubDoc(req, res);
+        if (!doc) return;
+        const { dir } = await ensureEpub(doc);
+        res.json({ q, ...(await searchBook(dir, q)) });
+    }),
+);
+
+// ---------------------------------------------------------------------------
 // GET /api/documents/:id/file
 // The original PDF, for native viewers (the iOS app's PDFKit view). PDF and
 // arXiv documents only. Always a download (a browser never renders it inline
@@ -602,14 +663,16 @@ router.get(
             lastWordIndex: session?.lastWordIndex ?? 0,
             lastPage: session?.lastPage ?? null,
             lastOpenedAt: session?.lastOpenedAt ?? null,
+            positionAt: session?.positionAt ?? session?.lastOpenedAt ?? null,
         });
     }),
 );
 
 // ---------------------------------------------------------------------------
 // PATCH /api/documents/:id/progress
-// body: { progress, lastWordIndex, lastPage, timeSpentSec }
-// Throttled heartbeat from the reader. Upserts a ReadingSession.
+// body: { progress, lastWordIndex, lastPage, timeSpentSec, at }
+// Throttled heartbeat from the reader. Upserts a ReadingSession and returns
+// it as it now stands: with a newer place from another device, that one.
 // ---------------------------------------------------------------------------
 router.patch(
     '/:id/progress',
@@ -624,29 +687,49 @@ router.patch(
         }).select('_id');
         if (!doc) return res.status(404).json({ error: 'document not found' });
 
-        const { progress, lastWordIndex, lastPage, timeSpentSec } = req.body || {};
+        const { progress, lastWordIndex, lastPage, timeSpentSec, at } = req.body || {};
+        const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-        const set = { lastOpenedAt: new Date() };
-        if (typeof progress === 'number') {
-            set.progress = Math.max(0, Math.min(1, progress));
-            if (set.progress >= 1) set.completedAt = new Date();
+        const now = new Date();
+        const place = {};
+        if (num(progress)) {
+            place.progress = Math.min(1, progress);
+            if (place.progress >= 1) place.completedAt = now;
         }
-        if (typeof lastWordIndex === 'number') set.lastWordIndex = lastWordIndex;
-        if (typeof lastPage === 'number') set.lastPage = lastPage;
+        if (num(lastWordIndex)) place.lastWordIndex = Math.floor(lastWordIndex);
+        if (num(lastPage)) place.lastPage = Math.floor(lastPage);
 
         const inc = {};
-        if (typeof timeSpentSec === 'number' && timeSpentSec > 0) {
+        if (num(timeSpentSec) && timeSpentSec > 0) {
             inc.timeSpentSec = Math.min(timeSpentSec, 600); // clamp per heartbeat
         }
 
-        const update = { $set: set, $setOnInsert: { firstOpenedAt: new Date() } };
-        if (Object.keys(inc).length) update.$inc = inc;
-
-        const session = await ReadingSession.findOneAndUpdate(
-            { userId: req.userId, documentId: doc._id },
-            update,
-            { upsert: true, new: true, setDefaultsOnInsert: true },
-        );
+        // `at`: when the person was there. A device that was offline must not
+        // put a newer place from another device back. Without it: now.
+        const said = typeof at === 'string' ? new Date(at) : null;
+        const when = said && Number.isFinite(said.getTime()) && said < now ? said : now;
+        const own = { userId: req.userId, documentId: doc._id };
+        const update = {
+            $set: { ...place, lastOpenedAt: now, ...(Object.keys(place).length ? { positionAt: when } : {}) },
+            $setOnInsert: { firstOpenedAt: now },
+            ...(Object.keys(inc).length ? { $inc: inc } : {}),
+        };
+        let session;
+        try {
+            session = await ReadingSession.findOneAndUpdate(
+                { ...own, $or: [{ positionAt: null }, { positionAt: { $lte: when } }] },
+                update,
+                { upsert: true, new: true, setDefaultsOnInsert: true },
+            );
+        } catch (err) {
+            if (err.code !== 11000) throw err;
+            // There is a newer place already: keep it, count the time read.
+            session = await ReadingSession.findOneAndUpdate(
+                own,
+                { $set: { lastOpenedAt: now }, ...(Object.keys(inc).length ? { $inc: inc } : {}) },
+                { new: true },
+            );
+        }
         res.json(session);
     }),
 );
@@ -672,19 +755,13 @@ router.post(
         // can RESUME from the last committed window (it self-verifies the
         // rows still match the fresh extraction and wipes if not). A ready
         // doc being deliberately reingested rebuilds from scratch.
-        if (doc.status !== 'failed') {
-            await deleteDocumentChunks(doc._id);
-        }
-
         // Issue 3: forceMath routes the PDF through Nougat regardless of the
         // math-density probe (textbooks whose text layer simply DROPS the
         // equations look like prose to the probe). A forced run rebuilds
         // from scratch — resuming pdf-parse chunks under nougat text would
         // mix extractions.
         const forceMath = req.body?.forceMath === true;
-        if (forceMath && doc.status === 'failed') {
-            await deleteDocumentChunks(doc._id);
-        }
+        const wipe = forceMath || doc.status !== 'failed';
 
         doc.status = 'pending';
         doc.progress = 0;
@@ -695,10 +772,7 @@ router.post(
         doc.ingestAttempts = 0; // a manual retry gets fresh resume attempts
         await doc.save();
 
-        ingestDocument(doc._id, { forceMath }).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error('[reingest] kickoff failed:', err);
-        });
+        ingestDocument(doc._id, { forceMath, wipe });
 
         res.json({ ok: true, status: doc.status });
     }),
@@ -729,7 +803,6 @@ router.post(
         (async () => {
             try {
                 for (const d of docs) {
-                    await deleteDocumentChunks(d._id);
                     await Document.updateOne(
                         { _id: d._id },
                         {
@@ -739,7 +812,7 @@ router.post(
                     );
                     // sequential on purpose — one book at a time
                     // eslint-disable-next-line no-await-in-loop
-                    await ingestDocument(d._id);
+                    await ingestDocument(d._id, { wipe: true });
                 }
             } catch (err) {
                 // eslint-disable-next-line no-console
@@ -769,6 +842,8 @@ router.delete(
         });
         if (!doc) return res.status(404).json({ error: 'document not found' });
 
+        // An ingest that is still running would write its chunks back.
+        await cancelIngest(doc._id);
         await deleteDocumentChunks(doc._id);
         await ReadingSession.deleteOne({
             userId: req.userId,
@@ -777,9 +852,11 @@ router.delete(
 
         doc.deletedAt = new Date();
         await doc.save();
-        // the unpacked EPUB is derived data — gone now; the original file
-        // stays for the 30-day restore window
+        // the unpacked EPUB, page pictures and covers are derived data — gone
+        // now; the original file stays for the 30-day restore window
         if (doc.type === 'epub') await removeUnpacked(doc._id);
+        await removeCovers(doc._id);
+        await fs.rm(path.resolve(STORAGE_ROOT, 'pages', String(doc._id)), { recursive: true, force: true }).catch(() => {});
 
         res.json({ ok: true });
     }),
