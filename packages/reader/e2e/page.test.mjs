@@ -94,15 +94,40 @@ for (const name of BROWSERS) {
       assert.ok(start.first <= 900 && start.last >= 900);
       for (const size of [28, 34, 16, 22]) {
         const e = await after(page, () => say(page, { type: "style", settings: { size } }), (x) => x.reason === "layout");
-        assert.ok(e.first <= start.first && e.last >= start.first, `${size}: ${e.first}-${e.last}`);
+        assert.ok(e.first <= 900 && e.last >= 900, `${size}: ${e.first}-${e.last}`);
       }
       const back = await after(page, () => say(page, { type: "style", settings: { size: 20 } }), (x) => x.reason === "layout");
       assert.deepEqual([back.first, back.last], [start.first, start.last]);
       const wide = await after(page, () => page.setViewportSize({ width: 1180, height: 780 }), (x) => x.reason === "layout");
-      assert.ok(wide.first <= start.first && wide.last >= start.first);
+      assert.ok(wide.first <= 900 && wide.last >= 900);
       const f = await inside(page, 0);
       assert.equal(await f.evaluate(() => getComputedStyle(document.body).columnCount), "2");
       await page.context().close();
+    });
+
+    test("a word far down its page stays in view when the text is laid out again", async () => {
+      const page = await fresh();
+      const chapter = textChapter(40);
+      await read(page, [chapter]);
+      const second = await after(page, () => say(page, { type: "turn", dir: 1 }), (e) => e.page === 1);
+      const low = second.last - 3; // near the bottom of the second page
+      await page.context().close();
+      const again = await fresh();
+      await read(again, [chapter], { at: { chapter: 0, word: low } });
+      const seen = (e, what) => assert.ok(e.first <= low && e.last >= low, `${what}: ${low} is not in ${e.first}-${e.last}`);
+      seen(await lastPage(again), "opened");
+      for (const [what, message] of [
+        ["bars", { type: "style", insets: { top: 90, bottom: 120 } }],
+        ["larger", { type: "style", settings: { size: 27 } }],
+        ["smaller", { type: "style", settings: { size: 15 } }],
+      ]) {
+        seen(await after(again, () => say(again, message), (e) => e.reason === "layout"), what);
+      }
+      // After a turn it is the page's first word that counts.
+      const turned = await after(again, () => say(again, { type: "turn", dir: 1 }), (e) => e.reason !== "layout");
+      const e = await after(again, () => say(again, { type: "style", settings: { size: 24 } }), (x) => x.reason === "layout");
+      assert.ok(e.first <= turned.first && e.last >= turned.first);
+      await again.context().close();
     });
 
     test("two columns: words run on from screen to screen", async () => {

@@ -25,7 +25,8 @@
   let page = 0;
   let pages = 1;
   let ready = false;
-  let anchorWord = -1; // the first word where the person last went
+  let anchorWord = -1; // the word the person last went to, or the first of the page they turned to
+  let aim = -1; // where goWord is going; report() makes it the anchor once it is on the screen
 
   function send(m) {
     m.chapter = CFG.chapter;
@@ -308,7 +309,10 @@
     const key = [page, pages, first, last, atEnd].join();
     if (reason === "scroll" && key === told) return;
     told = key;
-    if (reason !== "layout" && reason !== "asked") anchorWord = first;
+    if (reason !== "layout" && reason !== "asked") {
+      anchorWord = aim >= first && aim <= last ? aim : first;
+      aim = -1;
+    }
     send({ type: "page", page, pages, first, last, atStart: L.scroll ? window.pageYOffset < 4 : page === 0, atEnd, words: TOKENS.length, reason });
     if (ruler.on && ruler.page !== page) placeRuler(0);
   }
@@ -357,6 +361,7 @@
   function goWord(i, reason, how) {
     if (!TOKENS.length) return goPage(0, reason, how);
     const at = Math.min(TOKENS.length - 1, Math.max(0, i));
+    aim = reason === "layout" ? -1 : at;
     if (L.scroll) {
       const box = rectOf(at);
       if (box) setY(window.pageYOffset + box.top - (reason === "voice" ? L.height * 0.3 : L.top + 8), how === "turn");
