@@ -1,13 +1,17 @@
 const fs = require('fs/promises');
 const path = require('path');
 
-const { Document, ReadingSession, ChatMessage, Annotation, Note } = require('../models');
-const { deleteDocumentChunks } = require('./ingestPipeline');
+const { getQdrant } = require('../db/qdrant');
+const models = require('../models');
+const { cancelIngest, deleteDocumentChunks } = require('./ingestPipeline');
+
+const { Document, DocumentChunk, ReadingSession, ChatMessage, Annotation, Note, User } = models;
 
 // "Deleted" means gone: 30 days after a document or a note was deleted (time
 // to change one's mind), everything about it is removed for good: the file,
 // its text and vectors, the questions asked about it, its marks and the
-// reading place. Runs a minute after the server starts and then once a day.
+// reading place. An account that asked to be deleted goes at once, with
+// everything in it. Runs a minute after the server starts and then once a day.
 // It also clears files that belong to nothing: uploads that broke off, EPUBs
 // whose unpacking was stopped half way.
 
@@ -54,9 +58,41 @@ async function purgeDocument(doc) {
     await Document.deleteOne({ _id: documentId });
 }
 
+// Every table that holds something of one person, told by its fields: a new
+// one can't be forgotten here.
+const personal = () => Object.values(models).filter((M) => M !== User && M.schema && M.schema.path('userId'));
+
+/** A deleted account (User.deletedAt is set): all of it, now and for good. */
+async function purgeAccount(userId) {
+    // First what only a running Qdrant can forget: if it is down this throws,
+    // the rows that name the collections stay, and tomorrow is another try.
+    for (const collection of await DocumentChunk.distinct('vectorCollection', { userId })) {
+        if (collection) await getQdrant().delete(collection, { wait: true, filter: { must: [{ key: 'userId', match: { value: String(userId) } }] } });
+    }
+    for (const doc of await Document.find({ userId }).select('file').lean()) {
+        await cancelIngest(doc._id);
+        await purgeDocument(doc);
+    }
+    for (const M of personal()) await M.deleteMany({ userId });
+    if (ID.test(String(userId))) await remove(path.join(root(), 'documents', String(userId)));
+    // Last, so that whatever failed before is tried again tomorrow.
+    await User.deleteOne({ _id: userId, deletedAt: { $ne: null } });
+}
+
 async function purgeOnce(now = Date.now()) {
     const before = new Date(now - KEEP_DAYS * DAY);
-    const done = { documents: 0, notes: 0, files: 0, folders: 0 };
+    const done = { accounts: 0, documents: 0, notes: 0, files: 0, folders: 0 };
+
+    // Accounts whose deletion didn't get through the first time.
+    for (const user of await User.find({ deletedAt: { $ne: null } }).select('_id').limit(100).lean()) {
+        try {
+            await purgeAccount(user._id);
+            done.accounts += 1;
+        } catch (err) {
+            // eslint-disable-next-line no-console
+            console.error('[purge] account kept for the next run:', err.message || err);
+        }
+    }
 
     const docs = await Document.find({ deletedAt: { $ne: null, $lt: before } }).select('file').limit(500).lean();
     for (const doc of docs) {
@@ -115,4 +151,4 @@ function startPurge() {
     setInterval(run, DAY).unref();
 }
 
-module.exports = { purgeOnce, startPurge, removeDerived };
+module.exports = { purgeAccount, purgeOnce, startPurge, removeDerived };
