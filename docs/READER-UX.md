@@ -6,7 +6,7 @@ runs through the whole book. It does not borrow how Play Books *looks*: NeuroPal
 keeps its two skins, its own icons and its own words.
 
 - Shared logic: `packages/reader/src`: `index.js` (positions, pages, time left, search, marks, settings), `text.js` (a text
-  document's words, sentences, chapters and parts, its language). Dart: `lib/reader/core/`, Swift: `NPReading`.
+  document's words, sentences, chapters and parts, its language), `place.js` (where the person is, and who gets told). Dart: `lib/reader/core/`, Swift: `NPReading`.
 - Shared reading page: `packages/reader/page`. It draws the text, turns pages, selects, highlights.
   The apps draw everything around it: bars, sheets, voice, storage, sync.
 - Never edit a generated copy. Change `packages/reader`, then `node packages/reader/scripts/sync.js`.
@@ -139,7 +139,8 @@ device (`buildPages`). Several screens can belong to one page. Say *page* only f
 
 ## 6. Data
 
-**The place.** One object owns it: `{document, position, at, known, saved}`. The rules (each one was a bug in an app):
+**The place.** One object owns it: `src/place.js` (`openPlace`, `placeKnown`, `placeMoved`, `placeToSend`, `placeSent`; Dart and Swift
+ports beside the others). Don't keep a second copy anywhere. Its rules, each of which was a bug in an app:
 - It is what is on the screen (the page's `first` word), or the voice's word while listening. Reading by eye counts.
 - `known` is false until the server or this device has said where the person was. **Nothing is sent while it is unknown** and nobody
   has moved; a failed request is tried again, and is not "start at 0".
