@@ -55,7 +55,9 @@ const DocumentChunkSchema = new Schema(
         },
 
         chunkIndex: { type: Number, required: true, min: 0 },
-        text: { type: String, required: true, maxlength: 8000 },
+        // Usually about 2 000 characters; one display equation is never cut
+        // up to services/chunker.js MAX_ATOMIC_CHARS (plus the overlap).
+        text: { type: String, required: true, maxlength: 40000 },
         tokenCount: { type: Number, min: 0 },
 
         // Chars at the start of `text` that duplicate the previous chunk's

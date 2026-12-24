@@ -215,7 +215,8 @@ router.post(
     asyncHandler(async (req, res) => {
         const doc = await loadDoc(req, res);
         if (!doc) return;
-        const { depth = 'intuitive', provider } = req.body || {};
+        const { provider } = req.body || {};
+        const depth = ['quick', 'intuitive', 'comprehensive'].includes(req.body?.depth) ? req.body.depth : 'intuitive';
 
         const DEPTHS = {
             quick: 'a tight executive summary — the 5-8 most important points, one short paragraph max per point',
@@ -224,7 +225,7 @@ router.post(
             comprehensive:
                 'a thorough section-by-section summary preserving the logical structure, key equations/results (in words), and the connections between sections',
         };
-        const depthSpec = DEPTHS[depth] || DEPTHS.intuitive;
+        const depthSpec = DEPTHS[depth];
 
         const chunks = await sampleChunks(doc._id, budgetFor(provider));
         if (!spendAiBudget(req, res)) return;
@@ -255,7 +256,8 @@ router.post(
     asyncHandler(async (req, res) => {
         const doc = await loadDoc(req, res);
         if (!doc) return;
-        const { count = 10, difficulty = 'mixed', provider } = req.body || {};
+        const { count = 10, provider } = req.body || {};
+        const difficulty = ['easy', 'medium', 'hard'].includes(req.body?.difficulty) ? req.body.difficulty : 'mixed';
         const n = Math.max(1, Math.min(25, parseInt(count, 10) || 10));
 
         const chunks = await sampleChunks(doc._id, budgetFor(provider));
@@ -401,12 +403,12 @@ router.post(
     asyncHandler(async (req, res) => {
         const doc = await loadDoc(req, res);
         if (!doc) return;
-        const { passage, depth = 'intuitive', provider } = req.body || {};
-        if (!passage || typeof passage !== 'string' || !passage.trim()) {
-            return res.status(400).json({ error: 'passage is required' });
-        }
+        const { provider } = req.body || {};
+        const depth = ['quick', 'intuitive', 'comprehensive'].includes(req.body?.depth) ? req.body.depth : 'intuitive';
+        const passage = typeof req.body?.passage === 'string' ? req.body.passage.trim().slice(0, 2000) : '';
+        if (!passage) return res.status(400).json({ error: 'passage is required' });
 
-        let chunks = await retrieveForPassage(req, doc, passage.trim());
+        let chunks = await retrieveForPassage(req, doc, passage);
         if (chunks.length === 0) {
             chunks = await sampleChunks(doc._id, budgetFor(provider));
         }
@@ -420,7 +422,7 @@ router.post(
         if (!spendAiBudget(req, res)) return;
         const result = await generateAnswer({
             question:
-                `Explain this passage ${DEPTHS[depth] || DEPTHS.intuitive}:\n\n"${passage.trim().slice(0, 2000)}"`,
+                `Explain this passage ${DEPTHS[depth]}:\n\n"${passage}"`,
             contextChunks: chunks,
             systemPrompt: mdSystem([
                 'Your task: explain the given passage using the surrounding document context.',
@@ -431,7 +433,7 @@ router.post(
         });
 
         const threadId = await persistExchange(
-            req, doc, `[explain:${depth}] ${passage.trim().slice(0, 120)}`, result.answer, result,
+            req, doc, `[explain:${depth}] ${passage.slice(0, 120)}`, result.answer, result,
         );
         respond(res, result, threadId, { depth, chunksUsed: chunks.length });
     }),

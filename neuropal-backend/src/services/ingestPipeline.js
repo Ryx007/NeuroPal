@@ -319,7 +319,9 @@ async function runIngest(documentId, ingestOpts, signal) {
                 embeddingModel: modelName,
                 embeddingDim: dim,
             }));
-            await DocumentChunk.insertMany(rows, { ordered: false });
+            // a row that doesn't fit the schema fails the ingest: text must
+            // never go missing without a word
+            await DocumentChunk.insertMany(rows, { ordered: false, throwOnValidationError: true });
             check();
 
             embedded += windowChunks.length;
@@ -524,7 +526,7 @@ async function upgradeMathText(documentId) {
                     embeddingModel: modelName,
                     embeddingDim: dim,
                 })),
-                { ordered: false },
+                { ordered: false, throwOnValidationError: true },
             );
         }
 

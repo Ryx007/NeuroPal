@@ -10,9 +10,11 @@ const asyncHandler = require('../utils/asyncHandler');
 const { uploadName } = require('../utils/uploadName');
 const { issueDocTicket } = require('../services/docTicket');
 const { ingestDocument, cancelIngest, deleteDocumentChunks } = require('../services/ingestPipeline');
-const { ensureEpub, resolveEntry, removeUnpacked } = require('../services/epubStore');
+const { ensureEpub, resolveEntry } = require('../services/epubStore');
 const { CONTENT_TYPES } = require('../services/epubServe');
-const { coverFile, hasCover, removeCovers } = require('../services/cover');
+const { coverFile, hasCover } = require('../services/cover');
+const { pdfPicture } = require('../services/pdfPictures');
+const { removeDerived } = require('../services/purge');
 const { searchBook } = require('../services/epubSearch');
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
@@ -57,6 +59,18 @@ const upload = multer({
     },
 });
 
+// A broken upload is the client's connection or a damaged form, not a server
+// error. (multer removes what it had written of the file.)
+function receiveFile(req, res, next) {
+    upload.single('file')(req, res, (err) => {
+        if (!err || err.code === 'LIMIT_FILE_SIZE' || (err.code && !String(err.code).startsWith('LIMIT_'))) return next(err);
+        const bad = new Error('the upload was broken off or damaged, try again');
+        bad.status = 400;
+        bad.expose = true;
+        next(bad);
+    });
+}
+
 const router = Router();
 
 // ---------------------------------------------------------------------------
@@ -67,11 +81,13 @@ const router = Router();
 router.post(
     '/upload',
     requireAuth,
-    upload.single('file'),
+    receiveFile,
     asyncHandler(async (req, res) => {
         if (!req.file) {
             return res.status(400).json({ error: 'file is required' });
         }
+        // Whatever goes wrong from here on, no file stays without a document.
+        const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
         const relativePath = path.posix.join(
             'documents',
@@ -82,10 +98,8 @@ router.post(
         const originalName = uploadName(req.file.originalname);
         const doc = await Document.create({
             userId: req.userId,
-            title:
-                (req.body?.title || '').trim() ||
-                originalName.replace(/\.[^.]+$/, ''),
-            subtitle: (req.body?.subtitle || '').trim() || undefined,
+            title: text(req.body?.title, 300) || originalName.replace(/\.[^.]+$/, ''),
+            subtitle: text(req.body?.subtitle, 300) || undefined,
             type: typeFromUpload(req.file.mimetype, originalName),
             file: {
                 relativePath,
@@ -93,6 +107,9 @@ router.post(
                 mimeType: req.file.mimetype,
             },
             status: 'pending',
+        }).catch(async (err) => {
+            await fs.rm(req.file.path, { force: true }).catch(() => {});
+            throw err;
         });
 
         // Fire-and-forget — ingestPipeline catches its own errors and writes
@@ -512,40 +529,18 @@ router.get(
             return res.status(400).json({ error: 'invalid page number' });
         }
 
-        const cacheDir = path.resolve(STORAGE_ROOT, 'pages', String(doc._id));
-        const cached = path.join(cacheDir, `${n}.jpg`);
-        try {
-            await fs.access(cached);
-        } catch (e) {
-            // Render on demand. pdftoppm writes <prefix>-<n>.jpg (padded);
-            // render into a temp prefix then normalize the name.
-            const absPdf = path.resolve(STORAGE_ROOT, doc.file.relativePath);
-            await fs.mkdir(cacheDir, { recursive: true });
-            const { execFile } = require('child_process');
-            const { promisify } = require('util');
-            const prefix = path.join(cacheDir, `render-${n}`);
-            const { resolveBin } = require('../services/ocr');
-            const pdftoppm = await resolveBin('pdftoppm');
-            if (!pdftoppm) {
-                return res.status(503).json({ error: 'page rendering needs poppler (pdftoppm) on the server' });
-            }
-            await promisify(execFile)(
-                pdftoppm,
-                ['-f', String(n), '-l', String(n), '-r', String(PAGE_RENDER_DPI), '-jpeg', '-jpegopt', 'quality=80', absPdf, prefix],
-                { timeout: 60000 },
-            );
-            const made = (await fs.readdir(cacheDir)).find(
-                (f) => f.startsWith(`render-${n}-`) && f.endsWith('.jpg'),
-            );
-            if (!made) return res.status(500).json({ error: 'page render failed' });
-            await fs.rename(path.join(cacheDir, made), cached);
-        }
+        const picture = await pdfPicture({
+            pdf: path.resolve(STORAGE_ROOT, doc.file.relativePath),
+            page: n,
+            file: path.resolve(STORAGE_ROOT, 'pages', String(doc._id), `${n}.jpg`),
+            size: ['-r', String(PAGE_RENDER_DPI)],
+        });
 
         res.setHeader('Content-Type', 'image/jpeg');
         // private: these are the user's own pages — no shared cache (e.g. the
         // Cloudflare edge) may keep a copy.
         res.setHeader('Cache-Control', 'private, max-age=86400');
-        res.sendFile(cached);
+        res.sendFile(picture);
     }),
 );
 
@@ -829,7 +824,7 @@ router.post(
 // DELETE /api/documents/:id
 // Soft-delete the document. Cascade: remove chunks (Mongo + Qdrant) and
 // the user's ReadingSession for this doc. The file on disk is NOT deleted
-// here — the daily soft-delete sweep handles that 30 days later.
+// here — the daily sweep (services/purge.js) does that 30 days later.
 // ---------------------------------------------------------------------------
 router.delete(
     '/:id',
@@ -853,10 +848,9 @@ router.delete(
         doc.deletedAt = new Date();
         await doc.save();
         // the unpacked EPUB, page pictures and covers are derived data — gone
-        // now; the original file stays for the 30-day restore window
-        if (doc.type === 'epub') await removeUnpacked(doc._id);
-        await removeCovers(doc._id);
-        await fs.rm(path.resolve(STORAGE_ROOT, 'pages', String(doc._id)), { recursive: true, force: true }).catch(() => {});
+        // now; the original file, the questions asked about it and its marks
+        // go after the 30-day restore window (services/purge.js)
+        await removeDerived(doc._id);
 
         res.json({ ok: true });
     }),

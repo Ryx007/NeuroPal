@@ -11,6 +11,9 @@
 
 const TARGET_CHARS = 2000;
 const OVERLAP_CHARS = 200;
+// A display equation up to this long stays in one piece. Longer is no
+// equation any more (an unclosed $$ that swallowed pages of text).
+const MAX_ATOMIC_CHARS = 32000;
 
 // ---- math atomicity (P1) ---------------------------------------------------
 // Equations arrive as $…$ / $$…$$ islands (arxiv-latex + nougat tiers). A
@@ -116,7 +119,7 @@ function chunkText(fullText) {
 
         // A display equation is atomic no matter how long it is — an
         // oversized chunk beats a broken one.
-        if (para.length > TARGET_CHARS && isDisplayMathBlock(para)) {
+        if (para.length > TARGET_CHARS && para.length <= MAX_ATOMIC_CHARS && isDisplayMathBlock(para)) {
             flush();
             buf = para;
             bufStartParaIdx = paragraphIdx;
@@ -182,7 +185,9 @@ function splitByLength(text) {
         let cut = findSentenceBoundary(text, from, from + TARGET_CHARS, spans);
         // never cut inside an equation: push the cut to the span's end
         const span = spanContaining(cut, spans) || spanContaining(cut - 1, spans);
-        if (span) cut = span[1];
+        // (one so long that it is no equation is cut like anything else)
+        if (span && span[1] - from <= MAX_ATOMIC_CHARS) cut = span[1];
+        else if (span) cut = from + TARGET_CHARS;
         if (cut >= text.length) break;
         pieces.push(text.slice(from, cut).trim());
         from = skipSpace(cut);

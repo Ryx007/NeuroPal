@@ -1,5 +1,7 @@
 const fs = require('fs/promises');
 
+const { decode } = require('./epubWords');
+
 // File → plain text. Returns { text, pageCount, wordCount }.
 //
 //   pdf:  pdf-parse; when the result looks like a SCANNED pdf (image-only
@@ -482,18 +484,6 @@ function extractEpub(buf) {
 // nav/ncx are relative to THAT document's directory (which can differ from
 // the OPF's) — everything is normalized to zip-absolute paths, with a
 // basename fallback for sloppy producers. Titles are entity-decoded.
-function decodeEntities(str) {
-    return str
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'")
-        .replace(/&nbsp;/g, ' ');
-}
-
 function dirOf(p) {
     return p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '';
 }
@@ -601,25 +591,8 @@ function htmlToText(html) {
     return s;
 }
 
-const NAMED_ENTITIES = {
-    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-    mdash: '—', ndash: '–', hellip: '…', shy: '',
-    rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“',
-};
-
-function decodeEntities(s) {
-    return s
-        .replace(/&#x([0-9a-f]+);/gi, (m, hex) => {
-            try { return String.fromCodePoint(parseInt(hex, 16)); } catch (e) { return m; }
-        })
-        .replace(/&#(\d+);/g, (m, dec) => {
-            try { return String.fromCodePoint(parseInt(dec, 10)); } catch (e) { return m; }
-        })
-        .replace(/&([a-z]+);/gi, (m, name) => {
-            const hit = NAMED_ENTITIES[name.toLowerCase()];
-            return hit !== undefined ? hit : m;
-        });
-}
+// Entities as plain text: every kind of space is a space, soft hyphens go.
+const decodeEntities = (s) => decode(String(s)).replace(/\u00ad/g, '').replace(/[\u00a0\u2002\u2003\u2009]/g, ' ');
 
 function countWords(text) {
     if (!text) return 0;
@@ -634,27 +607,37 @@ function countWords(text) {
 // strips syntax only for the INGESTED text so TTS never reads "hash hash"
 // or link URLs aloud.
 function stripMarkdown(md) {
-    return (
-        md
-            // fenced code blocks: keep the code, drop the fences
-            .replace(/^```[^\n]*$/gm, '')
-            // images: keep alt text
-            .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-            // links: keep the label
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-            // headings / blockquotes / list markers at line start
-            .replace(/^#{1,6}\s+/gm, '')
-            .replace(/^>\s?/gm, '')
-            .replace(/^\s*[-*+]\s+/gm, '')
-            .replace(/^\s*\d+\.\s+/gm, '')
-            // emphasis + inline code markers
-            .replace(/(\*\*|__|\*|_|`)/g, '')
-            // tables: turn pipes into spaces, drop separator rows
-            .replace(/^\s*\|?[-:| ]+\|?\s*$/gm, '')
-            .replace(/\|/g, '  ')
-            .replace(/\n{3,}/g, '\n\n')
-            .trim()
-    );
+    // Equations and code are set aside while the markup goes: the underscore
+    // in $x_{1}$ and the star in `a*b` are no emphasis.
+    const kept = [];
+    const keep = (text) => `\uE000${kept.push(text) - 1}\uE001`;
+    const plain = md
+        .replace(/\r\n?/g, '\n')
+        .replace(/[\uE000\uE001]/g, '')
+        // fenced code blocks: keep the code, drop the fences
+        .replace(/^[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)\n?^[ \t]*\1[ \t]*$/gm, (_, fence, code) => keep(code))
+        .replace(/\$\$[\s\S]*?\$\$/g, keep)
+        .replace(/\$(?!\s)(?:[^$\n]|\n(?!\s*\n))*?(?<!\s)\$/g, keep)
+        .replace(/(`{1,2})([^`\n]+)\1/g, (_, ticks, code) => keep(code.trim()))
+        // images: keep alt text
+        .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+        // links: keep the label
+        .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, '$1')
+        // headings / blockquotes / list markers at line start
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/^>\s?/gm, '')
+        .replace(/^[ \t]*[-*+][ \t]+/gm, '')
+        .replace(/^[ \t]*\d+\.[ \t]+/gm, '')
+        // emphasis: only where the markers hug a word, so snake_case and
+        // 2 * 3 stay as they are
+        .replace(/(\*{1,3})(?=\S)([^\n]{0,600}?\S)\1/g, '$2')
+        .replace(/(\*{1,3})(?=\S)([^\n]{0,600}?\S)\1/g, '$2')
+        .replace(/(?<![\p{L}\p{N}_])(_{1,3})(?=\S)([^\n]{0,600}?\S)\1(?![\p{L}\p{N}_])/gu, '$2')
+        // tables: turn pipes into spaces, drop separator rows
+        .replace(/^[ \t]*\|?[-:| \t]+\|?[ \t]*$/gm, '')
+        .replace(/\|/g, '  ')
+        .replace(/\n{3,}/g, '\n\n');
+    return plain.replace(/\uE000(\d+)\uE001/g, (_, n) => kept[Number(n)]).trim();
 }
 
 // ---- pptx ---------------------------------------------------------------

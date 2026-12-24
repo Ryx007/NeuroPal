@@ -1,6 +1,6 @@
 const path = require('path');
 
-const { chapterWords } = require('./epubWords');
+const { chapterWords, decode } = require('./epubWords');
 
 // Issue 1(A/C) — the EPUB DISPLAY layer. The reader renders the publisher's
 // own XHTML (equations, figures, MathML and all), so the backend serves the
@@ -101,20 +101,8 @@ function attr(tag, name) {
     return (tag.match(new RegExp(`\\b${name}=["']([^"']+)["']`)) || [])[1];
 }
 
-function decodeEntities(s) {
-    return String(s || '')
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(parseInt(n, 10)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'")
-        .replace(/&nbsp;/g, ' ');
-}
-
 function stripTags(s) {
-    return decodeEntities(String(s).replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    return decode(String(s).replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 }
 
 // Resolve an href from a source document's directory to a zip-absolute path.

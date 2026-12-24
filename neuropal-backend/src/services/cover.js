@@ -1,10 +1,8 @@
 const fs = require('fs/promises');
 const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
 
 const { ensureEpub } = require('./epubStore');
-const { resolveBin } = require('./ocr');
+const { pdfPicture } = require('./pdfPictures');
 
 // Covers for the library: page 1 of a PDF as a small JPEG (made once, kept on
 // disk), an EPUB's own cover picture as it is in the book.
@@ -14,20 +12,6 @@ const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png'
 const MAX_EPUB_COVER = 8 * 1024 * 1024;
 const root = () => process.env.STORAGE_ROOT || './storage';
 const dirOf = (docId) => path.resolve(root(), 'covers', String(docId));
-
-const making = new Map(); // file → Promise, so one cover is drawn once
-let active = 0;
-const waiting = [];
-async function turn(work) {
-    if (active >= 2) await new Promise((go) => waiting.push(go));
-    active += 1;
-    try {
-        return await work();
-    } finally {
-        active -= 1;
-        waiting.shift()?.();
-    }
-}
 
 const isPdf = (doc) => doc.type === 'pdf' || doc.type === 'arxiv';
 
@@ -40,36 +24,13 @@ function hasCover(doc) {
 }
 
 async function drawPdf(doc, width) {
-    const dir = dirOf(doc._id);
-    const file = path.join(dir, `${width}.jpg`);
-    try {
-        await fs.access(file);
-        return file;
-    } catch {
-        // not made yet
-    }
-    if (!making.has(file)) {
-        making.set(
-            file,
-            turn(async () => {
-                const pdftoppm = await resolveBin('pdftoppm');
-                if (!pdftoppm || !doc.file?.relativePath) return null;
-                const src = path.resolve(root(), doc.file.relativePath);
-                await fs.mkdir(dir, { recursive: true });
-                const tmp = path.join(dir, `tmp-${process.pid}-${width}`);
-                await promisify(execFile)(
-                    pdftoppm,
-                    ['-f', '1', '-l', '1', '-singlefile', '-scale-to-x', String(width), '-scale-to-y', '-1', '-jpeg', '-jpegopt', 'quality=82', src, tmp],
-                    { timeout: 30000 },
-                );
-                await fs.rename(`${tmp}.jpg`, file);
-                return file;
-            })
-                .catch(() => null) // a damaged first page: no cover
-                .finally(() => making.delete(file)),
-        );
-    }
-    return making.get(file);
+    if (!doc.file?.relativePath) return null;
+    return pdfPicture({
+        pdf: path.resolve(root(), doc.file.relativePath),
+        page: 1,
+        file: path.join(dirOf(doc._id), `${width}.jpg`),
+        size: ['-scale-to-x', String(width), '-scale-to-y', '-1'],
+    }).catch(() => null); // a damaged first page: no cover
 }
 
 /** → { file, type } or null. */
@@ -94,6 +55,4 @@ async function coverFile(doc, wanted) {
     return st && st.isFile() && st.size <= MAX_EPUB_COVER ? { file, type } : null;
 }
 
-const removeCovers = (docId) => fs.rm(dirOf(docId), { recursive: true, force: true }).catch(() => {});
-
-module.exports = { coverFile, hasCover, removeCovers };
+module.exports = { coverFile, hasCover };
