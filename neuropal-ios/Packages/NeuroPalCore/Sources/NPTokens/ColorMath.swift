@@ -133,6 +133,26 @@ public extension Tokens {
         return "rgba(\(c.r),\(c.g),\(c.b),\(JS.numberToString(alpha)))"
     }
 
+    /// The colours of `quietColours` (color.js).
+    struct Quiet: Hashable, Sendable {
+        public let selected: String
+        public let selectedInk: String
+        public let selectedLine: String
+        public let calm: String
+        public let calmInk: String
+    }
+
+    /// quietColours: what is chosen and the calming steps, the same rule in
+    /// both skins. `accentText` is already contrast-fitted.
+    static func quietColours(container: RGB, surface: RGB, onSurface: RGB, accentFill: RGB, accentText: String,
+                             dark: Bool) -> Quiet {
+        let chosen = mix(container, accentFill, dark ? 0.2 : 0.14)
+        let leaf: RGB = dark ? RGB(0x8F, 0xD9, 0xB6) : RGB(0x1B, 0x5E, 0x40)
+        let calm = fitContrast(fitContrast(leaf, container), surface)
+        return Quiet(selected: rgbToHex(chosen), selectedInk: rgbToHex(fitContrast(onSurface, chosen)),
+                     selectedLine: accentText, calm: rgbToHex(calm), calmInk: rgbToHex(inkFor(calm)))
+    }
+
     // MARK: -
 
     private static func isHexDigit(_ u: UInt16) -> Bool {

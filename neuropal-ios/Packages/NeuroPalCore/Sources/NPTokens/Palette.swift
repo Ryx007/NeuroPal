@@ -60,6 +60,15 @@ public struct Palette: Codable, Hashable, Sendable {
     public var accentInk: String
     public var accentDeep: String
     public var accentText: String
+    /// What is chosen (a tab, a filter, a row): a tint, not the full accent.
+    public var selected: String
+    /// Text and icons on `selected`.
+    public var selectedInk: String
+    /// Its edge, where a tint alone would be too faint.
+    public var selectedLine: String
+    /// The calming steps' own colour: never the skin's red.
+    public var calm: String
+    public var calmInk: String
     public var line: String
     public var control: String
     public var shadowColor: String
@@ -89,6 +98,7 @@ public extension Palette {
         onPrimary: "#4A0316", secondary: "#FFAFC1", tertiary: "#F3C77B", error: "#FFB4AB", warn: "#FFD27A",
         accent: "#FF7F8E", accentGlow: "rgba(255,127,142,0.25)", skin: "classic", dark: true,
         accentFill: "#FF7F8E", accentInk: "#4A0316", accentDeep: "#8E1030", accentText: "#FF7F8E",
+        selected: "#4C3336", selectedInk: "#E4E2E1", selectedLine: "#FF7F8E", calm: "#8FD9B6", calmInk: "#141416",
         line: "#534347", control: "#9F8D91", shadowColor: "#000000", panelColor: "#1F2020", panelAlpha: 0.82,
         grid: "#000000", gridAlpha: 0, palBody: "#E4E2E1",
         shape: Shape(radius: 24, radiusMedium: 18, radiusControl: 999, border: 1, shadow: 0),
@@ -103,6 +113,7 @@ public extension Palette {
         onPrimary: "#141416", secondary: "#8FD9B6", tertiary: "#E9D98B", error: "#FFB547", warn: "#FFC54D",
         accent: "#FF3D2E", accentGlow: "rgba(255,61,46,0.3)", skin: "signal", dark: true,
         accentFill: "#FF3D2E", accentInk: "#141416", accentDeep: "#801F17", accentText: "#FF3D2E",
+        selected: "#4B2424", selectedInk: "#F2F2F0", selectedLine: "#FF3D2E", calm: "#8FD9B6", calmInk: "#141416",
         line: "#55555E", control: "#C4C4CB", shadowColor: "#000000", panelColor: "#1E1E22", panelAlpha: 0.66,
         grid: "#FFFFFF", gridAlpha: 0.05, palBody: "#E4E4E8",
         shape: Shape(radius: 14, radiusMedium: 10, radiusControl: 10, border: 2, shadow: 5),
