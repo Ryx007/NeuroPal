@@ -31,6 +31,8 @@ public struct NPTheme: Equatable, Sendable {
     public var animates: Bool { motionLevel != "Still" }
     public var colorScheme: ColorScheme { palette.dark ? .dark : .light }
     public var isLight: Bool { !palette.dark }
+    /// How something answers a touch: 120 to 220 ms, ease-out; nil when nothing may move.
+    public var answer: Animation? { animates ? .easeOut(duration: 0.18) : nil }
     /// Field/animation speed multiplier after Reduce Motion (0 = still).
     public var motionSpeed: Double { animates ? palette.motion.speed : 0 }
 
@@ -62,18 +64,17 @@ public struct NPTheme: Equatable, Sendable {
     public var control: Color { Color(token: palette.control) }
     /// Signal's hard-shadow colour (black, or ink on light bases).
     public var shadowColor: Color { Color(token: palette.shadowColor) }
-    public var panel: Color { Color(token: palette.panelColor).opacity(palette.panelAlpha) }
-    /// Signal's engineering-grid line colour, with its alpha.
-    public var grid: Color { Color(token: palette.grid).opacity(palette.gridAlpha) }
-
-    /// Fill of a selected chip / segment: Signal fills with the accent,
-    /// Classic tints it.
-    public var selectionFill: Color { isSignal ? accentFill : accentText.opacity(0.16) }
-    /// Text on `selectionFill`, contrast-checked.
-    public var selectionInk: Color {
-        guard !isSignal else { return accentInk }
-        return Color(token: Self.pickedInk(palette))
-    }
+    /// What is chosen (a filter, a row): a tint, with `selectedInk` on it.
+    /// The full accent belongs to the one thing to do next.
+    public var selected: Color { Color(token: palette.selected) }
+    public var selectedInk: Color { Color(token: palette.selectedInk) }
+    /// Its edge, where the tint alone would be too faint.
+    public var selectedLine: Color { Color(token: palette.selectedLine) }
+    /// The calming steps' own colour, never the skin's red; text on it is `calmInk`.
+    public var calm: Color { Color(token: palette.calm) }
+    public var calmInk: Color { Color(token: palette.calmInk) }
+    /// Hairlines between rows.
+    public var hairline: Color { isSignal ? line : outlineVariant.opacity(0.55) }
 
     // Shape
     public var radius: CGFloat { palette.shape.radius }
@@ -89,29 +90,13 @@ public struct NPTheme: Equatable, Sendable {
         guard classicRadius > 0 else { return 0 }
         return (palette.shape.radius * min(1, classicRadius / 24)).rounded()
     }
-
-    /// The colour of a check-in state, for dots and the slider.
-    public func stateColor(_ state: String) -> Color {
-        switch state {
-        case "green": return secondary
-        case "yellow": return warn
-        case "red": return error
-        default: return outline
-        }
-    }
-
-    /// The Classic picked-chip label: the accent, nudged until it reads at
-    /// AA on its own 16 % tint (Expo SettingsScreen `pickedInk`).
-    static func pickedInk(_ p: Palette) -> String {
-        guard let accent = Tokens.hexToRgb(p.accentText), let group = Tokens.hexToRgb(p.surfaceContainer) else {
-            return p.accentText
-        }
-        return Tokens.rgbToHex(Tokens.fitContrast(accent, Tokens.mix(group, accent, 0.16)))
-    }
 }
 
 public extension EnvironmentValues {
     @Entry var npTheme: NPTheme = .classic
+    /// Someone is overwhelmed: only the calming steps may stand out. What is
+    /// loud otherwise (the accent button of the raised panel) is quiet.
+    @Entry var npQuiet = false
 }
 
 public extension View {

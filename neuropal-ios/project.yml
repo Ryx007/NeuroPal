@@ -31,6 +31,11 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # A build of your own beside the released app: `NP_ID_SUFFIX=.dev` gives the
+    # app, the widgets and the App Group names of their own
+    # (scripts/install-on-device.sh).
+    NP_ID_SUFFIX: ""
+    NP_APP_GROUP: group.io.neuropal.ios$(NP_ID_SUFFIX)
 targets:
   NeuroPal:
     type: application
@@ -44,7 +49,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.neuropal.ios
+        PRODUCT_BUNDLE_IDENTIFIER: io.neuropal.ios$(NP_ID_SUFFIX)
         PRODUCT_NAME: NeuroPal
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
@@ -71,7 +76,10 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UIBackgroundModes: [audio]
+        # Reading aloud; and iOS may wake the app now and then to sync the day.
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [io.neuropal.ios.daysync]
+        NPAppGroup: $(NP_APP_GROUP)
         UIAppFonts:
           - fonts/Archivo-Black.ttf
           - fonts/Archivo-Bold.ttf
@@ -103,7 +111,6 @@ targets:
           NSAllowsLocalNetworking: true
         # Shown in iOS's Local Network prompt (a server at home, on Wi-Fi).
         NSLocalNetworkUsageDescription: "NeuroPal connects to your own NeuroPal server when its address is on your home network. If you say no, NeuroPal can’t reach that server; you can change this in Settings, Privacy & Security, Local Network."
-        NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
     dependencies:
       - package: NeuroPalCore
@@ -120,7 +127,7 @@ targets:
       - path: NeuroPalWidgets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.neuropal.ios.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: io.neuropal.ios$(NP_ID_SUFFIX).widgets
         PRODUCT_NAME: NeuroPalWidgets
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_ENTITLEMENTS: NeuroPalWidgets/NeuroPalWidgets.entitlements
@@ -131,6 +138,7 @@ targets:
         CFBundleDisplayName: NeuroPal
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NPAppGroup: $(NP_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     dependencies:

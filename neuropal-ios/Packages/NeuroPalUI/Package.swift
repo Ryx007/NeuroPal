@@ -34,19 +34,26 @@ let package = Package(
             "NPTheme",
             .product(name: "NPCore", package: "NeuroPalCore"),
         ]),
+        // What several features show of the day: the check-in, Pal's
+        // suggestion, the numbers to call. Each exists once.
+        .target(name: "NPDayViews", dependencies: [
+            "NPTheme",
+            .product(name: "NPCore", package: "NeuroPalCore"),
+            .product(name: "NPDay", package: "NeuroPalCore"),
+        ]),
         // Home (check-in, anchors, minimum day), the calming steps.
         .target(name: "NPHome", dependencies: [
-            "NPTheme",
+            "NPTheme", "NPDayViews",
             .product(name: "NPCore", package: "NeuroPalCore"),
             .product(name: "NPDay", package: "NeuroPalCore"),
         ]),
         // Pal: the bubble and the assistant sheet.
         .target(name: "NPPal", dependencies: [
-            "NPTheme",
+            "NPTheme", "NPDayViews",
             .product(name: "NPCore", package: "NeuroPalCore"),
             .product(name: "NPDay", package: "NeuroPalCore"),
         ]),
-        // Settings: look, reading, Pal, account.
+        // Settings: look, reading, Pal, the day, account.
         .target(name: "NPSettings", dependencies: [
             "NPTheme", "NPAccount",
             .product(name: "NPCore", package: "NeuroPalCore"),
