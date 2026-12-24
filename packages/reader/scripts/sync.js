@@ -11,9 +11,15 @@
 //   neuropal-backend/src/vendor/reader/*.js       same (ESM; loaded with import())
 //   neuropal-flutter/lib/reader/core/fold_table.g.dart
 //   neuropal-ios/Packages/NeuroPalCore/Sources/NPReading/FoldTable.swift
+//   packages/reader/page/{frame-source.js,native.html}   the reading page, built
+//   neuropal-platform/src/lib/reader-core/page/*.js      …mounted by the web app
+//   neuropal-expo-app/src/reader-core/page.js, neuropal-flutter/assets/reader/page.html,
+//   neuropal-ios/…/NPReader/Resources/reader/page.html   …loaded by the phone apps
+//   …/reader/{math.js,math.css,font-*.css}        KaTeX and the reading fonts
 //   packages/reader/fixtures/cases.json           what the ports are checked
 //   neuropal-flutter/test/fixtures/reader_cases.json                    against
 //   neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/cases.json
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +55,39 @@ for (const [target, root] of [
   ["neuropal-backend/src/vendor/reader", "neuropal-backend"],
 ]) {
   for (const f of readdirSync(src).filter((n) => n.endsWith(".js"))) out(`${target}/${f}`, HEADER + readFileSync(join(src, f), "utf8"), root);
+}
+
+// ---- the page (packages/reader/page): one reading surface for every app ----
+const page = (f) => readFileSync(join(pkg, "page", f), "utf8");
+const runtime = page("frame.js");
+if (/<\/script/i.test(runtime)) throw new Error("page/frame.js must not contain a closing script tag");
+const frameSource = `// GENERATED from packages/reader/page/frame.js: do not edit.\n// Run: node packages/reader/scripts/sync.js\n\n/** For an app's content policy: script-src 'sha256-…' */\nexport const FRAME_HASH = "sha256-${createHash("sha256").update(runtime).digest("base64")}";\nexport const FRAME_SOURCE = ${JSON.stringify(runtime)};\n`;
+out("packages/reader/page/frame-source.js", frameSource);
+for (const f of ["host.js", "chapter.js", "frame-source.js"]) {
+  const code = f === "frame-source.js" ? frameSource : HEADER + page(f).replaceAll('"../src/index.js"', '"../index.js"');
+  out(`neuropal-platform/src/lib/reader-core/page/${f}`, code, "neuropal-platform");
+}
+// The phone apps load it as a page of its own.
+const { nativePage } = await import("./native-page.mjs");
+const native = nativePage({ core: readFileSync(join(src, "index.js"), "utf8"), fold: foldTableSource(), chapter: page("chapter.js"), frameSource, host: page("host.js"), bridge: page("native.js") });
+out("packages/reader/page/native.html", native);
+out("neuropal-expo-app/src/reader-core/page.js", `// GENERATED from packages/reader/page: do not edit here.\n// Run: node packages/reader/scripts/sync.js\nexport const READER_PAGE_HTML = ${JSON.stringify(native).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};\n`, "neuropal-expo-app");
+out("neuropal-flutter/assets/reader/page.html", native, "neuropal-flutter");
+out("neuropal-ios/Packages/NeuroPalUI/Sources/NPReader/Resources/reader/page.html", native, "neuropal-ios");
+// KaTeX and the reading fonts, each one self-contained file (scripts/assets.mjs).
+const asset = (f) => readFileSync(join(pkg, "assets", f), "utf8");
+const assets = readdirSync(join(pkg, "assets"));
+for (const f of assets) {
+  out(`neuropal-platform/public/reader/${f}`, asset(f), "neuropal-platform");
+  if (f.endsWith(".md")) continue;
+  out(`neuropal-flutter/assets/reader/${f}`, asset(f), "neuropal-flutter");
+  out(`neuropal-ios/Packages/NeuroPalUI/Sources/NPReader/Resources/reader/${f}`, asset(f), "neuropal-ios");
+}
+// Expo keeps them as modules, so each is only read when it is used.
+const note = "// GENERATED from packages/reader/assets: do not edit here.\n// Run: node packages/reader/scripts/sync.js\n";
+out("neuropal-expo-app/src/reader-core/assets/math.js", `${note}export const MATH_KIT = ${JSON.stringify({ script: asset("math.js"), css: asset("math.css") })};\n`, "neuropal-expo-app");
+for (const f of assets.filter((n) => n.startsWith("font-"))) {
+  out(`neuropal-expo-app/src/reader-core/assets/${f.replace(".css", ".js")}`, `${note}export const FONT_CSS = ${JSON.stringify(asset(f))};\n`, "neuropal-expo-app");
 }
 out(
   "neuropal-backend/src/vendor/reader/package.json",

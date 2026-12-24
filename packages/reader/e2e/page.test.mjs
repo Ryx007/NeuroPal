@@ -1,0 +1,334 @@
+// The reading page in Chrome (Android's web view), WebKit (iOS) and Firefox.
+import assert from "node:assert/strict";
+import { after as teardown, before, describe, test } from "node:test";
+
+import { BROWSERS, after, epubChapter, eventsOf, inside, lastPage, launch, open, paragraph, read, say, sentence, servers, textChapter } from "./harness.mjs";
+
+let net;
+before(async () => (net = await servers()));
+teardown(() => net.close());
+
+// Every word of a chapter: which screen it is on and whether it is cut off.
+const survey = (frame, box) =>
+  frame.evaluate(({ top, bottom }) => {
+    const out = { cut: [], count: 0 };
+    const w = innerWidth;
+    const h = innerHeight;
+    const x0 = scrollX;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue.trim() || n.parentElement.closest("[data-np-ui], script, style")) continue;
+      const re = /\S+/g;
+      let m;
+      while ((m = re.exec(n.nodeValue))) {
+        const r = document.createRange();
+        r.setStart(n, m.index);
+        r.setEnd(n, m.index + m[0].length);
+        for (const b of r.getClientRects()) {
+          const x = (((b.left + x0) % w) + w) % w;
+          if (x < 2 || x + b.width > w - 1 || b.top < top - 8 || b.bottom > h - bottom + 8) out.cut.push([m[0], Math.round(x), Math.round(b.top), Math.round(b.width)]);
+        }
+        out.count += 1;
+      }
+    }
+    return out;
+  }, box);
+
+for (const name of BROWSERS) {
+  describe(name, () => {
+    let browser;
+    before(async () => (browser = await launch(name)));
+    teardown(() => browser.close());
+    const fresh = (o) => open(browser, `${net.appUrl}/`, o);
+
+    test("a text chapter fills screens, and no word is cut", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(40, "On light"), textChapter(3)]);
+      const p = await lastPage(page);
+      assert.equal(p.page, 0);
+      assert.equal(p.first, 0);
+      assert.ok(p.pages > 8, `${p.pages} screens`);
+      const f = await inside(page, 0);
+      const s = await survey(f, { top: 44, bottom: 48 });
+      assert.deepEqual(s.cut.slice(0, 5), []);
+      const [tokens] = await eventsOf(page, "tokens");
+      assert.equal(tokens.count, p.words);
+      assert.deepEqual(page.faults, []);
+      await page.context().close();
+    });
+
+    test("turning forward shows every word once, into the next chapter; back returns the same way", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(14, "One"), textChapter(2, "Two"), textChapter(6, "Three")]);
+      const seen = [await lastPage(page)];
+      for (let i = 0; i < 60; i++) {
+        const now = seen.at(-1);
+        if (now.chapter === 2 && now.atEnd) break;
+        seen.push(await after(page, () => say(page, { type: "turn", dir: 1 }), (e) => e.chapter !== now.chapter || e.page === now.page + 1));
+        await page.waitForTimeout(330);
+      }
+      for (let i = 1; i < seen.length; i++) {
+        const [a, b] = [seen[i - 1], seen[i]];
+        if (a.chapter === b.chapter) assert.equal(b.first, a.last + 1, `screen ${i}`);
+        else assert.deepEqual([a.atEnd, b.first, b.page, b.chapter], [true, 0, 0, a.chapter + 1]);
+      }
+      assert.equal(seen.at(-1).last, seen.at(-1).words - 1);
+      await say(page, { type: "turn", dir: 1 });
+      await page.waitForTimeout(300);
+      assert.deepEqual((await eventsOf(page, "bounds")).map((b) => b.dir), [1]);
+      for (let i = seen.length - 2; i >= 0; i--) {
+        const want = seen[i];
+        const got = await after(page, () => say(page, { type: "turn", dir: -1 }), (e) => e.chapter === want.chapter && e.page === want.page);
+        assert.deepEqual([got.first, got.last], [want.first, want.last]);
+        await page.waitForTimeout(330);
+      }
+      assert.deepEqual(page.faults, []);
+      await page.context().close();
+    });
+
+    test("changing the type size or the window keeps the place, and coming back is exact", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(40)], { at: { chapter: 0, word: 900 } });
+      const start = await lastPage(page);
+      assert.ok(start.first <= 900 && start.last >= 900);
+      for (const size of [28, 34, 16, 22]) {
+        const e = await after(page, () => say(page, { type: "style", settings: { size } }), (x) => x.reason === "layout");
+        assert.ok(e.first <= start.first && e.last >= start.first, `${size}: ${e.first}-${e.last}`);
+      }
+      const back = await after(page, () => say(page, { type: "style", settings: { size: 20 } }), (x) => x.reason === "layout");
+      assert.deepEqual([back.first, back.last], [start.first, start.last]);
+      const wide = await after(page, () => page.setViewportSize({ width: 1180, height: 780 }), (x) => x.reason === "layout");
+      assert.ok(wide.first <= start.first && wide.last >= start.first);
+      const f = await inside(page, 0);
+      assert.equal(await f.evaluate(() => getComputedStyle(document.body).columnCount), "2");
+      await page.context().close();
+    });
+
+    test("two columns: words run on from screen to screen", async () => {
+      const page = await fresh({ width: 1280, height: 800, touch: false });
+      await read(page, [textChapter(30)]);
+      let prev = await lastPage(page);
+      for (let i = 0; i < 4; i++) {
+        const next = await after(page, () => say(page, { type: "turn", dir: 1 }), (e) => e.page === prev.page + 1);
+        assert.equal(next.first, prev.last + 1);
+        prev = next;
+        await page.waitForTimeout(300);
+      }
+      await page.context().close();
+    });
+
+    test("an EPUB chapter: the book's styles, pictures that load late, no word cut", async () => {
+      const page = await fresh();
+      const body = `<h1>Chapter one</h1><p>${paragraph()}</p><p><img src="tall.svg" alt="A tall figure"/></p>${Array.from({ length: 25 }, () => `<p>${paragraph()}</p>`).join("")}<table><tr><td>one</td><td>two</td></tr></table><p id="end">The <em>very</em> last words.</p>`;
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      const [t] = await eventsOf(page, "tokens");
+      assert.equal(t.words[0], "Chapter");
+      assert.equal(t.kinds.filter((k) => k === "img").length, 1);
+      assert.equal(t.words.length, t.pids.length);
+      await page.waitForTimeout(700);
+      const f = await inside(page, 0);
+      assert.deepEqual((await survey(f, { top: 44, bottom: 48 })).cut.slice(0, 5), []);
+      const img = await f.evaluate(() => {
+        const b = document.querySelector("img").getBoundingClientRect();
+        return [b.width, b.height];
+      });
+      assert.ok(img[0] <= 390 && img[1] <= 780 - 92 + 1 && img[1] > 300, `picture ${img}`);
+      const end = await after(page, () => say(page, { type: "go", chapter: 0, anchor: "end" }));
+      assert.ok(end.last === t.words.length - 1 && end.atEnd);
+      await page.context().close();
+    });
+
+    test("alignment: the reader's choice replaces the book's, except where a line is centred", async () => {
+      const page = await fresh({ touch: false });
+      const body = `<p id="j">${paragraph()}</p><p id="c" class="c">A centred line</p><h1 id="h">Title</h1>`;
+      const aligned = async (align) => {
+        const f = await inside(page, 0);
+        await say(page, { type: "style", settings: { align } });
+        await page.waitForTimeout(60);
+        return f.evaluate(() => ["j", "c", "h"].map((id) => getComputedStyle(document.getElementById(id)).textAlign));
+      };
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      assert.deepEqual(await aligned("left"), ["start", "center", "center"]);
+      assert.deepEqual(await aligned("justify"), ["justify", "center", "center"]);
+      await page.context().close();
+    });
+
+    test("a right-to-left book turns the other way", async () => {
+      const page = await fresh();
+      const line = "ضوء الفوتون يمر عبر البلورة ثم يصل إلى الكاشف في زمن قصير جدا ";
+      await read(page, [epubChapter(net.apiUrl, Array.from({ length: 30 }, () => `<p>${line.repeat(4)}</p>`).join(""), "rtl")]);
+      const a = await lastPage(page);
+      const b = await after(page, () => say(page, { type: "turn", dir: 1 }), (e) => e.page === 1);
+      assert.equal(b.first, a.last + 1);
+      const f = await inside(page, 0);
+      await page.waitForTimeout(350);
+      const box = await f.evaluate(() => scrollX);
+      assert.ok(box < 0, `scrolled to ${box}`);
+      await page.context().close();
+    });
+
+    test("a book can't run code or call home", async () => {
+      const page = await fresh();
+      net.hits.length = 0;
+      const evil = `<script>parent.postMessage({__npf:{type:'tap',word:1}},'*');window.pwned=1</script>
+        <img src="x.png" onerror="window.pwned=2"/><a id="a" href="javascript:window.pwned=3">x</a>
+        <img src="${net.appUrl}/beacon.png"/><svg onload="window.pwned=4"></svg><iframe src="${net.appUrl}/frame"></iframe>
+        <form action="${net.appUrl}/form"><input/></form><link rel="stylesheet" href="${net.appUrl}/evil.css"/>
+        <style>body{background:url(${net.appUrl}/bg.png)}</style><meta http-equiv="refresh" content="0;url=${net.appUrl}/gone"/>
+        <base href="${net.appUrl}/"/><p>${sentence(12)}</p>`;
+      await read(page, [epubChapter(net.apiUrl, evil)]);
+      await page.waitForTimeout(400);
+      const f = await inside(page, 0);
+      assert.equal(await f.evaluate(() => window.pwned), undefined);
+      await f.evaluate(() => document.getElementById("a").click());
+      await page.waitForTimeout(100);
+      assert.equal(await f.evaluate(() => window.pwned), undefined);
+      assert.deepEqual(net.hits.filter((h) => h.startsWith("app")), []);
+      assert.equal((await eventsOf(page, "tap")).length, 0);
+      assert.equal(await f.evaluate(() => { try { return String(parent.document.title); } catch { return "blocked"; } }), "blocked");
+      await page.context().close();
+    });
+
+    test("links: inside the chapter they move there, others are handed to the app", async () => {
+      const page = await fresh({ touch: false });
+      const body = `<p><a id="in" href="#note">1</a> <a id="next" href="two.xhtml#x">next</a> <a id="web" href="https://example.org/a">web</a></p>${Array.from({ length: 20 }, () => `<p>${paragraph()}</p>`).join("")}<p id="note">The note itself.</p>`;
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      const f = await inside(page, 0);
+      const e = await after(page, () => f.click("#in"), (x) => x.reason === "link");
+      assert.ok(e.atEnd);
+      assert.equal((await eventsOf(page, "jump"))[0].first, 0);
+      await after(page, () => say(page, { type: "go", chapter: 0, word: 0 }));
+      await f.click("#next");
+      await f.click("#web");
+      await page.waitForTimeout(100);
+      assert.deepEqual((await eventsOf(page, "link")).map((l) => [l.href.replace(net.apiUrl, ""), l.external]), [["/documents/1/epub/ticket/OEBPS/two.xhtml#x", false], ["https://example.org/a", true]]);
+      assert.equal(page.url(), `${net.appUrl}/`);
+      await page.context().close();
+    });
+
+    test("the voice: the word is marked, the page turns with it, and stays put when told", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20), textChapter(4)]);
+      const first = await lastPage(page);
+      const f = await inside(page, 0);
+      const marked = (n) => f.evaluate((n) => [...(CSS.highlights.get(n) || [])].map((r) => r.toString()).join("|"), n);
+      await say(page, { type: "speak", chapter: 0, word: 3, sentence: [0, 8], playing: true, follow: true });
+      await page.waitForTimeout(80);
+      assert.ok((await marked("np-word")).length > 0);
+      assert.equal((await marked("np-word")).split(" ").length, 1);
+      const e = await after(page, () => say(page, { type: "speak", chapter: 0, word: first.last + 1, playing: true, follow: true }));
+      assert.deepEqual([e.page, e.reason], [1, "voice"]);
+      await page.waitForTimeout(320);
+      await say(page, { type: "speak", chapter: 0, word: 2, playing: true, follow: false });
+      await page.waitForTimeout(250);
+      assert.equal((await lastPage(page)).page, 1);
+      const c = await after(page, () => say(page, { type: "speak", chapter: 1, word: 5, playing: true, follow: true }), (x) => x.chapter === 1);
+      assert.equal(c.reason, "voice");
+      await say(page, { type: "hush" });
+      await page.waitForTimeout(80);
+      assert.equal(await marked("np-word"), "");
+      await page.context().close();
+    });
+
+    test("highlights are drawn on the right words, with their notes", async () => {
+      const page = await fresh({ touch: false });
+      await read(page, [epubChapter(net.apiUrl, `<p>alpha beta <b>gamma</b> delta epsilon zeta eta theta</p>${Array.from({ length: 9 }, () => `<p>${paragraph()}</p>`).join("")}`)]);
+      await say(page, { type: "marks", items: [{ id: "m1", chapter: 0, start: 1, end: 3, color: "yellow", note: true }, { id: "m2", chapter: 0, start: 6, end: 6, color: "pink" }] });
+      await page.waitForTimeout(80);
+      const f = await inside(page, 0);
+      assert.deepEqual(await f.evaluate(() => ["yellow", "pink", "blue"].map((c) => [...(CSS.highlights.get(`np-${c}`) || [])].map((r) => r.toString()))), [["beta gamma delta"], ["eta"], []]);
+      assert.equal(await f.locator(".np-note").count(), 1);
+      const b = await f.locator("b").boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      await page.waitForTimeout(80);
+      assert.equal((await eventsOf(page, "mark"))[0].id, "m1");
+      await page.context().close();
+    });
+
+    test("selecting with a mouse gives whole words", async () => {
+      const page = await fresh({ touch: false });
+      await read(page, [epubChapter(net.apiUrl, `<p style="text-indent:0">alpha beta <b id="g">gamma</b> delta epsilon</p><p id="two" style="text-indent:0">second paragraph here</p>`)]);
+      const f = await inside(page, 0);
+      const g = await f.locator("#g").boundingBox();
+      const t = await f.locator("#two").boundingBox();
+      await page.mouse.move(g.x + 4, g.y + g.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(t.x + 60, t.y + t.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+      const s = (await eventsOf(page, "select")).filter((e) => e.done).at(-1);
+      assert.equal(s.start, 2);
+      assert.ok(s.text.startsWith("gamma delta epsilon\n\nsecond"), JSON.stringify(s.text));
+      assert.ok(s.box.top < s.box.bottom);
+      await page.context().close();
+    });
+
+    test("scroll layout: one long page, the place kept, the end leads on", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(16), textChapter(4)], { settings: { layout: "scroll" }, at: { chapter: 0, word: 400 } });
+      const p = await lastPage(page);
+      assert.ok(Math.abs(p.first - 400) < 40, `${p.first}`);
+      const f = await inside(page, 0);
+      await f.evaluate(() => scrollTo(0, 1e6));
+      await page.waitForTimeout(300);
+      const end = await lastPage(page);
+      assert.equal(end.atEnd, true);
+      assert.equal(end.last, end.words - 1);
+      const n = await after(page, () => say(page, { type: "turn", dir: 1 }), (e) => e.chapter === 1);
+      assert.equal(n.first, 0);
+      await page.context().close();
+    });
+
+    test("skim mode: the page becomes a card; a click on it leaves", async () => {
+      const page = await fresh({ touch: false });
+      await read(page, [textChapter(20)]);
+      await say(page, { type: "skim", on: true, top: 60, bottom: 160 });
+      await page.waitForTimeout(350);
+      const card = await page.locator(".np-card").boundingBox();
+      assert.ok(card.width < 320 && card.y >= 59 && card.y + card.height <= 621, JSON.stringify(card));
+      const e = await after(page, () => say(page, { type: "turn", dir: 1 }), (x) => x.page === 1);
+      assert.equal(e.reason, "turn");
+      await page.mouse.click(195, 300);
+      await page.waitForTimeout(100);
+      assert.equal((await eventsOf(page, "leaveSkim")).length, 1);
+      await page.context().close();
+    });
+
+    test("a chapter that can't be loaded says so and tries again", async () => {
+      const page = await fresh({ touch: false });
+      await page.waitForFunction(() => window.up);
+      await page.evaluate(() => {
+        window.mount();
+        window.view.receive({ type: "style", settings: {}, look: { colours: {} } });
+        window.view.receive({ type: "open", chapters: 2, at: { chapter: 0 } });
+        window.view.receive({ type: "chapterError", index: 0, message: "You’re offline." });
+      });
+      await page.getByText("You’re offline.").waitFor();
+      await page.evaluate((c) => (window.chapters = [c, c]), textChapter(5));
+      await page.getByRole("button", { name: "Try again" }).click();
+      assert.equal((await eventsOf(page, "retry"))[0].chapter, 0);
+      await page.evaluate(() => window.view.receive({ type: "chapter", index: 0, ...window.chapters[0] }));
+      await page.waitForFunction(() => window.last("page"));
+      assert.equal(await page.getByText("You’re offline.").isVisible(), false);
+      await page.context().close();
+    });
+
+    test("the phone apps' page speaks JSON", async () => {
+      const page = await open(browser, `${net.appUrl}/native.html`);
+      const c = [textChapter(8), textChapter(2)];
+      await page.evaluate((c) => {
+        window.got = [];
+        window.npListener = (s) => {
+          const e = JSON.parse(s);
+          window.got.push(e);
+          if (e.type === "need") window.npReceive(JSON.stringify({ type: "chapter", index: e.chapter, ...c[e.chapter] }));
+        };
+        window.npReceive(JSON.stringify([{ type: "style", settings: {}, look: { colours: { background: "#FFFFFF", text: "#111111" } } }, { type: "open", chapters: 2, at: { chapter: 0 } }]));
+      }, c);
+      await page.waitForFunction(() => window.got.some((e) => e.type === "page"));
+      assert.deepEqual(page.faults, []);
+      await page.context().close();
+    });
+  });
+}

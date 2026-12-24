@@ -35,6 +35,21 @@ jobs:
       - name: Generated reader copies are up to date
         run: node packages/reader/scripts/sync.js --check
 
+  reader-page:
+    name: Reading page (Chrome, WebKit, Firefox)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: packages/reader/e2e
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium-headless-shell webkit firefox
+      - run: npm test
+
   backend:
     name: Backend
     runs-on: ubuntu-latest
