@@ -1,7 +1,7 @@
 # Ollama Setup — NeuroPal Embedding Layer
 
 This guide walks through installing Ollama on the NeuroPal server
-(`161.97.154.212`), pulling the embedding model, and verifying the
+(`<server>`), pulling the embedding model, and verifying the
 backend can reach it. Once done, document ingest will go from `pending`
 all the way to `ready` instead of failing at the embedding step.
 
@@ -30,7 +30,7 @@ only generates the search vectors that let us find the right passages.
 
 ```bash
 # SSH into the server
-ssh your-user@161.97.154.212
+ssh your-user@<server>
 
 # Install Ollama (single binary, ~150 MB download)
 curl -fsSL https://ollama.com/install.sh | sh
@@ -122,10 +122,10 @@ curl http://localhost:11434/api/embeddings \
 From your laptop (only works if you did Step 2):
 
 ```bash
-curl http://161.97.154.212:11434/api/tags
+curl http://<server>:11434/api/tags
 # Expected: {"models":[{"name":"nomic-embed-text:latest", ...}]}
 
-curl http://161.97.154.212:11434/api/embeddings \
+curl http://<server>:11434/api/embeddings \
   -d '{"model":"nomic-embed-text","prompt":"hello"}'
 # Expected: {"embedding":[...]}
 ```
@@ -142,7 +142,7 @@ earlier setup. Confirm they look right:
 
 ```env
 EMBEDDER=ollama
-OLLAMA_URL=http://161.97.154.212:11434
+OLLAMA_URL=http://<server>:11434
 OLLAMA_MODEL=nomic-embed-text
 EMBEDDING_DIM=768
 ```
