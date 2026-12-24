@@ -224,8 +224,8 @@ public enum ReadingStatus: String, CaseIterable, Codable, Sendable {
 /// milliseconds. The same length always, so they compare as text.
 public enum ReadingStamp {
     public static func string(_ date: Date) -> String {
-        let ms = Int((date.timeIntervalSince1970 * 1000).rounded(.down))
-        return string(milliseconds: ms)
+        // (nearest: …001 ms is …000.9999 in a Double)
+        string(milliseconds: Int((date.timeIntervalSince1970 * 1000).rounded()))
     }
 
     static func string(milliseconds ms: Int) -> String {
