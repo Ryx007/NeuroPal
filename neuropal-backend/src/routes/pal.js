@@ -21,6 +21,8 @@ const aiProvider = require('../services/aiProvider');
 // diagnosis or medication advice, crisis → calming steps + emergency
 // services + a trusted person, never encourage dependency.
 
+const { looksLikeCrisis, CRISIS_REPLY } = require('../services/crisis');
+
 const router = Router();
 
 const PAL_THREAD = 'pal';
@@ -83,19 +85,8 @@ function overCap(req, res, bucket) {
 }
 
 // ---- safety net ----------------------------------------------------------------
-// Keep in sync with neuropal-expo-app/src/services/palAssistant.js (CRISIS).
-// A match never reaches the model: it gets this fixed, careful reply.
-const CRISIS =
-    /\b(suicid\w*|suizid\w*|kill(?:ing)? my ?self|(?<![\d.,]\s?)kms|end(?:ing)? (?:it all|my life|myself)|(?:want(?:ed)?|going|gonna|plan(?:ning)?|ready) to end it|take my (?:own )?life|want(?:ed)? to die|wish i (?:was|were) dead|better off (?:dead|without me)|no reason to (?:live|go on)|don'?t want to (?:live|be alive|exist|be here|wake up)|(?:nobody|no one|no-one) would (?:miss|care about|notice) me|can'?t go on|hang(?:ing)? my ?self|jump(?:ing)? (?:off|from) (?:a|the|this|my) (?:bridge|building|roof|cliff|balcony|tower)|(?:took|take|taking|swallow(?:ed|ing)?) (?:all|a bunch|too many|the whole (?:bottle|pack|box)) (?:of )?(?:my |the |those )?(?:pills|meds|tablets)|self[- ]?harm\w*|hurt(?:ing)? my ?self|cut(?:ting)? my ?self|overdos\w*|uccider(?:mi|si)|ammazzarmi|farla finita|voglio morire|vorrei morire|togliermi la vita|farmi del male|non voglio (?:pi[uù] )?vivere|quiero morir(?:me)?|matarme|quitarme la vida|je veux mourir|me tuer|en finir avec (?:la vie|tout)|ich will (?:nicht mehr leben|sterben)|mich umbringen|khudkushi|aa?tm(?:a|o)?h(?:a|o)tya|marna chaht[ai]|mar jaa?na chaht[ai]|more jete chai)\b/i;
-
-const CRISIS_REPLY =
-    'I’m really glad you told me. I can’t help with this on my own, and you deserve real support right now. ' +
-    'If you might act on these thoughts or you’re in danger, call your local emergency number now, or go to someone you trust. ' +
-    'The calming steps in the app are one tap away.';
-
-function looksLikeCrisis(text) {
-    return CRISIS.test(String(text || '').replace(/[’‘]/g, "'"));
-}
+// services/crisis.js: a match never reaches the model, it gets a fixed,
+// careful reply.
 
 // ---- input cleaning --------------------------------------------------------------
 const oneLine = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');

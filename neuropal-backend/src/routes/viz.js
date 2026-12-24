@@ -93,6 +93,8 @@ const GEMINI_SCHEMA = {
     required: ['title', 'blurb', 'sliders', 'drawJs'],
 };
 
+const { looksLikeOwnCrisis, CRISIS_REPLY } = require('../services/crisis');
+
 const router = Router();
 
 // ---------------------------------------------------------------------------
@@ -108,6 +110,9 @@ router.post(
         if (prompt.length > 600) {
             return res.status(400).json({ error: 'prompt too long (600 chars max)' });
         }
+
+        // The apps check this before sending; this is for the ones that don't.
+        if (looksLikeOwnCrisis(prompt)) return res.status(422).json({ error: CRISIS_REPLY, crisis: true });
 
         // verified template first — free-generate only for genuinely novel asks
         const template = matchTemplate(prompt);

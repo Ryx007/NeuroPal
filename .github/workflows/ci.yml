@@ -34,6 +34,11 @@ jobs:
         run: node --test test/*.test.js
       - name: Generated reader copies are up to date
         run: node packages/reader/scripts/sync.js --check
+      - name: Crisis check tests
+        working-directory: packages/care
+        run: node --test test/*.test.js
+      - name: Generated copies of the crisis check are up to date
+        run: node packages/care/scripts/sync.js --check
 
   reader-page:
     name: Reading page (Chrome, WebKit, Firefox)

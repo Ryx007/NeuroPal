@@ -10,6 +10,7 @@ const { embedText, getModelName } = require('../services/embedder');
 // isolated: a hostile file can't freeze the API for everyone (extractWorker.js)
 const { extractTextIsolated: extractText } = require('../services/extractIsolated');
 const { generateAnswer, activeProvider } = require('../services/aiProvider');
+const { looksLikeOwnCrisis, CRISIS_REPLY } = require('../services/crisis');
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
 
@@ -53,6 +54,13 @@ router.post(
         if (!doc) return res.status(404).json({ error: 'document not found' });
 
         const thread = (threadId && String(threadId).trim()) || defaultThreadId(doc._id);
+
+        // About the person's own life, not about the document: a careful
+        // answer at once, no model and nothing stored. (The apps check before
+        // sending; this is for the ones that don't.)
+        if (looksLikeOwnCrisis(question)) {
+            return res.json({ answer: CRISIS_REPLY, citations: [], crisis: true, threadId: thread, mode: 'safety', method: 'safety', model: null, provider: null, chunksUsed: 0 });
+        }
 
         // Persist the user message immediately so it shows up in chat history
         // even if the provider later fails.
