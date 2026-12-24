@@ -107,13 +107,11 @@ final class GatedAPI: NeuroPalAPI, @unchecked Sendable {
     func deleteDocument(id: String) async throws {}
     func documentText(id: String) async throws -> DocumentText { throw APIError.notFound }
     func readingProgress(id: String) async throws -> ReadingProgress { ReadingProgress() }
-    func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws {}
+    func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws -> ReadingProgress { ReadingProgress() }
     func ask(documentID: String, question: String, threadID: String?) async throws -> QueryAnswer { throw APIError.notFound }
     func chat(documentID: String, threadID: String?) async throws -> [ChatMessage] { [] }
     func ticket(documentID: String) async throws -> DocTicket { DocTicket(ticket: nil) }
     func epubManifest(documentID: String) async throws -> EpubManifest { throw APIError.notFound }
-    func pageImageURL(documentID: String, page: Int, ticket: String?) -> URL { host }
-    func epubBaseURL(documentID: String, ticket: String?) -> URL { host }
     func palBreakdown(task: String) async throws -> PalBreakdown { throw APIError.notFound }
     func palChat(message: String, context: PalChatContext?) async throws -> PalChatReply { throw APIError.notFound }
     func clearPalChat() async throws {}

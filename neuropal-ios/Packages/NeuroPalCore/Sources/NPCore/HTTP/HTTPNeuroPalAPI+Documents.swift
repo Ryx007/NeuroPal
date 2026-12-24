@@ -1,4 +1,5 @@
 import Foundation
+import NPReading
 
 // Documents: /api/documents/* (docs/BRAIN.md §4,
 // neuropal-backend/src/routes/documents.js and query.js).
@@ -47,9 +48,14 @@ extension HTTPNeuroPalAPI {
         try await json("GET", "/documents/\(Self.segment(id))/progress")
     }
 
-    /// PATCH /api/documents/:id/progress — the reader's heartbeat.
-    public func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws {
-        try await send("PATCH", "/documents/\(Self.segment(id))/progress", body: update)
+    @discardableResult
+    public func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws -> ReadingProgress {
+        try await json("PATCH", "/documents/\(Self.segment(id))/progress", body: update)
+    }
+
+    public func syncAnnotations(documentID: String, _ items: [ReadingAnnotation]) async throws -> [ReadingAnnotation] {
+        let reply = try await checked(request("POST", "/documents/\(Self.segment(documentID))/annotations/sync", json: ["items": items]))
+        return try decode(AnnotationsReply.self, reply).items
     }
 
     /// POST /api/documents/:id/query — retrieval + the model; can take minutes.
@@ -64,60 +70,86 @@ extension HTTPNeuroPalAPI {
         return try await json("GET", "/documents/\(Self.segment(documentID))/chat", query: q)
     }
 
-    /// GET /api/documents/:id/ticket — `{ticket: null}` on a single-user server.
-    public func ticket(documentID: String) async throws -> DocTicket {
-        try await json("GET", "/documents/\(Self.segment(documentID))/ticket")
+    /// The study tools: the model writes from the whole document, so they can take minutes.
+    public func study(documentID: String, _ request: StudyRequest) async throws -> QueryAnswer {
+        let (tool, body): (String, StudyBody) = switch request {
+        case .summary(let depth): ("summarize", StudyBody(depth: depth.rawValue))
+        case .quiz(let count, let difficulty): ("quiz", StudyBody(count: count, difficulty: difficulty.rawValue))
+        case .cheatsheet: ("cheatsheet", StudyBody())
+        case .explain(let passage, let depth):
+            ("explain", StudyBody(depth: depth.rawValue, passage: String(passage.prefix(StudyRequest.longestPassage))))
+        }
+        return try await json("POST", "/documents/\(Self.segment(documentID))/\(tool)", body: body, timeout: Timeout.model)
+    }
+
+    public func flashcards(documentID: String, count: Int) async throws -> [StudyDeck.Card] {
+        let reply: CardsReply = try await json("POST", "/documents/\(Self.segment(documentID))/flashcards", body: StudyBody(count: count),
+                                               timeout: Timeout.model)
+        return reply.cards
+    }
+
+    public func recap(documentID: String, chapter: Int?, word: Int) async throws -> Recap {
+        try await json("POST", "/documents/\(Self.segment(documentID))/recap", body: RecapBody(chapter: chapter, word: word), timeout: Timeout.model)
+    }
+
+    /// GET /api/documents/:id/page/:n — drawn on the server; 503 while it is
+    /// busy with others, so it is asked again a few times.
+    public func pageImage(documentID: String, page: Int) async throws -> Data {
+        for wait in [0.5, 1, 2, 4] {
+            do {
+                return try await picture("/documents/\(Self.segment(documentID))/page/\(page)", timeout: 60)
+            } catch APIError.server(status: 503, _) {
+                try await Task.sleep(for: .seconds(wait))
+            }
+        }
+        return try await picture("/documents/\(Self.segment(documentID))/page/\(page)", timeout: 60)
+    }
+
+    public func cover(documentID: String, width: Int) async throws -> Data {
+        try await picture("/documents/\(Self.segment(documentID))/cover", query: [URLQueryItem(name: "w", value: String(width))])
+    }
+
+    private func picture(_ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = Timeout.standard) async throws -> Data {
+        var r = try request("GET", path, query: query, timeout: timeout)
+        r.setValue("image/*", forHTTPHeaderField: "Accept")
+        return try await checked(r)
     }
 
     public func epubManifest(documentID: String) async throws -> EpubManifest {
         try await json("GET", "/documents/\(Self.segment(documentID))/epub-manifest", timeout: 60)
     }
 
-    public func pageImageURL(documentID: String, page: Int, ticket: String?) -> URL {
-        url("/documents/\(Self.segment(documentID))/page/\(page)", query: ticket.map { [URLQueryItem(name: "t", value: $0)] } ?? [])
+    public func epubFile(documentID: String, path: String) async throws -> Data {
+        var r = try request("GET", "/documents/\(Self.segment(documentID))/epub/\(Self.filePath(path))", timeout: 60)
+        r.setValue("*/*", forHTTPHeaderField: "Accept")
+        return try await checked(r)
     }
 
-    public func epubBaseURL(documentID: String, ticket: String?) -> URL {
-        let id = Self.segment(documentID)
-        if let ticket { return url("/documents/\(id)/epub/t/\(Self.segment(ticket))/") }
-        return url("/documents/\(id)/epub/")
+    public func epubSearch(documentID: String, query: String) async throws -> BookSearch {
+        try await json("GET", "/documents/\(Self.segment(documentID))/epub-search", query: [URLQueryItem(name: "q", value: query)])
     }
 
-    public func originalFileURL(documentID: String, ticket: String?) -> URL {
-        url("/documents/\(Self.segment(documentID))/file", query: ticket.map { [URLQueryItem(name: "t", value: $0)] } ?? [])
+    /// GET /api/documents/:id/ticket — `{ticket: null}` on a single-user server.
+    public func ticket(documentID: String) async throws -> DocTicket {
+        try await json("GET", "/documents/\(Self.segment(documentID))/ticket")
     }
 
-    /// GET /api/documents/:id/file, streamed to disk (books can be hundreds
-    /// of MB): np-original-<id>.pdf in the temporary folder, replaced on
-    /// each download.
-    public func downloadOriginalFile(documentID: String) async throws -> URL {
-        var r = try request("GET", "/documents/\(Self.segment(documentID))/file", timeout: Timeout.upload)
-        r.setValue("application/pdf", forHTTPHeaderField: "Accept")
-        let sentAuthorization = r.value(forHTTPHeaderField: "Authorization")
-        let (downloaded, http) = try await rawDownload(r)
-        defer { try? FileManager.default.removeItem(at: downloaded) }
-        guard (200..<300).contains(http.statusCode) else {
-            // Only the start of an error body: the server's `{error}` is
-            // short, and a page in front of it could be anything.
-            throw mapError(status: http.statusCode, data: Self.head(of: downloaded), headers: http,
-                           sentAuthorization: sentAuthorization, url: r.url)
-        }
-        let name = documentID.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII }
-        let destination = FileManager.default.temporaryDirectory
-            .appending(path: "np-original-\(String(String.UnicodeScalarView(name)).prefix(64)).pdf")
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: downloaded, to: destination)
-        return destination
+    public func epubFolder(documentID: String, of path: String, ticket: String?) -> URL {
+        let pass = ticket.map { "t/\(Self.segment($0))/" } ?? ""
+        let folder = path.contains("/") ? path[...path.lastIndex(of: "/")!] : ""
+        return url("/documents/\(Self.segment(documentID))/epub/\(pass)\(Self.filePath(String(folder)))")
     }
 
-    /// The first `limit` bytes of a file (an error reply saved to disk).
-    static func head(of file: URL, limit: Int = 64 << 10) -> Data {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
-        defer { try? handle.close() }
-        return (try? handle.read(upToCount: limit)) ?? Data()
+    /// The name of a file in a book as part of an address.
+    private static func filePath(_ path: String) -> String {
+        path.split(separator: "/", omittingEmptySubsequences: false).map { segment(String($0)) }.joined(separator: "/")
     }
 
     // MARK: Upload body
+
+    public func uploadParts(fileURL: URL, title: String?) throws -> (request: URLRequest, body: URL)? {
+        try uploadRequest(fileURL: fileURL, title: title)
+    }
 
     /// The upload request plus the temporary file holding its multipart body
     /// (the caller deletes it; if building it fails, nothing is left behind).
@@ -225,4 +257,36 @@ struct RenameBody: Encodable {
 struct QueryBody: Encodable {
     let question: String
     let threadId: String?
+}
+
+struct StudyBody: Encodable {
+    var depth: String?
+    var count: Int?
+    var difficulty: String?
+    var passage: String?
+}
+
+struct RecapBody: Encodable {
+    let chapter: Int?
+    let word: Int
+}
+
+struct CardsReply: Decodable {
+    let cards: [StudyDeck.Card]
+}
+
+/// Entries that aren't annotations are dropped, not the whole list.
+struct AnnotationsReply: Decodable {
+    let items: [ReadingAnnotation]
+
+    private struct Lossy: Decodable {
+        let value: ReadingAnnotation?
+        init(from decoder: Decoder) throws { value = try? ReadingAnnotation(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        items = try decoder.container(keyedBy: CodingKeys.self).decode([Lossy].self, forKey: .items).compactMap(\.value)
+    }
+
+    enum CodingKeys: String, CodingKey { case items }
 }

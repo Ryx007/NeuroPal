@@ -210,12 +210,11 @@ struct ServerAddressTests {
     func escapedServerPathsBuildRequests(_ address: String) throws {
         guard let host = try? ServerAddress.parse(address) else { return } // refused: never saved, never used
         let api = HTTPNeuroPalAPI(host: host, token: "t")
-        let page = api.pageImageURL(documentID: "a b/c", page: 2, ticket: "x y")
-        #expect(page.absoluteString.hasPrefix(host.absoluteString + "/api/documents/a%20b%2Fc/page/2"), "\(page)")
-        #expect(URLComponents(url: page, resolvingAgainstBaseURL: false)?.percentEncodedQuery == "t=x%20y")
+        let page = try api.request("GET", "/documents/\(HTTPNeuroPalAPI.segment("a b/c"))/page/2", query: [URLQueryItem(name: "t", value: "x y")]).url
+        #expect(page?.absoluteString == host.absoluteString + "/api/documents/a%20b%2Fc/page/2?t=x%20y")
         let r = try api.request("GET", "/documents")
         #expect(r.url?.absoluteString == host.absoluteString + "/api/documents")
-        #expect(api.epubBaseURL(documentID: "d", ticket: nil).absoluteString == host.absoluteString + "/api/documents/d/epub/")
+        #expect(api.epubFolder(documentID: "d", of: "ch1.xhtml", ticket: nil).absoluteString == host.absoluteString + "/api/documents/d/epub/")
     }
 
     @Test func pathsAreAlwaysValidlyEncoded() {

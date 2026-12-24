@@ -190,32 +190,6 @@ public final class HTTPNeuroPalAPI: NeuroPalAPI, @unchecked Sendable {
         try await transport { try await self.collect { $0.uploadTask(with: request, fromFile: bodyFile) } }
     }
 
-    /// Streams the reply to a file on disk (big downloads). The file is
-    /// moved out of the system's temporary spot at once, so it outlives this
-    /// call; the caller deletes it.
-    func rawDownload(_ request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        do {
-            let guardRedirects = ReplyCollector(limit: maxReplyBytes, origin: AppSession.origin(host))
-            let (location, response) = try await urlSession.download(for: request, delegate: guardRedirects)
-            let kept = FileManager.default.temporaryDirectory.appending(path: "np-download-\(UUID().uuidString)")
-            try FileManager.default.moveItem(at: location, to: kept)
-            guard let http = response as? HTTPURLResponse else {
-                try? FileManager.default.removeItem(at: kept)
-                throw APIError.offline
-            }
-            return (kept, http)
-        } catch let e as URLError {
-            if e.code == .cancelled { throw CancellationError() }
-            throw APIError.offline
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let e as APIError {
-            throw e
-        } catch {
-            throw APIError.offline
-        }
-    }
-
     /// Runs one data (or upload) task, collecting its reply through a
     /// `ReplyCollector`; cancelling the calling task cancels the request.
     private func collect(_ make: (URLSession) -> URLSessionDataTask) async throws -> (Data, URLResponse) {
