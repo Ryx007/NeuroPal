@@ -5,7 +5,8 @@ Play Books *works*: the page comes first, one tap brings the controls, a slider
 runs through the whole book. It does not borrow how Play Books *looks*: NeuroPal
 keeps its two skins, its own icons and its own words.
 
-- Shared logic: `packages/reader/src` (Dart: `lib/reader/core/reader_core.dart`, Swift: `NPReading`).
+- Shared logic: `packages/reader/src`: `index.js` (positions, pages, time left, search, marks, settings), `text.js` (a text
+  document's words, sentences, chapters and parts, its language). Dart: `lib/reader/core/`, Swift: `NPReading`.
 - Shared reading page: `packages/reader/page`. It draws the text, turns pages, selects, highlights.
   The apps draw everything around it: bars, sheets, voice, storage, sync.
 - Never edit a generated copy. Change `packages/reader`, then `node packages/reader/scripts/sync.js`.
@@ -112,16 +113,25 @@ device (`buildPages`). Several screens can belong to one page. Say *page* only f
 → open    { chapters: n, at: {chapter, word} }
 ← need    { chapter }            → chapter { index, kind:"epub", xhtml, base, anchors, title }
                                  → chapter { index, kind:"text", title, heading, blocks }
-← tokens  { chapter, count, words…}  EPUB: the words the voice reads
+← tokens  { chapter, count, words, kinds, pids, glue }   EPUB: the words the voice reads
+← quiet   { chapter, ranges }        EPUB: words that count but aren't spoken (hidden text, note numbers)
 ← page    { chapter, first, last, page, pages, atStart, atEnd, reason }
 → speak   { chapter, word, sentence:[s,e], playing, follow }
 → marks   { items:[{id, chapter, start, end, color, note}] }
 ← select / mark / tap / corner / leaveSkim / link / jump / key / pinch / haptic / bounds
 ```
 
-- Words are counted **within the chapter**. Text documents: `position = section.start + word`. EPUB: `packPosition(chapter, word)`.
-- A text chapter's blocks: `{kind:"heading"|"text", text}`; with equations `{kind:"text", parts:["words", {tex, show}, …]}`; a display equation `{kind:"math", tex, show}`. One equation is one word, exactly like the word streams the apps already have. `heading` is a title that is not part of the words.
-- Long parts make fewer half-empty pages: text documents without real chapters are cut into parts of about 120 paragraphs (at most 12 000 words), not 40.
+- Words are counted **within the chapter**. EPUB: `packPosition(chapter, word)`; the page's chapter is the spine index.
+- Text documents: `shapeText(answer of /text)` gives `words`, `speech`, `ends` (sentences), `chapters` (for the contents, the
+  title in the bars and the time left; empty when there are none), `parts` (what the page calls a chapter), `anchors` (printed
+  pages for `buildPages`). For the page: `open {chapters: doc.parts.length}`, on `need {chapter: i}` answer
+  `{index: i, kind: "text", title, lang, blocks: partBlocks(doc, i)}`. `position = doc.parts[i].start + word`, back with `partAt`.
+  The timeline is `buildTimeline({kind: "text", chapters: chapterLengths(doc)})`.
+- One equation is one word, in both kinds. The voice says "equation" for it, nothing, or a reading of the TeX (`equations`), as set.
+- EPUB speech: leave out `quiet` words and pictures; join `glue` words to the one before ("un" + "likely"). A chapter without
+  words (a drawn cover, a blank page) doesn't stop the voice: it goes on to the next one.
+- The voice speaks the document's language: the book's own (`meta.language`), else `detectLanguage(words)`; never the phone's.
+- With no chapters, Contents says `This document has no chapters.` and the status line skips "left in chapter".
 - `needMath`: answer with `mathKit` (phone apps: `{script, css}` from the bundled `math.js`, `math.css`; web: load `/reader/math.js`, pass `renderMath`).
 - Fonts: `fontCss` is the text of `font-<id>.css`; families are `NP Atkinson`, `NP Inter`, `NP Lora`, `NP Mono`, `NP OpenDyslexic`. `skin` maps to the skin's body face (Signal: Atkinson; Classic: Inter). `book` sends no `fontFamily`.
 - Phone apps load `page.html` in one web view: no zoom, no bounce, no navigation away (every link arrives as an event), no file or storage access, inspection off in release builds. Send commands with `npReceive(json)`; read events from the bridge. On `hello` (also after the web view's process was killed) send `style`, then `open` at the current place.
@@ -129,23 +139,49 @@ device (`buildPages`). Several screens can belong to one page. Say *page* only f
 
 ## 6. Data
 
-**Positions** are saved after 1.5 s of quiet and on leaving: `PATCH /documents/:id/progress {progress, lastWordIndex, lastPage, at}` where `at` is when the person was there. The newer place wins (`newerPlace`), on the server too.
+**The place.** One object owns it: `{document, position, at, known, saved}`. The rules (each one was a bug in an app):
+- It is what is on the screen (the page's `first` word), or the voice's word while listening. Reading by eye counts.
+- `known` is false until the server or this device has said where the person was. **Nothing is sent while it is unknown** and nobody
+  has moved; a failed request is tried again, and is not "start at 0".
+- Only a move by the person or the voice in this app is sent, never the place just loaded, and never because the app went to the background.
+- On coming back to the front, ask again: a newer place from another device wins, with the chip **Back to page …** for the old one.
+- Saved on the device at once, on the server after 1.5 s of quiet and on leaving; without a connection, when it is back.
+
+`GET /documents/:id/progress` → `{progress, lastWordIndex, lastPage, timeSpentSec, positionAt, lastOpenedAt, completedAt}`
+`PATCH /documents/:id/progress {progress, lastWordIndex, lastPage, timeSpentSec, at}` → the stored session. `at` is when the person was
+there; an older one never replaces a newer one (the time spent still counts), so use the answer. `timeSpentSec` = seconds since the last
+call. Text: `lastWordIndex` = position, `lastPage` = printed page. EPUB: `lastWordIndex` = word in the chapter, `lastPage` = chapter (from 0).
+Send `progress: 1` when the last word was reached.
 
 **Bookmarks, highlights, notes** live on the device first and sync in the background:
-`POST /documents/:id/annotations/sync {items}` sends everything changed since the last answer (deletions as tombstones) and gets the whole merged list back.
-Ids are made on the device (UUID). Merging is by id, newest `updatedAt` wins, a deletion wins a tie (`mergeAnnotations`). Highlights never overlap: a new one over old ones joins them and keeps their notes (`addHighlight`). When a document was processed again, `reanchor` finds the words' new place.
+`POST /documents/:id/annotations/sync {items}` (at most 500 a time) sends what changed since the last answer, deletions as tombstones,
+and returns the whole list: `{items, now}`. One item: `{id, kind: "highlight"|"bookmark", wordStart, wordEnd, color, excerpt, note, page,
+createdAt, updatedAt, deletedAt}`, stamps like `2026-12-24T21:00:00.000Z`. Ids are made on the device (UUID). Merging is by id, the
+newest `updatedAt` wins, a deletion wins a tie (`mergeAnnotations`); merge the answer with the list on the device, don't replace it.
+Highlights never overlap: a new one over old ones joins them and keeps their notes (`addHighlight`). When a document was processed again,
+`reanchor` finds the words' new place.
+
+**The document.** `GET /documents` → a list without contents or page maps: `{_id, title, subtitle, type, status, progress (of preparing),
+ingestStage, ingestError, pageCount, wordCount, meta: {authors}, readingProgress, lastReadAt, finishedAt, hasCover, ingestFinishedAt, createdAt}`.
+`GET /documents/:id/text` → `{text, title, toc, pageMap, pageCount}`; 409 `{error, status, progress}` while it is prepared. Keep the saved
+text by id **and** `ingestFinishedAt` (an edited note has new text under the same id).
+`GET /documents/:id/epub-manifest` → `{spine: [{href, title, words}], totalWords, toc: [{title, href, chapter, word, children}], pageList:
+[{page, href, chapter, word}], cover, meta: {title, authors, language}}`. Chapters come from `/documents/:id/epub/t/<ticket>/<href>`
+(`GET /documents/:id/ticket` → `{ticket, expiresAt}`; `null` on a server without sign-in, then `/epub/<href>`); `base` for the page is that URL’s folder.
+`GET /documents/:id/page/:n` (JPEG, 503 = busy, ask again) · `GET /documents/:id/cover?w=320` (JPEG or the book's picture, 404 → the app draws
+a typographic cover from the title in the skin's colours). Both take the header or `?t=<ticket>`.
+`GET /documents/:id/epub-search?q=` → `{q, hits: [{chapter, start, end, before, match, after}], more}`. Text documents are searched on the device.
+`POST /documents/:id/recap {chapter, word}` → `{where, points: [], terms: [{term, meaning}]}`; 422 when there is too little before the place.
 
 **Offline copies.** Opening a document saves its text (or EPUB chapters) on the device: the last 20 documents, up to 200 MB, oldest first out. Never on a shared browser when the person says so (Settings → Keep documents on this device).
-
-**Covers**: `GET /documents/:id/cover?w=320` (JPEG, or 404 → the app draws a typographic cover from the title in the skin's colours).
-**Recap**: `POST /documents/:id/recap {chapter, word}`. **EPUB search**: `GET /documents/:id/epub-search?q=`.
 
 ## 7. Speed
 
 - A saved document shows its first page in under 500 ms; one from the server shows the page colour at once and text as soon as the first chapter arrives.
 - A page turn never waits for the network: the chapter before and after are ready.
 - A spoken word never lays the page out again and never re-renders a list.
-- At most three chapters exist at a time.
+- At most three chapters exist at a time. Nothing else on the screen re-renders for a word.
+- The library list is asked for again only while something is being prepared and the library is in view, and the next request waits for the last.
 
 ## 8. The library
 

@@ -1,7 +1,8 @@
 // The words of one EPUB chapter, counted exactly as the reading page counts
 // them in the browser (packages/reader/page/frame.js tokenize): runs of
-// non-space per text node inside <body>, one word per <img>, nothing from
-// script, style, noscript or template. Runs in the unpack child process, so
+// non-space per text node inside <body>, one word per picture (img, a whole
+// svg) or equation (a whole math), nothing from script, style, noscript or
+// template. Runs in the unpack child process, so
 // the reader knows every chapter's length before opening it, and the book can
 // be searched without loading it.
 //
@@ -49,6 +50,24 @@ const attribute = (tag, name) => {
 };
 
 const SILENT = new Set(['script', 'style', 'noscript', 'template']);
+const ONE_WORD = { svg: '[image]', math: '[equation]' };
+
+// Where the element that started with a tag ending at `from` is closed (its
+// own kind can be inside it: an svg in an svg).
+function closing(s, name, from) {
+    const re = new RegExp(`<(/?)(?:[A-Za-z][\\w.-]*:)?${name}(?=[\\s/>])`, 'gi');
+    re.lastIndex = from;
+    let depth = 1;
+    for (let m = re.exec(s); m; m = re.exec(s)) {
+        const gt = tagEnd(s, m.index);
+        if (gt < 0) return s.length;
+        if (m[1]) depth -= 1;
+        else if (s[gt - 1] !== '/') depth += 1;
+        if (depth === 0) return gt + 1;
+        re.lastIndex = gt + 1;
+    }
+    return s.length;
+}
 
 /**
  * @param {string} xhtml
@@ -98,7 +117,8 @@ function chapterWords(xhtml, wanted = new Set()) {
         i = gt + 1;
         if (next === '!' || next === '?') continue;
         const tag = s.slice(lt, gt + 1);
-        const name = (/^<\/?([A-Za-z][^\s/>]*)/.exec(tag) || [])[1]?.toLowerCase();
+        // (<m:math>, <svg:svg>: the prefix says nothing)
+        const name = (/^<\/?([A-Za-z][^\s/>]*)/.exec(tag) || [])[1]?.toLowerCase().replace(/^(?:m|mml|svg):/, '');
         if (next === '/') {
             if (name === 'body') break;
             continue;
@@ -109,10 +129,25 @@ function chapterWords(xhtml, wanted = new Set()) {
                 if (id && wanted.has(id) && anchors[id] === undefined) anchors[id] = words.length;
             }
         }
-        if (name === 'img' || name === 'image') {
-            const src = attribute(tag, name === 'img' ? 'src' : 'xlink:href') || attribute(tag, 'href');
+        if (name === 'img') {
+            const src = attribute(tag, 'src');
             if (!image && src) image = src;
-            if (name === 'img') words.push(/math/i.test(attribute(tag, 'class') || '') ? '[equation]' : '[image]');
+            words.push(/math/i.test(attribute(tag, 'class') || '') ? '[equation]' : '[image]');
+            continue;
+        }
+        if (ONE_WORD[name]) {
+            words.push(name === 'svg' && /math/i.test(attribute(tag, 'class') || '') ? '[equation]' : ONE_WORD[name]);
+            if (tag.endsWith('/>')) continue;
+            const end = closing(s, name, i);
+            if (name === 'svg' && !image) {
+                // a cover drawn as <svg><image xlink:href="cover.jpg"/></svg>
+                const at = s.slice(i, end).search(/<(?:svg:)?image[\s/>]/i);
+                if (at >= 0) {
+                    const t = s.slice(i + at, tagEnd(s, i + at) + 1);
+                    image = attribute(t, 'xlink:href') || attribute(t, 'href');
+                }
+            }
+            i = end;
             continue;
         }
         if (SILENT.has(name) && !tag.endsWith('/>')) {

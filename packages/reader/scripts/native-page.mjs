@@ -28,6 +28,7 @@ export function nativePage({ core, fold, chapter, frameSource, host, bridge }) {
 <!-- GENERATED from packages/reader/page: do not edit. Run: node packages/reader/scripts/sync.js -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' http: https:; img-src data: blob: http: https:; font-src data: http: https:; media-src data: blob: http: https:; base-uri http: https:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Reader</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}#page{position:fixed;inset:0}</style>

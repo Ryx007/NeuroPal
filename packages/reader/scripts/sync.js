@@ -19,6 +19,7 @@
 //   packages/reader/fixtures/cases.json           what the ports are checked
 //   neuropal-flutter/test/fixtures/reader_cases.json                    against
 //   neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/cases.json
+//   …text-cases.json (reader_text_cases.json)     the same for src/text.js
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -113,6 +114,11 @@ const cases = `${JSON.stringify(buildCases(), null, 1)}\n`;
 out("packages/reader/fixtures/cases.json", cases);
 out("neuropal-flutter/test/fixtures/reader_cases.json", cases, "neuropal-flutter");
 out("neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/cases.json", cases, "neuropal-ios");
+const { buildTextCases } = await import("./text-cases.mjs");
+const textCases = `${JSON.stringify(buildTextCases())}\n`;
+out("packages/reader/fixtures/text-cases.json", textCases);
+out("neuropal-flutter/test/fixtures/reader_text_cases.json", textCases, "neuropal-flutter");
+out("neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/text-cases.json", textCases, "neuropal-ios");
 
 if (CHECK && stale.length) {
   console.error(`Stale generated reader files (run node packages/reader/scripts/sync.js):\n  ${stale.join("\n  ")}`);

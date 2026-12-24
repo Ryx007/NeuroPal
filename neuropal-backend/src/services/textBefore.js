@@ -46,15 +46,14 @@ async function textBefore(doc, place, budgetWords = 6000) {
         .sort({ chunkIndex: 1 })
         .select('text overlapChars')
         .lean();
-    // The reader counts an equation as one word and this counts its parts, so
-    // with equations this stops a little early. Never late.
+    // The reader's own words (packages/reader), so the place means the same.
+    const { paragraphsOf, paragraphTokens, paragraphWords } = await import('../vendor/reader/text.js');
     const read = [];
-    for (const c of chunks) {
-        const text = c.overlapChars ? c.text.slice(c.overlapChars) : c.text;
-        for (const w of text.match(/\S+/g) || []) {
-            if (read.length >= word) return split(read, budgetWords);
-            read.push(w);
-        }
+    for (const p of paragraphsOf(chunks.map((c) => c.text.slice(c.overlapChars || 0)).join('\n\n'))) {
+        const left = word - read.length;
+        if (left <= 0) break;
+        if (paragraphWords(p) === 1) read.push(p);
+        else for (const t of paragraphTokens(p).slice(0, left)) read.push(p.slice(t.s, t.e));
     }
     return read.length ? split(read, budgetWords) : null;
 }

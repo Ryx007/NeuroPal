@@ -9,7 +9,9 @@
   "use strict";
   // Data, not code: this script's text never changes, so an app's own content
   // policy can allow it by its hash (FRAME_HASH in frame-source.js).
-  const CFG = JSON.parse(document.getElementById("np-config").textContent);
+  const CONFIG = document.getElementById("np-config");
+  const CFG = JSON.parse(CONFIG.textContent);
+  CONFIG.remove();
   const PARENT = CFG.parent || "*";
   const TEXT = CFG.kind === "text";
   const root = document.documentElement;
@@ -18,7 +20,7 @@
   const TOKENS = [];
   const PIDS = []; // paragraph ordinal per word
   const NODE_FIRST = new Map(); // text node → its first word
-  const EL_TOKEN = new Map(); // image or equation → its word
+  const EL_TOKEN = new Map(); // picture or equation → its word
   let L = { scroll: false, stride: 1, margin: 0, gap: 0, width: 1, height: 1, turn: "slide", rtl: false };
   let page = 0;
   let pages = 1;
@@ -28,7 +30,8 @@
   function send(m) {
     m.chapter = CFG.chapter;
     try {
-      window.parent.postMessage({ __npf: m }, PARENT);
+      // The key proves it is this page that speaks, not one that took its place.
+      window.parent.postMessage({ __npf: m, key: CFG.key }, PARENT);
     } catch (e) {
       /* the host is going away */
     }
@@ -43,34 +46,49 @@
     return el || document.body;
   }
 
-  // The rule every app counts words by: runs of non-space per text node, and
-  // one word per image. Text documents also have atoms (an equation is one).
+  // The rule every app (and the server, epubWords.js) counts words by: runs of
+  // non-space per text node, and one word per picture (img, svg) or equation
+  // (math; in text documents an atom).
   function tokenize() {
     const words = [];
     const kinds = [];
+    const glue = []; // words that go on the one before without a space: "un" + "likely"
     let lastBlock = null;
     let pid = -1;
+    let open = false; // the text just before ended in the middle of a word
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode(n) {
         if (n.nodeType === 1) {
           const t = n.tagName.toUpperCase();
-          if (t === "SCRIPT" || t === "STYLE" || t === "NOSCRIPT" || n.hasAttribute("data-np-ui")) return NodeFilter.FILTER_REJECT;
-          if (t === "IMG" || (TEXT && n.hasAttribute("data-np-atom"))) return NodeFilter.FILTER_ACCEPT;
+          if (t === "SCRIPT" || t === "STYLE" || t === "NOSCRIPT" || t === "TEMPLATE" || n.hasAttribute("data-np-ui")) return NodeFilter.FILTER_REJECT;
+          if (t === "IMG" || t === "BR" || (TEXT ? n.hasAttribute("data-np-atom") : t === "MATH" || t === "SVG")) return NodeFilter.FILTER_ACCEPT;
           return NodeFilter.FILTER_SKIP;
         }
-        return /\S/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
       },
     });
     let n;
     while ((n = walker.nextNode())) {
+      if (n.nodeType === 1 && n.tagName.toUpperCase() === "BR") {
+        open = false;
+        continue;
+      }
+      if (n.nodeType === 3 && !/\S/.test(n.nodeValue)) {
+        open = false;
+        continue;
+      }
       const block = blockOf(n);
       if (block !== lastBlock) {
         lastBlock = block;
         pid += 1;
+        open = false;
       }
       if (n.nodeType === 1) {
-        const atom = TEXT && n.hasAttribute("data-np-atom");
-        const eq = atom || /math/i.test(n.getAttribute("class") || "");
+        const t = n.tagName.toUpperCase();
+        const atom = t !== "IMG";
+        const eq = TEXT ? atom : t === "MATH" || /math/i.test(n.getAttribute("class") || "");
+        if (eq && !TEXT) n.setAttribute("data-np-math", "");
+        open = false;
         EL_TOKEN.set(n, TOKENS.length);
         TOKENS.push({ el: n });
         PIDS.push(pid);
@@ -89,9 +107,11 @@
       while ((m = re.exec(n.nodeValue))) {
         TOKENS.push({ node: n, start: m.index, end: m.index + m[0].length });
         PIDS.push(pid);
+        if (open && m.index === 0) glue.push(words.length);
         words.push(m[0]);
         kinds.push("w");
       }
+      open = /\S$/.test(n.nodeValue);
     }
     if (TEXT) {
       send({ type: "tokens", count: TOKENS.length });
@@ -103,7 +123,32 @@
       const index = el ? firstTokenAtOrAfter(el) : 0;
       if (index >= 0) pageAnchors.push({ page: a.page, index });
     }
-    send({ type: "tokens", count: TOKENS.length, words, kinds, pids: PIDS, pageAnchors });
+    send({ type: "tokens", count: TOKENS.length, words, kinds, pids: PIDS, glue, pageAnchors });
+  }
+
+  // Words that count but aren't read aloud: text the book hides, and the
+  // little numbers that point to notes.
+  function quiet() {
+    const ranges = [];
+    const known = new Map();
+    const silent = (el) => {
+      let v = known.get(el);
+      if (v === undefined) {
+        const drawn = el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0;
+        const type = el.getAttribute("epub:type") || "";
+        const note = /(?:^|\s)noteref(?:\s|$)/.test(type) || el.getAttribute("role") === "doc-noteref" || (el.tagName.toUpperCase() === "A" && el.closest("sup") !== null) || (el.tagName.toUpperCase() === "SUP" && el.closest("a[href]") !== null);
+        v = !drawn || note || (el.parentElement !== null && el !== document.body && !/^(P|DIV|LI|SECTION|BODY)$/i.test(el.tagName) && silent(el.parentElement));
+        known.set(el, v);
+      }
+      return v;
+    };
+    TOKENS.forEach((t, i) => {
+      if (!silent(t.el || t.node.parentElement)) return;
+      const last = ranges[ranges.length - 1];
+      if (last && last[1] === i - 1) last[1] = i;
+      else ranges.push([i, i]);
+    });
+    if (ranges.length) send({ type: "quiet", ranges });
   }
 
   function firstTokenAtOrAfter(el) {
@@ -401,8 +446,13 @@
     }
   }
 
-  // An equation wider than the column gets smaller type instead of being cut.
+  // An equation wider than the column gets smaller type instead of being cut;
+  // a picture that takes up much of a page stands by itself, not on a line.
   function fitMath() {
+    for (const el of document.querySelectorAll("img, svg, video")) {
+      if (el.hasAttribute("data-np-big") || el.hasAttribute("data-np-math") || el.parentElement.closest("svg, .np-math")) continue;
+      if (el.getBoundingClientRect().height > (L.height - L.top - L.bottom) * 0.4) el.setAttribute("data-np-big", "");
+    }
     const wide = [];
     const all = document.querySelectorAll(".np-display");
     for (const el of all) el.style.fontSize = "";
@@ -1007,6 +1057,9 @@
     return i < 0 ? null : marks.find((m) => i >= m.start && i <= m.end) || null;
   }
 
+  /** Links in the text, on a picture's map, and inside drawings (xlink:href). */
+  const linkOf = (t) => (t && t.closest ? t.closest("a[*|href], area[href]") : null);
+
   function follow(a) {
     const href = a.getAttribute("href") || a.getAttribute("xlink:href") || "";
     if (!href) return;
@@ -1031,7 +1084,7 @@
       clearSelection();
       return;
     }
-    const link = target && target.closest ? target.closest("a[href]") : null;
+    const link = linkOf(target);
     if (link) {
       follow(link);
       return;
@@ -1057,7 +1110,7 @@
     (e) => {
       const p = press;
       press = null;
-      const link = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      const link = linkOf(e.target);
       if (link) e.preventDefault();
       if (performance.now() < swallowClick) return;
       if (isUi(e.target)) return;
@@ -1110,7 +1163,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    if (e.key === "Enter" && t && t.closest && t.closest("a[href], button")) return;
+    if (e.key === "Enter" && t && (linkOf(t) || (t.closest && t.closest("button")))) return;
     if (/^(ArrowLeft|ArrowRight| |PageUp|PageDown|Home|End)$/.test(e.key) || (/^Arrow(Up|Down)$/.test(e.key) && (!L.scroll || e.shiftKey))) e.preventDefault();
     send({ type: "key", key: e.key, shift: e.shiftKey });
   });
@@ -1163,10 +1216,7 @@
         el.appendChild(atom(b));
       } else {
         const parts = b.parts || [b.text];
-        parts.forEach((part, k) => {
-          if (k) el.appendChild(document.createTextNode(" "));
-          el.appendChild(typeof part === "string" ? document.createTextNode(part) : atom(part));
-        });
+        for (const part of parts) el.appendChild(typeof part === "string" ? document.createTextNode(part) : atom(part));
       }
       frag.appendChild(el);
     }
@@ -1176,7 +1226,7 @@
     const s = document.createElement("span");
     s.setAttribute("data-np-atom", "");
     s.setAttribute("data-np-text", m.show || "");
-    s.className = "np-math";
+    s.className = m.display ? "np-math np-display" : "np-math";
     // m.html is KaTeX's own output, made in the host page from the TeX.
     if (m.html) s.innerHTML = m.html;
     else {
@@ -1239,6 +1289,7 @@
     else {
       stylesheets().then(() => {
         tagAlignment();
+        quiet();
         send({ type: "loaded" });
       });
     }

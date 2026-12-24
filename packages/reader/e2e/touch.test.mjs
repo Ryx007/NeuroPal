@@ -135,7 +135,7 @@ for (const name of BROWSERS) {
         kind: "text",
         blocks: [
           { kind: "text", text: sentence(12) },
-          { kind: "text", parts: ["The state", { tex: "|\\psi\\rangle", show: "|ψ⟩" }, "is entangled when", { tex: "S>2", show: "S>2" }, "holds."] },
+          { kind: "text", parts: ["The state ", { tex: "|\\psi\\rangle", show: "|ψ⟩" }, " is entangled when ", { tex: "S>2", show: "S>2" }, " holds."] },
           { kind: "math", tex: wide, show: "G2" },
           { kind: "text", text: paragraph() },
         ],

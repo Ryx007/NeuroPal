@@ -25,7 +25,10 @@
 //   mathKit      { css }                    after the app has set renderMath
 // EVENTS (onEvent)
 //   need {chapter} · needMath {} · opened {chapter}
-//   tokens {chapter, count, words?, kinds?, pids?, pageAnchors?}
+//   tokens {chapter, count, words?, kinds?, pids?, glue?, pageAnchors?}
+//        EPUB: kinds "w" word, "img" picture, "eq" equation; glue = words that
+//        go on the one before without a space ("un" + "likely")
+//   quiet {chapter, ranges: [[s,e]…]}  count, but aren't read aloud (hidden text, note numbers)
 //   page {chapter, page, pages, first, last, atStart, atEnd, words, reason}
 //        reason: open | turn | go | voice | link | scroll | layout
 //   tap {chapter, word, x, y, mouse} · corner {} · leaveSkim {}
@@ -34,7 +37,7 @@
 //   key {key, shift} · pinch {scale, done} · haptic {kind} · found {ref, index, chapter}
 //   bounds {dir}  the first or the last screen of the document · retry {chapter}
 import { normalizeReaderSettings, pageLayout, warmColor } from "../src/index.js";
-import { chapterDocument, frameStyle } from "./chapter.js";
+import { chapterDocument, frameStyle, randomNonce } from "./chapter.js";
 import { FRAME_SOURCE } from "./frame-source.js";
 
 const HOST_CSS = `
@@ -347,11 +350,18 @@ export class PageView {
     el.setAttribute("scrolling", this.settings.layout === "scroll" ? "auto" : "no");
     el.setAttribute("data-off", "");
     el.setAttribute("aria-hidden", "true");
-    const f = { el, kind: c.kind, loaded: false, ready: false, math, atStart: true, atEnd: false, first: 0, last: 0 };
+    const f = { el, key: randomNonce(), kind: c.kind, loads: 0, loaded: false, ready: false, math, atStart: true, atEnd: false, first: 0, last: 0 };
     this.frames.set(i, f);
+    // A chapter loads once. A second time means something in the book sent
+    // its page elsewhere: that page is thrown out, whatever it is.
+    el.addEventListener("load", () => {
+      f.loads += 1;
+      if (f.loads > 1 && this.frames.get(i) === f) this.replaced(i);
+    });
     try {
       el.srcdoc = chapterDocument(payload, {
         parent: location.origin === "null" || location.protocol === "file:" ? "*" : location.origin,
+        key: f.key,
         runtime: FRAME_SOURCE,
         mathCss: math && this.renderMath ? this.mathCss : "",
         noHighlightApi: this.options.noHighlightApi,
@@ -365,17 +375,28 @@ export class PageView {
     return f;
   }
 
+  replaced(i) {
+    const f = this.frames.get(i);
+    f.el.remove();
+    this.frames.delete(i);
+    this.errors.set(i, { message: "This chapter tried to open another page, so it was closed." });
+    if (i === this.current || (this.target && this.target.chapter === i)) {
+      this.target = this.target || { chapter: i, at: { word: f.first }, reason: "layout", dir: 0 };
+      this.showError(i);
+    }
+  }
+
   /** Text chapters: TeX → markup, here where KaTeX is. */
   typeset(c) {
     let math = false;
     const one = (m, display) => {
       if (m.tex) math = true;
       const html = m.tex && this.renderMath ? this.renderMath(m.tex, display) : null;
-      return { show: m.show || "", ...(html ? { html } : {}) };
+      return { show: m.show || "", ...(html ? { html } : {}), ...(m.display ? { display: true } : {}) };
     };
     const blocks = (c.blocks || []).map((b) => {
       if (b.kind === "math") return { kind: "math", ...one(b, true) };
-      return b.parts ? { ...b, parts: b.parts.map((p) => (typeof p === "string" ? p : one(p, false))) } : b;
+      return b.parts ? { ...b, parts: b.parts.map((p) => (typeof p === "string" ? p : one(p, !!p.display))) } : b;
     });
     return { payload: { ...c, blocks }, math };
   }
@@ -684,7 +705,7 @@ export class PageView {
         f = g;
       }
     }
-    if (!f) return;
+    if (!f || e.data.key !== f.key) return;
     m.chapter = i;
     const here = i === this.current;
     switch (m.type) {
@@ -738,7 +759,8 @@ export class PageView {
         if (here) this.emit(m.type, m);
         break;
       case "found":
-        this.emit("found", m);
+      case "quiet":
+        this.emit(m.type, m);
         break;
       default:
     }

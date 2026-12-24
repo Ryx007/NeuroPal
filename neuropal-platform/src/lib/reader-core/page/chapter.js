@@ -16,15 +16,12 @@
 // session. The tag stripping below is a second layer, not the boundary.
 import { HIGHLIGHTS, warmColor, wordSpacing } from "../index.js";
 
-const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-const META_TAG = /<meta\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
-
 /** JSON for a <script> body: no "<", U+2028 or U+2029 can end or break it. */
 const scriptJson = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const attr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const styleText = (s) => String(s || "").replace(/<\/style/gi, "<\\/style").replace(/<!--/g, "");
 
-function randomNonce() {
+export function randomNonce() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -39,22 +36,81 @@ function originOf(href) {
   }
 }
 
-function cleanXhtml(xhtml) {
-  return String(xhtml)
-    .replace(/^\s*<\?xml[^>]*\?>/i, "")
-    .replace(/^\s*<!doctype[^>]*>/i, "")
-    .replace(/<script\b[^<>]*>[\s\S]{0,1000000}?<\/script\s*>/gi, "")
-    .replace(/<script\b[^<>]*\/>/gi, "")
-    .replace(META_TAG, (tag) => (/http-equiv|name\s*=\s*["']?\s*(?:referrer|viewport)/i.test(tag) ? "" : tag))
-    .replace(/<base\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, "")
-    // XHTML self-closing non-void tags (<title/>, <a id="p1"/>, <span/>) would
-    // swallow what follows when parsed as HTML: give them an end tag.
-    .replace(/<([a-zA-Z][\w:-]*)((?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?)\/>/g, (m, tag, attrs) => (VOID_TAGS.has(tag.toLowerCase()) ? m : `<${tag}${attrs}></${tag}>`))
-    .replace(/<[a-zA-Z][^<>]*>/g, (tag) =>
-      tag
-        .replace(/[\s/]+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, " ")
-        .replace(/((?:xlink:)?href|src|action|formaction)\s*=\s*(["'])\s*(?:javascript:|vbscript:|data:text\/html)[^"']*\2/gi, "$1=$2#$2"),
-    );
+// ---- the book's markup ------------------------------------------------------------
+
+/** Without its DOCTYPE: an XML parser would act on what is declared there. */
+function withoutDoctype(source) {
+  const at = source.slice(0, 5000).search(/<!doctype/i);
+  if (at < 0) return source;
+  const gt = source.indexOf(">", at);
+  const open = source.indexOf("[", at);
+  const end = open !== -1 && open < gt ? source.indexOf("]>", open) + 1 : gt;
+  return end > 0 ? source.slice(0, at) + source.slice(end + 1) : source;
+}
+
+/** &nbsp; &eacute; … as numbers: XML itself knows only five names. */
+function numberedEntities(source, parser) {
+  const names = new Set();
+  for (const m of source.matchAll(/&([A-Za-z][A-Za-z0-9]{1,31});/g)) if (names.size < 3000) names.add(m[1]);
+  for (const k of ["amp", "lt", "gt", "quot", "apos"]) names.delete(k);
+  if (!names.size) return source;
+  const list = [...names];
+  const cells = parser.parseFromString(list.map((n) => `<i>&${n};</i>`).join(""), "text/html").querySelectorAll("i");
+  const value = new Map(list.map((n, i) => [n, [...(cells[i]?.textContent || "")].map((c) => `&#${c.codePointAt(0)};`).join("")]));
+  return source.replace(/&([A-Za-z][A-Za-z0-9]{1,31});/g, (all, n) => {
+    const v = value.get(n);
+    // (a name HTML doesn't know either stays as text)
+    return v === undefined || v.startsWith("&#38;") ? (names.has(n) ? `&amp;${n};` : all) : v;
+  });
+}
+
+const VOID_TAGS = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i;
+
+/** The chapter as a document: read as the XHTML it is, else as HTML the way browsers forgive it. */
+function parseBook(xhtml) {
+  const parser = new DOMParser();
+  const source = withoutDoctype(String(xhtml).replace(/^\ufeff/, ""));
+  const ok = (d) => d && d.documentElement && d.documentElement.localName === "html" && !d.getElementsByTagName("parsererror").length;
+  let doc = parser.parseFromString(source, "application/xhtml+xml");
+  if (!ok(doc)) doc = parser.parseFromString(numberedEntities(source, parser), "application/xhtml+xml");
+  if (!ok(doc)) {
+    // Closed tags like <title/> would swallow what follows when read as HTML.
+    const spelled = source.replace(/<([A-Za-z][A-Za-z0-9:-]*)((?:\s[^<>]*)?)\/>/g, (all, tag, attrs) => (VOID_TAGS.test(tag) ? all : `<${tag}${attrs}></${tag}>`));
+    doc = parser.parseFromString(spelled, "text/html");
+  }
+  return doc;
+}
+
+// (names compared in lower case: <META> read as XML is no <meta>, and then
+// written out as HTML it is)
+const GONE = /^(?:script|base|meta|iframe|frame|frameset|object|embed|applet|portal|noscript)$/i;
+const ADDRESS = /^(?:href|src|xlink:href|action|formaction|data|poster|background|srcset)$/i;
+const ACTS = /^\s*(?:javascript|vbscript|data:text\/html|data:application\/xhtml)/i;
+
+/**
+ * The book's markup as plain HTML, without anything that could act. (What
+ * keeps it from acting is the content policy; this is the second layer.)
+ * Everything here takes time in proportion to the chapter's length.
+ */
+function cleanBook(xhtml) {
+  const parsed = parseBook(xhtml);
+  // Into an HTML document, so that it is written out as HTML.
+  const html = document.implementation.createHTMLDocument("");
+  html.replaceChild(html.importNode(parsed.documentElement, true), html.documentElement);
+  const gone = [];
+  const walker = html.createTreeWalker(html.documentElement, NodeFilter.SHOW_ELEMENT);
+  for (let el = walker.currentNode; el; el = walker.nextNode()) {
+    if (GONE.test(el.localName) || (/^link$/i.test(el.localName) && !/(?:^|\s)stylesheet(?:\s|$)/i.test(el.getAttribute("rel") || ""))) {
+      gone.push(el);
+      continue;
+    }
+    for (const name of el.getAttributeNames()) {
+      if (/^on/i.test(name) || /^(?:srcdoc|ping|autofocus|autoplay|contenteditable|nonce|target)$/i.test(name) || /^data-np-/i.test(name)) el.removeAttribute(name);
+      else if (ADDRESS.test(name) && ACTS.test(el.getAttribute(name) || "")) el.removeAttribute(name);
+    }
+  }
+  for (const el of gone) el.remove();
+  return html.documentElement.outerHTML;
 }
 
 /**
@@ -68,7 +124,7 @@ function cleanXhtml(xhtml) {
  * @param {string} [c.heading]    text: a title that isn't part of the words
  * @param {string} [c.lang]
  * @param {string} [c.title]
- * @param {{parent:string, runtime:string, mathCss?:string, noHighlightApi?:boolean}} env
+ * @param {{parent:string, key?:string, runtime:string, mathCss?:string, noHighlightApi?:boolean}} env
  */
 export function chapterDocument(c, env) {
   const nonce = randomNonce();
@@ -95,6 +151,7 @@ export function chapterDocument(c, env) {
   const lang = written ? written[1] : /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(c.lang || "") ? c.lang : "en";
   const config = {
     parent: env.parent,
+    key: env.key || "",
     chapter: c.index,
     kind: epub ? "epub" : "text",
     ...(epub ? { anchors: (c.anchors || []).map((a) => ({ page: a.page, anchor: a.anchor || null })) } : { blocks: c.blocks || [], heading: c.heading || "" }),
@@ -113,7 +170,7 @@ export function chapterDocument(c, env) {
     `<style id="np-font"></style><style id="np-style"></style>` +
     `<script type="application/json" id="np-config">${scriptJson(config)}</script>` +
     `<script nonce="${nonce}">${env.runtime}</script>` +
-    (epub ? cleanXhtml(c.xhtml) : "</head><body></body></html>")
+    (epub ? cleanBook(c.xhtml) : "</head><body></body></html>")
   );
 }
 
@@ -152,10 +209,15 @@ export function frameStyle(s, look, l, kind) {
   const family = safeFontFamily(look.fontFamily);
   const font = family ? `font-family: ${family} !important;` : "";
   const lh = s.lineHeight;
-  const contentHeight = Math.max(120, l.height - l.top - l.bottom);
+  // A picture may fill a page, less a line: one that fills it to the last
+  // pixel would push an empty page out behind it.
+  const pictureHeight = Math.max(100, l.height - l.top - l.bottom - Math.round(s.size * 1.4));
   const spacing = s.letterSpacing > 0 ? `letter-spacing: ${s.letterSpacing}em !important; word-spacing: ${wordSpacing(s.letterSpacing)}em !important;` : "";
   const justify = s.align === "justify";
   const hyphens = justify ? "-webkit-hyphens: auto; hyphens: auto;" : "-webkit-hyphens: manual; hyphens: manual;";
+
+  // A plate for pictures drawn in black on nothing.
+  const plate = look.dark ? warm("#F1EFEB") : "transparent";
 
   const box = l.scroll
     ? `
@@ -181,9 +243,24 @@ body p, body div, body li, body td, body th, body blockquote, body span, body dd
 body p, body div, body li, body blockquote, body dd, body dt { line-height: ${lh} !important; }
 body h1, body h2, body h3, body h4, body h5, body h6 { color: ${fg} !important; ${font} line-height: 1.25 !important; break-after: avoid; -webkit-column-break-after: avoid; break-inside: avoid; -webkit-hyphens: manual; hyphens: manual; }
 body a, body a * { color: ${link} !important; }
+${
+  kind === "text"
+    ? ""
+    : `
+/* The text gets our colours, so what the publisher put behind it has to go: a
+   white box would hold white words in a dark look. Boxes keep a thin edge. */
+body *:not([data-np-ui]) { background-color: transparent !important; background-image: none !important; box-shadow: none !important; text-shadow: none !important; }
+body aside, body pre { border: 1px solid ${mix(dim, 40)} !important; border-radius: 6px; padding: .5em .75em !important; }
+body img:not([data-np-math]), body svg:not([data-np-math]) { background-color: ${plate} !important; }
+/* Equations as pictures are black on white or on nothing: they take the
+   page's colours. */
+body img[data-np-math], body svg[data-np-math] { background-color: transparent !important; ${look.dark ? "filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen;" : "mix-blend-mode: multiply;"} }
+`
+}
 body a[href] { text-decoration: underline; text-underline-offset: .15em; }
 body pre, body code { white-space: pre-wrap !important; overflow-wrap: anywhere; }
-body img, body svg, body video { max-width: 100% !important; max-height: ${contentHeight}px !important; object-fit: contain; break-inside: avoid; }
+body img, body svg, body video { max-width: 100% !important; max-height: ${pictureHeight}px !important; object-fit: contain; break-inside: avoid; }
+body [data-np-big] { display: block !important; margin-left: auto !important; margin-right: auto !important; }
 body img, body video { height: auto; }
 body table { max-width: 100% !important; }
 body figure, body tr { break-inside: avoid; }
@@ -198,6 +275,7 @@ body > h2:first-child, .np-title + h2 { margin-top: 0; }
 .np-display { text-align: center; margin: 1.1em 0; break-inside: avoid; overflow: hidden; padding: .15em 0; }
 .np-math { white-space: nowrap; }
 .np-display .np-math { white-space: normal; }
+span.np-display { display: block; }
 .np-math .katex { font-size: 1.08em; }`
     : ""
 }
