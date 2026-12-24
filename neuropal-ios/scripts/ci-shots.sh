@@ -3,6 +3,8 @@
 #   scripts/ci-shots.sh <NeuroPal.app> <output folder> <iphone|ipad>
 # What to photograph is in scripts/shots.txt, one per line:
 #   name | iphone,ipad | light,dark | text size | seconds to wait | launch arguments
+# After the wait it goes on until two pictures in a row are the same, 20 s at most:
+# these machines are slow, and a picture of a screen that is still loading is no use.
 # Ends with a contact sheet: sheet-iphone.jpg or sheet-ipad.jpg
 #
 # One device per run: two simulators starting together on GitHub's machines take a
@@ -55,6 +57,18 @@ say "started"
 sim status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 >/dev/null
 LIMIT=180 sim install "$ID" "$APP" || { sleep 8; LIMIT=180 sim install "$ID" "$APP" || exit 1; }
 
+# Small files are the start screen or a spinner on an empty page.
+shoot() {
+  local file="$1" last="" now size try
+  for try in 1 2 3 4 5 6 7 8; do
+    LIMIT=40 sim io "$ID" screenshot --type=png "$file" >/dev/null 2>&1
+    size=$(stat -f%z "$file" 2>/dev/null || echo 0); now=$(md5 -q "$file" 2>/dev/null)
+    [ "$size" -gt 110000 ] && [ "$now" = "$last" ] && return 0
+    last="$now"; sleep 1.5
+  done
+  [ "$size" -gt 0 ] || { say "NO PICTURE: $file"; touch "$OUT/failed"; }
+}
+
 LAST_LOOK=""; LAST_SIZE=""
 while IFS='|' read -r name devices looks size wait args; do
   name=$(echo "$name" | xargs); [ -z "$name" ] && continue; [ "${name:0:1}" = "#" ] && continue
@@ -69,7 +83,7 @@ while IFS='|' read -r name devices looks size wait args; do
     LIMIT=120 sim launch "$ID" "$BUNDLE" "$@" >/dev/null || LIMIT=120 sim launch "$ID" "$BUNDLE" "$@" >/dev/null ||
       { say "NOT STARTED: $name $look"; touch "$OUT/failed"; continue; }
     sleep "$wait"
-    sim io "$ID" screenshot --type=png "$OUT/$WHICH-$name-$look.png" >/dev/null 2>&1
+    shoot "$OUT/$WHICH-$name-$look.png"
     # Did it stay open? (No answer is not a no.)
     running=$(sim spawn "$ID" launchctl list 2>/dev/null)
     [ -z "$running" ] || [[ "$running" == *"$BUNDLE"* ]] || { say "CLOSED BY ITSELF: $name $look"; touch "$OUT/failed"; }
