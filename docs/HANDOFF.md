@@ -239,8 +239,9 @@ ported to it later, and its CI job stays as it is.
 **VPS deployment (2026-10-31):**
 - **Access.** The owner authorised the MacBook Air's key `~/.ssh/neuropal_vps`
   (ED25519, comment `neuropal-deploy@ryxs-macbook-air`) for
-  `root@161.97.154.212`. The cloud workspace can't make SSH connections, so
-  Claude runs `ssh -i ~/.ssh/neuropal_vps root@161.97.154.212 …` on the Mac
+  root on the VPS (its address is in the owner's notes, not here: this repo
+  is public). The cloud workspace can't make SSH connections, so
+  Claude runs `ssh -i ~/.ssh/neuropal_vps root@<vps> …` on the Mac
   through Desktop Commander. The Mac must be awake, with the desktop app
   open. Rule from the owner: the server is his, but change nothing outside
   NeuroPal's own folder and containers.
@@ -270,7 +271,7 @@ ported to it later, and its CI job stays as it is.
   the AI answers need a key. The owner finishes both with one command on
   the Mac:
   ```
-  ssh -t -i ~/.ssh/neuropal_vps root@161.97.154.212 'cd /opt/neuropal/deploy/vps && ./bootstrap.sh && ./tunnel.sh'
+  ssh -t -i ~/.ssh/neuropal_vps root@<vps> 'cd /opt/neuropal/deploy/vps && ./bootstrap.sh && ./tunnel.sh'
   ```
   It runs a hidden Gemini-key prompt, restarts the stack and prints the
   invite code. Then it shows the Cloudflare link, which must be approved
@@ -291,8 +292,8 @@ ported to it later, and its CI job stays as it is.
   - **`sudo DevToolsSecurity -enable` once on the Mac.** Until then the UI
     test target (`ui-test`, accessibility audits) can't start ("failed to
     bless service hub").
-- **Still from round 2:** the friend's exposed databases, free Gemini vs
-  "never trains models", Classic's primary-button gradient.
+- **Still from round 2:** free Gemini vs "never trains models", Classic's
+  primary-button gradient.
 
 **Traps from round 3 (don't re-derive):**
 - **VPS DNS.** `/etc/resolv.conf` is a dangling link to systemd-resolved,
@@ -331,8 +332,7 @@ ported to it later, and its CI job stays as it is.
 ### Round 2 (2026-10-24): cloud server, sign-in, keyboard, check-in slider, Pal assistant + widget
 
 The owner is travelling (India) and the Mac Mini in Italy is unreachable, so
-the backend moves to the **Contabo VPS** (161.97.154.212, shared with a
-friend). Owner's choices: public HTTPS now · start with an empty database ·
+the backend moves to the **Contabo VPS** (shared with a friend). Owner's choices: public HTTPS now · start with an empty database ·
 set NeuroPal up alongside the friend's services and change nothing of theirs ·
 a sign-up key (invite code) · react-native-keyboard-controller.
 
@@ -495,9 +495,8 @@ owner's call. `readerMargin` isn't persisted.
 
 **Waiting on the owner (round 2):**
 1. VPS access (above).
-2. Ask the friend about their MongoDB (:27017) and Qdrant (:6333), which
-   are open to the internet, and about the shared Mongo password. NeuroPal
-   uses its own containers and leaves theirs alone.
+2. (Talked over with the owner, not kept here.) NeuroPal uses its own
+   containers and leaves the friend's services alone.
 3. The free-Gemini privacy decision (below), which now also covers Pal's
    Talk.
 4. Optional: a Cloudflare rate-limit rule for `/api/auth/*`.
@@ -789,8 +788,8 @@ relative-path work — it predates all of it. This is what task `task_a3165175`
 ## 6. WAITING ON THE OWNER
 
 1. **Router DHCP reservation** — the Mini is on `.229` again right now, so
-   this still isn't done. Reserve it: router `192.168.3.1` → Address
-   Reservation → MAC `1c:f6:4c:3d:e9:3b` → `192.168.3.169`. Until then any
+   this still isn't done. Reserve it: in the router's Address
+   Reservation, the Mini's Wi-Fi MAC → `192.168.3.169`. Until then any
    APK with a baked LAN fallback keeps dying on IP drift (the Settings
    override is the workaround).
 2. **S24 on-device acceptance of Issues 0/1/2** — everything is

@@ -167,8 +167,8 @@ Now/Next timeline first).
    Note the APK reaches the API directly on `:4000` — the :8081 web server is
    irrelevant to it — so if it can't connect, use Settings → Backend address.
 1. **Router DHCP reservation for the Mini** (owner action) — it's on `.229`
-   again, so this still isn't done: `192.168.3.1` → Address Reservation → MAC
-   `1c:f6:4c:3d:e9:3b` → `192.168.3.169`. Until then baked APK LAN fallbacks
+   again, so this still isn't done: router → Address Reservation → the
+   Mini's Wi-Fi MAC → `192.168.3.169`. Until then baked APK LAN fallbacks
    keep dying on drift; the Settings backend-address override is the
    workaround.
 2. **Collaborator write access** (owner action) — repo is public (clone/fork

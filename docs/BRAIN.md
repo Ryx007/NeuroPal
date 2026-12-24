@@ -55,7 +55,7 @@ call (Gemini free tier) for reasoning.
 |---|---|
 | Repo path | `/Users/ryx/Documents/Gitkraken/NeuroPal` (older MacBook path `…/App Dev/NeuroPal` is DEAD) |
 | LAN IP | **WiFi = `en1`**, currently `192.168.3.169` (`ipconfig getifaddr en1`). en0 is unplugged Ethernet. The `.213` seen in older notes is stale DHCP. Since P3 clients prefer the MagicDNS name; the LAN IP is a baked fallback. A router DHCP reservation (MAC below) is still worth doing. |
-| Tailscale | **MagicDNS `ryx-mac-mini.tail73ed8.ts.net`** (100.80.166.68), account `onlyfortailscale7@`, brought up 2026-07-11 — THE client-facing hostname (P3). GUI app at `/Applications/Tailscale.app` (CLI: `…/Contents/MacOS/Tailscale status`). The S24 (`samsung-sm-s928b`) is already enrolled in the tailnet. **Confirm "Start on login" in the menu-bar app** so it survives reboots. |
+| Tailscale | **MagicDNS `ryx-mac-mini.tail73ed8.ts.net`**, brought up 2026-07-11 — THE client-facing hostname (P3). GUI app at `/Applications/Tailscale.app` (CLI: `…/Contents/MacOS/Tailscale status`). The S24 (`samsung-sm-s928b`) is already enrolled in the tailnet. **Confirm "Start on login" in the menu-bar app** so it survives reboots. |
 | Backend service | pm2 app `neuropal-api` (`pm2 logs neuropal-api`). `pm2 startup` RUN by owner 2026-07-12 (`com.PM2` launchd daemon enabled) + `pm2 save` — the API now survives reboots. |
 | neuropal2-api (DISABLED 2026-07-12) | A second API from a foreign checkout (`~/Documents/Codex/NeuroPal-2/neuropal-backend`, PORT=4100, same Mongo) — stopped + removed from pm2 on owner instruction (two code versions writing one DB caused confusion during the Jul-12 triage). **Re-enable if needed:** `cd ~/Documents/Codex/NeuroPal-2/neuropal-backend && pm2 start src/server.js --name neuropal2-api && pm2 save`. It reads its own `.env` (port 4100); make sure its schema expectations match the main checkout before letting it write. |
 | Boot persistence (Issue 1, 2026-07-12) | The Jul-11 reboot killed ingest silently (Ollama never came back → every upload failed at embedding with a bare AggregateError). Now: **Ollama runs as a LaunchAgent** (`~/Library/LaunchAgents/com.neuropal.ollama.plist`, RunAtLoad+KeepAlive — restarts on crash too), **Docker Desktop AutoStart=true + Login Item**, compose services `restart: unless-stopped`. Check everything at a glance: `curl 'localhost:4000/healthz?deps=1'` or Settings → Backend connection. |
@@ -64,7 +64,7 @@ call (Gemini free tier) for reasoning.
 | Android SDK | `~/Library/Android/sdk` (platform 36.1, build-tools 36.1/37, NDK 30, licenses accepted). Not on PATH — builds only need `ANDROID_HOME`. |
 | GitHub | `gh` CLI authenticated as Ryx007; **git pushes over HTTPS via `gh auth setup-git`** (the SSH key exists but is passphrase-locked, useless non-interactively). |
 | Inbox folder | `/Users/ryx/NeuroPal-Inbox` (env `INBOX_DIR`) |
-| Router / MAC | Gateway `192.168.3.1`; Mini WiFi MAC `1c:f6:4c:3d:e9:3b` (for the DHCP reservation) |
+| Router | Gateway `192.168.3.1`; the Mini's Wi-Fi MAC is in System Settings → Wi-Fi (for the DHCP reservation) |
 | Serving | TWO pm2 processes since 2026-07-27. `http://<mini>:8081/` = the web app (`neuropal-web`, src/webServer.js, serves WEB_DIST) which PROXIES `/api`, `/healthz`, `/katex`, `/apk` → `http://<mini>:4000` (`neuropal-api`, API only — `GET /` there is now a 404 envelope). The proxy is what lets the web bundle hold ZERO URLs (see §5 Frontend data flow). `SERVE_WEB_FROM_API=true` restores the old one-process setup. |
 
 ## 4. Backend API contract (all under `/api`, port 4000)

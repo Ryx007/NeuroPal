@@ -126,5 +126,4 @@ so equations render exactly as typeset — see `docs/BRAIN.md` §5.
 - `NeuroPal-standalone.html` — the bundled offline web prototype (open in any
   browser)
 - `web-prototype-index.html` + `web-prototype-src/` — un-bundled prototype
-- `sample-backend-reference.zip` — the CRM backend used as a stylistic reference
 - `Project-Brief.txt` — empty PRD template
