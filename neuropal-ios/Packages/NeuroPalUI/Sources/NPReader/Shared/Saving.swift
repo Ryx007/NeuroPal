@@ -2,14 +2,17 @@ import Foundation
 import NPCore
 import WidgetKit
 
-/// When to save the reading position: 2 s after the reader stops moving,
-/// and at least every 15 s while it keeps moving (the voice reading on), so
-/// a long listen isn't lost if the app is closed.
+/// When to save: a moment after things stop changing, and at least every
+/// 15 s while they go on (the voice reading), so a long listen isn't lost if
+/// the app is closed.
 @MainActor
 final class SaveScheduler {
     var action: (@MainActor () async -> Void)?
+    private let quiet: Double
     private var task: Task<Void, Never>?
     private var since: Date?
+
+    init(quiet: Double) { self.quiet = quiet }
 
     func soon() {
         let now = Date()
@@ -21,7 +24,8 @@ final class SaveScheduler {
             return
         }
         task = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            guard let quiet = self?.quiet else { return }
+            try? await Task.sleep(for: .seconds(quiet))
             guard let self, !Task.isCancelled else { return }
             self.fire()
         }

@@ -1,33 +1,5 @@
 import Foundation
 import NPCore
-import Observation
-import SwiftUI
-
-/// Ask → reader: show the passage a citation points at. The reader puts
-/// this in the environment of the Ask panel it hosts.
-struct CitationJump {
-    let perform: @MainActor (Citation) -> Void
-}
-
-extension EnvironmentValues {
-    /// Set by the reader around its Ask panel; nil when Ask stands alone.
-    @Entry var npCitationJump: CitationJump? = nil
-}
-
-/// Hand-offs between the reader and Ask that outlive a view: a question
-/// started from a text selection, a citation to show when the reader opens.
-@MainActor
-@Observable
-final class ReaderInbox {
-    static let shared = ReaderInbox()
-
-    /// documentID → a question to send as soon as Ask shows that document.
-    var questions: [String: String] = [:]
-    /// documentID → a citation to show when the reader for it next opens.
-    var citations: [String: Citation] = [:]
-
-    private init() {}
-}
 
 /// Switches for screenshots and UI checks: this launch's arguments, in
 /// debug builds, and only in mock mode (`-NPMock 1`) — never on a real
@@ -35,12 +7,14 @@ final class ReaderInbox {
 enum ReaderLaunch {
     /// `-NPReadAloud 1`: start reading aloud (muted) when the reader opens.
     static var readAloud: Bool { DebugLaunch.mock && DebugLaunch.bool("NPReadAloud") }
-    /// `-NPReaderSheet chapters|options`: open that sheet over the reader.
-    static var sheet: String? { DebugLaunch.mock ? DebugLaunch.string("NPReaderSheet") : nil }
-    /// `-NPLibrarySearch <text>`: start the library with this search.
-    static var librarySearch: String? { DebugLaunch.mock ? DebugLaunch.string("NPLibrarySearch") : nil }
-    /// `-NPReaderMode pages`: open pdf documents on their original pages.
-    static var readerMode: String? { DebugLaunch.mock ? DebugLaunch.string("NPReaderMode") : nil }
-
-    static func isMock(_ api: any NeuroPalAPI) -> Bool { api is MockNeuroPalAPI }
+    /// `-NPReaderShow <what>`: a panel (contents, bookmarks, notes, search, display, light, focus, ask, study, recap, about, goTo, voice),
+    /// or skim, select, mark, pages, end: open with it showing.
+    static var show: String? { DebugLaunch.mock ? DebugLaunch.string("NPReaderShow") : nil }
+    /// `-NPReaderSettings <json>`: display options, as `ReaderSettings` stores them.
+    static var settings: String? { DebugLaunch.mock ? DebugLaunch.string("NPReaderSettings") : nil }
+    /// `-NPSearch <text>`: the library's or the reader's search, filled in.
+    static var search: String? { DebugLaunch.mock ? DebugLaunch.string("NPSearch") : nil }
+    /// `-NPLibraryView list|grid`, `-NPLibrarySelect 1`
+    static var libraryView: String? { DebugLaunch.mock ? DebugLaunch.string("NPLibraryView") : nil }
+    static var librarySelect: Bool { DebugLaunch.mock && DebugLaunch.bool("NPLibrarySelect") }
 }
