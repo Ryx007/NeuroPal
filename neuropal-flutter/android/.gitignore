@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+# The one exception: the key of the test builds, which is not a secret (see
+# signingConfigs in app/build.gradle.kts).
+!app/debug.keystore
