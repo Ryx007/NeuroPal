@@ -404,8 +404,6 @@ final class ReaderSession: Identifiable {
         return s
     }
 
-    var isScrolling: Bool { pageSettings.layout == .scroll }
-
     private func sendStyle() {
         guard let look else { return }
         // The type travels once: 60 to 300 KB.

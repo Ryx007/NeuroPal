@@ -66,7 +66,11 @@ public struct LibraryRootView: View {
         if let book = reading {
             book.close()
             if book.phase == .reading { model.wasRead(book.documentID, to: book.fraction) }
-            PageReserve.prepare()
+            // (not while the book slides away)
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                PageReserve.prepare()
+            }
         }
         let next = id.map { ReaderSession(documentID: $0, known: model.document($0), app: session, prefs: prefs) }
         next?.listensWhenOpen = nav.takeListen()
