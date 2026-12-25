@@ -31,13 +31,18 @@ const answer = (status, body) => (route) => route.fulfill({ status, contentType:
 const study = (page) => page.getByRole("complementary", { name: "Study" }).or(page.getByRole("dialog", { name: "Study" }));
 async function openStudy(page, tool) {
   const more = button(page, "More").first();
-  if (!(await more.isVisible())) await page.mouse.click(page.viewportSize().width / 2, page.viewportSize().height / 2); // the bars are put away
+  for (let i = 0; i < 3 && !(await more.isVisible()); i++) {
+    await page.mouse.click(page.viewportSize().width / 2, page.viewportSize().height / 2); // the bars are put away
+    await until(() => more.isVisible(), 1500);
+  }
   await more.click();
   await button(page.getByRole("dialog", { name: "More" }), "Study").click();
   await study(page).waitFor();
   if (tool) await pick(page, tool);
 }
 const pick = (page, tool) => study(page).getByRole("tab", { name: new RegExp(`^${tool}`) }).click();
+/** This document is open, with its words. */
+const opened = (page, title) => until(async () => (await page.title()).startsWith(title) && (await words(page).catch(() => [])).length > 0, 10000);
 /** What a screen reader was told, waiting a little for it. */
 const said = (page, re) => until(() => page.evaluate((src) => new RegExp(src).test([...document.querySelectorAll("[aria-live]")].map((n) => n.textContent).join(" | ")), re.source), 5000);
 /** The next call for this tool fails like that (the browser may ask first whether it may call). */
@@ -178,11 +183,11 @@ await part("tools", async () => {
     await soon(async () => (await count(panel, "What it is about")) === 1 && (await said(page, /Stopped\. Your summary wasn’t made/)), `${size}: Cancel stops, and keeps the earlier one`);
     wait.letGo();
     await page.evaluate((to) => window.history.pushState(null, "", to), `${new URL(WEB).pathname.replace(/\/$/, "")}/app/read/?doc=${OTHER}`);
-    await until(async () => (await words(page).catch(() => [])).length > 0 && (await page.title()).startsWith("Correlation"), 8000);
+    await opened(page, "Correlation");
     await openStudy(page, "Summary");
     await soon(async () => (await button(panel, "Make a summary").count()) === 1 && (await count(panel, "What it is about")) === 0, `${size}: another document starts empty`);
     await page.goBack();
-    await until(async () => (await page.title()).startsWith("Twelve"), 8000);
+    await opened(page, "Twelve");
     await openStudy(page, "Summary");
     await soon(async () => (await count(panel, "What it is about")) === 1, `${size}: and the first one still has its own`);
     await page.reload();

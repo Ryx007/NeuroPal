@@ -166,6 +166,23 @@ await part("place", async () => {
   await turning(page, () => page.keyboard.press("ArrowLeft"));
   await sleep(2000);
 
+  // The page goes in the very moment after a turn, and the server can't be
+  // reached: only what was written at once is left.
+  const w = await open(browser, { kept: false });
+  await show(w.page, PAPER);
+  await turning(w.page, () => w.page.keyboard.press("ArrowRight"));
+  const there = await pageMark(w.page);
+  await turning(w.page, () => w.page.keyboard.press("ArrowLeft"));
+  await w.context.route("**/progress", (r) => r.abort());
+  await w.page.evaluate(() => {
+    window.qaBefore = true;
+    addEventListener("message", (e) => e.data?.__npf?.reason === "turn" && setTimeout(() => location.reload()));
+  });
+  await w.page.keyboard.press("ArrowRight");
+  await until(() => w.page.evaluate(() => !window.qaBefore).catch(() => false), 8000);
+  check(await until(async () => (await pageMark(w.page).catch(() => "")) === there, 8000), "a page that goes right after a turn comes back to it", `${there} → ${await pageMark(w.page)}`);
+  await w.close();
+
   // Someone reads on elsewhere: the newer place wins, both on opening and on coming back.
   const later = (ms) => new Date(Date.now() + ms).toISOString();
   await api(`/documents/${PAPER}/progress`, { token, method: "PATCH", json: { progress: 0.6, lastWordIndex: 3000, lastPage: 8, at: later(1000) } });
@@ -308,6 +325,10 @@ await part("voice", async () => {
   check(await until(() => back.count(), 3000), "looking elsewhere offers the way back to the voice");
   await turning(page, () => back.click());
   check((await pageNumber(page)) < 5, "which leads back", await where(page));
+  const word = await phrase(page, 30, 3);
+  const box = await boxOf(page, word);
+  await page.mouse.click(box.x1 + 6, box.y1);
+  check(await until(async () => (await said()).at(-1).startsWith(word), 4000), "a click on a word sends it there", `“${word}”, said: ${(await said()).at(-1).slice(0, 40)}`);
 
   // Real words per minute: the pace of a voice is learned.
   await page.getByRole("button", { name: /^Speed/ }).click();
@@ -387,6 +408,10 @@ await part("panels", async () => {
   await side.getByRole("tab", { name: "Chapters" }).click();
   await turning(page, () => side.getByRole("button", { name: /^3 Chapter/ }).click());
   check((await pageNumber(page)) === 7, "a chapter leads to its page", await where(page));
+  check(await until(() => button(page, /^Back to page/).count(), 2000), "with the way back");
+  await turning(page, () => side.getByRole("button", { name: /^1 Chapter/ }).click());
+  check(await until(async () => (await button(page, /^Back to page/).count()) === 0, 2000), "which goes when one is back by oneself");
+  await turning(page, () => side.getByRole("button", { name: /^3 Chapter/ }).click());
   await page.keyboard.press("Escape");
   check(!(await side.count()) && (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Contents", "Escape closes it, and the focus is back on its button");
 
@@ -497,8 +522,40 @@ await part("phone", async () => {
   await page.touchscreen.tap(195, 380);
   await until(async () => !(await button(page, "Display options").count()), 3000);
   check(!(await button(page, "Display options").count()), "a tap on the page puts them away again");
+  await sleep(500); // (the tap's own click may still come: the page doesn't take it for another)
   check(Boolean(await turning(page, () => page.touchscreen.tap(375, 420))), "a tap at the right edge turns the page");
   check(Boolean(await turning(page, () => page.touchscreen.tap(14, 420))), "and at the left edge back");
+
+  // Listening: one tap still calls the controls, two on a word send the voice there.
+  const controls = () => button(page, "Display options").count();
+  const away = async () => {
+    if (await controls()) await page.touchscreen.tap(195, 380);
+    await until(async () => !(await controls()), 3000);
+    await sleep(500);
+  };
+  const said = () => page.evaluate(() => window.qaSaid().map((x) => x.text));
+  await button(page, "Listen").first().click();
+  await until(async () => (await said()).length > 0, 4000);
+  await away();
+  /** Some words well inside the page: at its sides a tap turns it. */
+  const inside = async () => {
+    for (let from = 25; from < 80; from++) {
+      const text = await phrase(page, from, 3);
+      const b = text && (await boxOf(page, text));
+      if (b && b.x1 > 100 && b.x1 < 270) return { text, x: b.x1 + 6, y: b.y1 };
+    }
+    throw new Error("no words in the middle of the page");
+  };
+  let to = await inside();
+  await page.touchscreen.tap(to.x, to.y);
+  check(await until(controls, 3000), "while listening, too, one tap brings the controls");
+  check(!(await said()).some((t) => t.startsWith(to.text)), "and the voice stays where it is");
+  await away();
+  to = await inside();
+  await page.touchscreen.tap(to.x, to.y);
+  await page.touchscreen.tap(to.x, to.y);
+  check(await until(async () => (await said()).some((t) => t.startsWith(to.text)), 4000), "two taps on a word send the voice there", `“${to.text}”, said: ${(await said()).at(-1).slice(0, 40)}`);
+  check(!(await controls()), "without the controls");
   noErrors(v, "phone");
   await v.close();
 });

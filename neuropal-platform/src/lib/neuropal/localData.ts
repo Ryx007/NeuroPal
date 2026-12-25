@@ -32,6 +32,8 @@ export const STUDY_DECKS_KEY = "np.app.studydecks.v1";
 
 /** Saved documents, places and marks (offline.ts), deleted here for the same reason. */
 export const OFFLINE_DB = "np-offline";
+/** …and the newest reading place, on this device or in this tab. */
+export const LAST_PLACE_KEY = "np.app.place.v1";
 
 type Forget = () => number | void;
 const forgetters = new Set<Forget>();
@@ -68,6 +70,7 @@ export const claimStore = {
 
 function forgetTab(): number {
   setClaimed(null);
+  writeRaw("session", LAST_PLACE_KEY, null);
   let stopped = 0;
   for (const fn of [...forgetters]) {
     try {
@@ -88,6 +91,7 @@ export function forgetLocalData(): number {
   sitStore.clear();
   forgetDay();
   writeRaw("local", STUDY_DECKS_KEY, null);
+  writeRaw("local", LAST_PLACE_KEY, null);
   try {
     indexedDB.deleteDatabase(OFFLINE_DB);
   } catch {

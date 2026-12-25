@@ -247,6 +247,11 @@ await part("pal", async () => {
   await task.fill("I want to die");
   await page.keyboard.press("Enter");
   await soon(async () => (await shows(page.getByRole("link", { name: "Call 112" }))) && sent.length === before, "a task that sounds like a crisis is never sent, and leads to people", () => sent.slice(before));
+  await page.route("**/api/pal/breakdown", answer(200, { steps: [], crisis: true, reply: "(the server’s careful words)" }));
+  await task.fill("sort out the evening");
+  await page.keyboard.press("Enter");
+  await soon(async () => (await page.getByText("(the server’s careful words)").count()) > 0 && (await page.getByRole("link", { name: "Call 112" }).count()) === 1, "one that the server recognises leads to them, too");
+  await page.unroute("**/api/pal/breakdown");
 
   await page.getByRole("tab", { name: "Brain dump" }).click();
   const thought = page.getByPlaceholder("A thought, a worry, a to-do");
@@ -346,6 +351,38 @@ await part("library", async () => {
   check(await until(async () => (await renamed.count()) === 0, 6000), "and then it is gone");
   noErrors(v, "library");
   await v.close();
+
+  // The type of a made-up cover gets smaller until its longest word fits.
+  const LONG = ["Hong–Ou–Mandel interference, revisited", "Quantenelektrodynamik für Anfänger", "MMMMMMMM WWWWWWWW", "Photoelektronenspektroskopie", "A light word", "scan_0042_final.djvu"];
+  for (const look of ["signal", "classic"]) {
+    const c = await open(browser, { size: "phone", look });
+    await c.page.route(/\/api\/documents(\?.*)?$/, async (route) => {
+      const r = await route.fetch();
+      const list = await r.json();
+      await route.fulfill({ response: r, json: LONG.map((title, i) => ({ ...list[i % list.length], _id: `${i}`.repeat(24), id: undefined, title, hasCover: false, readingProgress: 0 })) });
+    });
+    await c.page.goto(`${WEB}/app/library/`);
+    await until(async () => (await c.page.locator("li [aria-hidden] b").count()) === LONG.length, 8000);
+    await c.page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const broken = await c.page.evaluate(() => {
+      const out = [];
+      for (const b of document.querySelectorAll("li [aria-hidden] b")) {
+        const text = b.firstChild;
+        for (const m of text.data.matchAll(/[^\s\-–—/]+/g)) {
+          const r = document.createRange();
+          r.setStart(text, m.index);
+          r.setEnd(text, m.index + m[0].length);
+          const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+          if (lines.size > 1) out.push(m[0]);
+        }
+        if (b.scrollWidth > b.clientWidth + 1) out.push(`cut: ${text.data}`);
+      }
+      return { covers: document.querySelectorAll("li [aria-hidden] b").length, out };
+    });
+    check(broken.covers === LONG.length && broken.out.length === 0, `${look}: no word on a cover is broken`, broken);
+    await c.page.screenshot({ path: `${OUT}/covers-${look}.png` });
+    await c.close();
+  }
 
   const p = await open(browser, { size: "phone" });
   await p.page.goto(`${WEB}/app/library/`);

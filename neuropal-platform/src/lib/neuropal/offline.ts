@@ -9,7 +9,8 @@
 // here is best effort: no database (a private window, storage refused) means
 // the app works as if nothing was saved.
 import { sessionKept } from "@/lib/api";
-import { OFFLINE_DB, onForget } from "./localData";
+import { readRaw, writeRaw } from "@/lib/store";
+import { LAST_PLACE_KEY, OFFLINE_DB, onForget } from "./localData";
 import { currentAccount, personalOpen } from "./owner";
 import { prefsStore } from "./prefs";
 import type { Annotation } from "./reader/core";
@@ -34,12 +35,20 @@ export interface SavedDocument {
   pinned?: boolean;
 }
 
-/** One file of a book: a chapter, a style sheet, a picture, a font. */
+/** One file of a book: a chapter, a style sheet, a picture, a font. (Bytes: a private window in Safari can't keep Blobs.) */
 export interface SavedFile {
   id: string;
   path: string;
   type: string;
-  data: string | Blob;
+  data: string | ArrayBuffer;
+}
+
+/** The picture of a cover; without data the document has none. */
+export interface SavedCover {
+  id: string;
+  stamp: string;
+  type: string;
+  data: ArrayBuffer | null;
 }
 
 export interface SavedPlace {
@@ -256,12 +265,36 @@ export async function clearSaved(): Promise<void> {
 
 // ---- the rest -------------------------------------------------------------------------
 
-export const savedPlace = (id: string) => read<SavedPlace>("places", id);
+// The database writes in several steps, and a page that is being closed or
+// loaded anew doesn't get to the last one. So the newest place is also written
+// in one: on this device, or in this tab only when nothing is to stay here.
+const area = () => (offlineOn() ? "local" : "session");
+
+function lastPlace(): SavedPlace | null {
+  try {
+    const p = JSON.parse(readRaw(area(), LAST_PLACE_KEY) ?? "null") as SavedPlace | null;
+    return p && typeof p.id === "string" && typeof p.at === "string" && Number.isFinite(p.position) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+const newer = (a: SavedPlace | null, b: SavedPlace | null) => (a && b ? (a.at > b.at ? a : b) : (a ?? b));
+
+export async function savedPlace(id: string): Promise<SavedPlace | null> {
+  const last = lastPlace();
+  return newer(last?.id === id ? last : null, await read<SavedPlace>("places", id));
+}
 export const savePlace = (p: SavedPlace) => write("places", p);
+/** The place in the document that is open: it holds even if the page is gone a moment later. */
+export function rememberPlace(p: SavedPlace) {
+  if (personalOpen()) writeRaw(area(), LAST_PLACE_KEY, JSON.stringify(p));
+  void savePlace(p);
+}
 export const savedMarks = (id: string) => read<SavedMarks>("marks", id);
 export const saveMarks = (m: SavedMarks) => write("marks", m);
-export const savedCover = (id: string) => read<{ id: string; stamp: string; blob: Blob | null }>("covers", id);
-export const saveCover = (id: string, stamp: string, blob: Blob | null) => write("covers", { id, stamp, blob });
+export const savedCover = (id: string) => read<SavedCover>("covers", id);
+export const saveCover = (c: SavedCover) => write("covers", c);
 /** The library as this device saw it last; before it ever did, the documents kept here. */
 export async function savedList(): Promise<NPDocument[] | null> {
   const list = await read<NPDocument[]>("values", "list");
@@ -281,7 +314,10 @@ export async function unsent(): Promise<{ places: SavedPlace[]; marks: SavedMark
       asked<SavedPlace[]>(tx.objectStore("places").getAll()),
       asked<SavedMarks[]>(tx.objectStore("marks").getAll()),
     ]);
-    return { places: (places ?? []).filter((p) => p.unsent), marks: (marks ?? []).filter((m) => m.dirty.length > 0) };
+    const last = lastPlace();
+    const all = new Map((places ?? []).map((p) => [p.id, p]));
+    if (last) all.set(last.id, newer(last, all.get(last.id) ?? null) ?? last);
+    return { places: [...all.values()].filter((p) => p.unsent), marks: (marks ?? []).filter((m) => m.dirty.length > 0) };
   } catch {
     return { places: [], marks: [] };
   }
