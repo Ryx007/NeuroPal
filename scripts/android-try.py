@@ -48,10 +48,13 @@ def screen():
         raw = adb("exec-out", "uiautomator dump /dev/tty", wait=40)
         i, j = raw.find("<?xml"), raw.rfind("</hierarchy>")
         if i >= 0 and j > i:
-            out = []
+            out, fields = [], 0
             for n in ET.fromstring(raw[i : j + 12]).iter("node"):
                 b = [int(v) for v in re.findall(r"-?\d+", n.get("bounds", ""))]
                 words = " ".join(filter(None, [n.get("content-desc"), n.get("text"), n.get("hint")])).strip()
+                if n.get("class", "").endswith("EditText"):  # the dump leaves out a field's hint
+                    fields += 1
+                    words += f" (field {fields})"
                 if words and len(b) == 4 and b[2] > b[0] and b[3] > b[1]:
                     out.append((words, ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2), n.get("clickable") == "true"))
             return out
@@ -82,6 +85,12 @@ def find(pattern, wait=12, need=True):
     end = time.time() + wait
     while True:
         seen = screen()
+        if any("isn't responding" in s[0] for s in seen):  # the emulator's own programs, while it wakes up
+            shell("input keyevent 4" if not any(s[0] == "Wait" for s in seen) else "input tap %d %d" % next(s[1] for s in seen if s[0] == "Wait"))
+            time.sleep(4)
+            start()
+            time.sleep(3)
+            continue
         hits = [s for s in seen if re.search(pattern, s[0], re.I)]
         if hits:
             best = [h for h in hits if re.fullmatch(pattern, h[0], re.I)] or hits
@@ -156,17 +165,22 @@ def step(name):
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
 shell("settings put system screen_off_timeout 1800000; settings put system accelerometer_rotation 0; settings put system user_rotation 0")
 say(adb("install", "-r", "-g", APK, wait=300).strip() or "the install gave no answer")
+time.sleep(25)  # the emulator is busy with itself after starting
 adb("logcat", "-c")
 start()
 
 
 @step("sign in")
 def _():
-    if not find(r"sign in.*", 60):
+    first = find(r"sign in.*|skip the first steps", 60)
+    if first and re.match("skip", first[0], re.I):
+        shot("00-first-steps")
+        tap(r"skip the first steps")
+    if not find(r"sign in.*", 20):
         return
     shot("01-signin")
-    type_in(r"email.*", EMAIL)
-    type_in(r"password.*", PASSWORD)
+    type_in(r"email.*|.*\(field 1\)", EMAIL)
+    type_in(r"password.*|.*\(field 2\)", PASSWORD)
     shell("input keyevent 66")
     time.sleep(2)
     if find(r"password.*", 1, need=False):

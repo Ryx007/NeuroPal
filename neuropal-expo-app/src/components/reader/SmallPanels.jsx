@@ -5,7 +5,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { useMinute } from "../../hooks/useMinute";
 import { durationText, wordsLeftInBook } from "../../reader-core/index";
 import { savedDocument } from "../../reader/offline";
-import { dayText, languageName, typeLabel } from "../../reader/words";
+import { counted, dayText, languageName, typeLabel } from "../../reader/words";
 import { setSpeakEquations, setVoice, setWpm } from "../../store/slices/uiSlice";
 import { openCalm } from "../calm/calm";
 import { Button, Choices, Field, Row, Rows, T, withAlpha } from "../primitives";
@@ -260,7 +260,7 @@ export function AboutPanel() {
     ["Author", book?.author],
     ["Kind", typeLabel(doc.type)],
     ["Language", book && languageName(book.lang)],
-    ["Length", words ? `${book ? `${book.pages.count.toLocaleString("en")} pages, ` : ""}${words.toLocaleString("en")} words` : ""],
+    ["Length", [book ? counted(book.pages.count, "page") : "", words ? counted(words, "word") : ""].filter(Boolean).join(", ")],
     ["You are on", book && placeText(book, position)],
     ["Left to read", book && durationText(wordsLeftInBook(book.timeline, position), wpm)],
     ["Added", dayText(doc.createdAt)],

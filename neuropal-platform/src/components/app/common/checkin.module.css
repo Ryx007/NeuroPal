@@ -99,7 +99,7 @@
 
 @container (min-width: 20rem) {
   .words {
-    grid-template-columns: 1fr 1fr minmax(max-content, 1fr);
+    grid-template-columns: 1fr max-content minmax(max-content, 1fr);
     gap: 0.25rem;
   }
 }

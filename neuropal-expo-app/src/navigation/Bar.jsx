@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 
 import { openCalm } from "../components/calm/calm";
 import { Pal } from "../components/pal/Pal";
 import { minutesLeft } from "../components/pal/sitControl";
-import { Icon, T, withAlpha } from "../components/primitives";
+import { Icon, Press, T, withAlpha } from "../components/primitives";
 import { BAR, BAR_SLIM, RAIL, SIDEBAR, useLayout } from "../theme/layout";
 import { usePalette } from "../theme/ThemeProvider";
 
@@ -120,7 +120,7 @@ function Item({ label, accessibilityLabel, picture, on = false, ink, onPress }) 
   const radius = signal ? palette.shape.radiusControl : 24;
   const color = ink || (on ? palette.selectedInk : palette.onSurface);
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       accessibilityRole="tab"
       accessibilityState={{ selected: on }}
@@ -155,6 +155,6 @@ function Item({ label, accessibilityLabel, picture, on = false, ink, onPress }) 
       <Text numberOfLines={1} maxFontSizeMultiplier={phone ? 1.25 : 1.4} style={{ color, fontFamily: on ? palette.fonts.bodyBold : palette.fonts.bodySemi, fontSize: desktop ? 16 : 13, lineHeight: desktop ? 22 : 18 }}>
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }

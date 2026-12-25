@@ -48,6 +48,29 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("the tap that leaves skim mode is not a tap on the page below", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(5), textChapter(6)]);
+      await page.evaluate(() => {
+        const push = window.events.push;
+        window.events.push = function (e) {
+          if (e.type === "leaveSkim") window.view.receive({ type: "skim", on: false });
+          return push.call(this, e);
+        };
+      });
+      await say(page, { type: "skim", on: true, top: 60, bottom: 160 });
+      await page.waitForTimeout(300);
+      await page.touchscreen.tap(195, 320);
+      await page.waitForTimeout(500);
+      assert.equal((await eventsOf(page, "leaveSkim")).length, 1);
+      assert.equal((await eventsOf(page, "tap")).length, 0);
+      // Afterwards the page takes taps again.
+      await page.touchscreen.tap(195, 320);
+      await page.waitForTimeout(300);
+      assert.equal((await eventsOf(page, "tap")).length, 1);
+      await page.context().close();
+    });
+
     test("a word said just as the page is turned by hand doesn't take it back", async () => {
       const page = await fresh();
       await read(page, [textChapter(20), textChapter(3)]);

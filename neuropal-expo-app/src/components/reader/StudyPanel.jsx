@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { useSelector } from "react-redux";
 
 import { copyText } from "../../reader/device";
@@ -7,7 +7,7 @@ import { chooseOption, chooseTool, make, quizFrom, reveal, stopMaking, useStudy 
 import { announce } from "../../services/announce";
 import { usePalette } from "../../theme/ThemeProvider";
 import { MarkdownBlocks } from "../notes/markdownPreview";
-import { Button, Choices, Rows, T, withAlpha } from "../primitives";
+import { Button, Choices, Press, Rows, T, withAlpha } from "../primitives";
 import Toast from "../toast";
 import { Sources } from "./AskPanel";
 import { Tabs } from "./controls";
@@ -48,7 +48,7 @@ export function StudyPanel({ onGo }) {
   const cite = async (source) => {
     if (await r.cite(source)) onGo();
   };
-  const copy = async () => Toast.show((await copyText(result.text)) ? { text1: "Copied" } : { type: "error", text1: "Copying doesn’t work here" });
+  const copy = async (text) => Toast.show((await copyText(text)) ? { text1: "Copied" } : { type: "error", text1: "Copying doesn’t work here" });
 
   return (
     <View>
@@ -71,8 +71,8 @@ export function StudyPanel({ onGo }) {
           </View>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-            <Button kind={has ? "quiet" : "main"} label={has ? "Make a new one" : error ? "Try again" : FIRST[tool]} disabled={Boolean(unavailable)} onPress={() => make(id, tool, title)} />
-            {result ? <Button kind="plain" icon="content-copy" label="Copy" onPress={copy} /> : null}
+            <Button kind={has ? "quiet" : "main"} label={has ? (tool === "flashcards" ? "Make new ones" : "Make a new one") : error ? "Try again" : FIRST[tool]} disabled={Boolean(unavailable)} onPress={() => make(id, tool, title)} />
+            {result ? <Button kind="plain" icon="content-copy" label="Copy" onPress={() => copy(result.text)} /> : null}
           </View>
         )}
         {error ? (
@@ -137,7 +137,7 @@ function Cards({ cards }) {
   return (
     <View style={{ gap: 12 }}>
       <T as="note">{`${known} known, ${left.length} to go`}</T>
-      <Pressable
+      <Press
         onPress={() => setTurned(!turned)}
         accessibilityRole="button"
         accessibilityLabel={turned ? `Answer: ${card.back}` : `Question: ${card.front}`}
@@ -146,7 +146,7 @@ function Cards({ cards }) {
       >
         <T as="note">{turned ? "Answer" : "Question"}</T>
         <MarkdownBlocks markdown={turned ? card.back : card.front} palette={palette} fontSize={17} />
-      </Pressable>
+      </Press>
       {turned ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           <Button kind="quiet" label="Again" accessibilityHint="Shows this card again later" onPress={() => answer(false)} />

@@ -95,6 +95,7 @@ function assertVersion4(s) {
   assert.equal(s.home.sync.gen, 3);
   assert.deepEqual(s.library.docs.map((d) => [d.title, d.readingProgress]), [["Squeezed light", 0.4]]);
   assert.equal(s.reader.messages[0].answer, "Because.");
+  assert.deepEqual([s.reader.settings.font, s.reader.settings.size, s.reader.settings.lineHeight], ["atkinson", 24, 1.9]);
   assert.equal(s.focus.workMin, 40);
   assert.equal(s.reminders.items[0].title, "Evening meds");
   assert.equal(s.flashcards.byDoc.d1.cards.length, 1);

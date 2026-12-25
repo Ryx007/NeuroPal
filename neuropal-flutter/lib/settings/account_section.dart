@@ -1,13 +1,12 @@
 // Settings → Account: who is signed in on the current server, and Sign out.
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../auth/auth_controller.dart';
 import '../data/server_address.dart';
-import '../reader/reader_controller.dart';
+import '../reader/reader_host.dart';
+import '../services.dart';
 import '../theme/np_style.dart';
 import '../widgets/np_buttons.dart';
 import 'settings_section.dart';
@@ -15,13 +14,14 @@ import 'settings_section.dart';
 class AccountSection extends StatelessWidget {
   const AccountSection({super.key});
 
-  /// Stops listening and saves the resume point while the session still
-  /// works, then forgets the session (the app shows sign-in).
+  /// The open document sends its place while the session still works; then
+  /// what the person reads leaves this phone.
   static Future<void> _signOut(BuildContext context) async {
-    final reader = context.read<ReaderController>();
-    final auth = context.read<AuthController>();
-    unawaited(reader.close());
-    await auth.signOut();
+    final services = context.read<AppServices>();
+    final shelf = services.shelf;
+    context.read<ReaderHost>().close();
+    await services.auth.signOut();
+    await shelf?.leave();
   }
 
   @override

@@ -47,6 +47,7 @@ import { copyText, onKey, onVoiceCommand, setScreen, showVoice, watchKeys } from
 import { keepOffline } from "./keep";
 import { Marks } from "./marks";
 import { savedDocument, savedManifest, savedPlace, savedText, savePlace, touchDocument } from "./offline";
+import { samePerson } from "./person";
 import { changeSettings, fontFor, pageLook, readerSettings } from "./settings";
 import { failureWords, isPreparing } from "./words";
 
@@ -112,6 +113,7 @@ export class ReaderSession {
   constructor(id) {
     this.id = id;
     this.n = made += 1; // a document opened again is another session
+    this.same = samePerson();
     this.state = START;
     this.listeners = new Set();
     this.life = new AbortController();
@@ -796,6 +798,7 @@ export class ReaderSession {
     const body = { ...(sent.at ? { ...this.placeBody(), at: sent.at } : {}), ...(sent.seconds ? { timeSpentSec: Math.min(600, sent.seconds) } : {}) };
     try {
       const answer = await saveProgress(this.id, body);
+      if (!this.same()) return;
       this.placeFails = 0;
       this.place = placeSent(this.place, sent, placeFromSession(answer, this.kind(), packPosition));
       this.keepPlace();
@@ -1053,6 +1056,7 @@ export class ReaderSession {
     this.set({ asking: question, askError: null });
     try {
       const r = await askReaderQuestion({ documentId: this.id, question: quote && !explain ? `About this passage: “${quote}”\n\n${question}` : question, excerpt: quote, kind: explain ? "explain" : "" });
+      if (!this.same()) return;
       appStore.dispatch(addAnswer({ id: uuid(), documentId: this.id, question, answer: r.answer, sources: r.citations || [], at: nowIso(), ...(r.crisis ? { crisis: true } : {}) }));
       this.set({ asking: null, quote: "" });
       announce("The answer is here.");

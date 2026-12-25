@@ -332,9 +332,11 @@ another client's field.
 
 **Whose day it is.** The local day remembers the account it last synced
 with. A day that has never synced (made while signed out) joins the first
-account that signs in. A day last synced as account A is cleared (with its
-stored `gen`) before anything is synced as account B, so one person's
-check-ins never reach another person's account.
+account that signs in. A day last synced as account A is put away under A's
+name (with its stored `gen`) before anything is synced as account B, and comes
+back when A signs in again; a client that has no place for it clears it. One
+person's check-ins never reach another person's account, and changing accounts
+never destroys what wasn't synced yet.
 
 **When to sync.** Only while signed in and with "Keep my day in sync" on
 (Settings, on by default):

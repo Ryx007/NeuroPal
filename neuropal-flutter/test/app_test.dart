@@ -9,14 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:neuropal/app.dart';
-import 'package:neuropal/reader/karaoke_text.dart';
-import 'package:neuropal/reader/reader_controller.dart';
+import 'package:neuropal/reader/reader_host.dart';
+import 'package:neuropal/reader/reader_screen.dart';
 import 'package:neuropal/services.dart';
 import 'package:neuropal/theme/np_style.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fakes.dart';
+import 'helpers/reading.dart';
 
 late FakeSpeechEngine engine;
 
@@ -40,7 +41,12 @@ Future<AppServices> boot(
     httpClient: client ?? offlineBackend(),
     sessions: signedIn(),
   );
-  await tester.pumpWidget(NeuroPalApp(services: services));
+  await tester.pumpWidget(
+    NeuroPalApp(
+      services: services,
+      readingPage: (session, _) => FakeReadingPage(session: session),
+    ),
+  );
   await tester.pumpAndSettle();
   return services;
 }
@@ -108,77 +114,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('demo library: open, play with karaoke sync, pause saves', (
+  testWidgets('demo library: open, listen, pause: the place is kept', (
     tester,
   ) async {
     final services = await boot(tester, prefs: {'np.demoMode': true});
     await openLibrary(tester);
-    expect(find.text('Demo library (offline)'), findsOneWidget);
-    expect(
-      find.text('Correlation plenoptic imaging: the basics'),
-      findsOneWidget,
-    );
-
     await tester.tap(find.text('Correlation plenoptic imaging: the basics'));
     await tester.pumpAndSettle();
-    expect(find.byType(KaraokeParagraph), findsWidgets);
-    // The display equation is further down: scroll the text to it.
-    await tester.scrollUntilVisible(
-      find.byType(EquationCard),
-      400,
-      scrollable: mainList(),
-    );
-    expect(find.byType(EquationCard), findsOneWidget);
+    expect(find.byType(ReaderScreen), findsOneWidget);
 
-    // Play: the engine gets the first chunk; equations are "equation".
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded).first);
-    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Listen'));
+    await tester.pumpAndSettle();
     expect(engine.spoken, hasLength(1));
     // (the heading ends in "?", so no pause full stop is added)
     expect(engine.last, startsWith('Why plenoptic imaging? A conventional'));
     expect(engine.last, contains(' equation '));
     expect(engine.last, isNot(contains(r'$')));
-    expect(engine.rate, isNotNull);
-    expect(engine.pitch, 1.0); // Natural
 
     // The engine reports the range of word 4, "conventional" (chars 25–37).
     engine
       ..fireStart()
       ..fireRange(25, 37);
     await tester.pump();
-    final controller = tester
-        .element(find.byType(Scaffold).first)
-        .read<ReaderController>();
-    expect(controller.cursor.index, 4);
-    expect(controller.playing, isTrue);
-
-    await tester.tap(find.byIcon(Icons.pause_rounded).first);
-    await tester.pump();
-    expect(controller.playing, isFalse);
-    final saved = await services.shelf!.place('demo-cpi-basics');
-    expect(saved!.position, 4);
-
-    // Skip forward moves the cursor to the next paragraph.
-    await tester.tap(find.byIcon(Icons.fast_forward_rounded));
-    await tester.pump();
-    expect(controller.cursor.index, greaterThan(4));
-  });
-
-  testWidgets('Ask in demo mode explains why it cannot answer', (tester) async {
-    await boot(tester, prefs: {'np.demoMode': true});
-    await openLibrary(tester);
-    final spad = find.text('Single-photon avalanche diodes in brief');
-    await tester.scrollUntilVisible(spad, 300, scrollable: mainList());
-    await tester.pump();
-    await tester.tap(spad);
+    final host = tester.element(find.byType(Scaffold).first).read<ReaderHost>();
+    expect(host.session!.position.value, 4);
+    await tester.tap(find.bySemanticsLabel('Pause'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ask'));
+    expect(host.session!.isSpeaking, isFalse);
+    expect((await services.shelf!.place('demo-cpi-basics'))!.position, 4);
+
+    // Ask has nobody to answer here, and says so.
+    host.session!.onOpen!('ask');
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'What is dead time?');
-    await tester.tap(find.text('Send'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('demo library is only on this phone'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.textContaining('Turn off the demo library'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('both skins render; switching in Settings applies + saves', (
@@ -226,7 +195,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Correlation plenoptic imaging: the basics'));
     await tester.pumpAndSettle();
-    expect(find.byType(KaraokeParagraph), findsWidgets);
+    expect(find.byType(ReaderScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 }

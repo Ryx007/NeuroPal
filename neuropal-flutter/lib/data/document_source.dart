@@ -47,6 +47,15 @@ abstract class DocumentSource {
   Future<List<Annotation>> syncMarks(String id, List<Annotation> items);
 
   Future<AskAnswer> ask(String id, String question) => _none();
+
+  /// Earlier questions and answers, the oldest first.
+  Future<List<ChatLine>> chat(String id) async => const [];
+
+  /// Something to study with, written from the document: [tool] is the
+  /// route ("summarize", "quiz", "cheatsheet", "explain").
+  Future<AskAnswer> study(String id, String tool, Map<String, Object?> body) =>
+      _none();
+  Future<List<Flashcard>> flashcards(String id, int count) => _none();
   Future<Recap> recap(String id, {required int chapter, required int word}) =>
       _none();
   Future<BookHits> searchBook(String id, String query) => _none();
@@ -194,6 +203,9 @@ class ApiDocumentSource extends DocumentSource {
   /// Answers come from a model, which takes its time.
   static const _aiTimeout = Duration(seconds: 180);
 
+  /// A model at home takes minutes for a whole quiz.
+  static const _studyTimeout = Duration(minutes: 5);
+
   @override
   Future<AskAnswer> ask(String id, String question) async => AskAnswer.fromJson(
     _map(
@@ -205,6 +217,60 @@ class ApiDocumentSource extends DocumentSource {
       ),
     ),
   );
+
+  @override
+  Future<List<ChatLine>> chat(String id) async {
+    final json = await backend.getJson(_path(id, '/chat'), server: server);
+    return [
+      if (json is List)
+        for (final m in json)
+          if (m is Map && (m['role'] == 'user' || m['role'] == 'assistant'))
+            (
+              question: m['role'] == 'user',
+              answer: AskAnswer.fromJson({
+                'answer': m['content'],
+                'citations': m['citations'],
+              }),
+            ),
+    ];
+  }
+
+  Future<Map<String, Object?>> _write(
+    String id,
+    String tool,
+    Map<String, Object?> body,
+  ) async => _map(
+    await backend.postJson(
+      _path(id, '/$tool'),
+      body,
+      server: server,
+      timeout: _studyTimeout,
+    ),
+  );
+
+  @override
+  Future<AskAnswer> study(
+    String id,
+    String tool,
+    Map<String, Object?> body,
+  ) async {
+    final made = AskAnswer.fromJson(await _write(id, tool, body));
+    if (made.answer.trim().isEmpty) {
+      throw const ApiException('The answer came back empty.', status: 502);
+    }
+    return made;
+  }
+
+  @override
+  Future<List<Flashcard>> flashcards(String id, int count) async {
+    final cards = flashcardsFrom(
+      (await _write(id, 'flashcards', {'count': count}))['cards'],
+    );
+    if (cards.isEmpty) {
+      throw const ApiException('No cards came back.', status: 502);
+    }
+    return cards;
+  }
 
   @override
   Future<Recap> recap(

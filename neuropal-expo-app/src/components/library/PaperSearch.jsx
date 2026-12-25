@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 
 import { looksLikeOwnCrisis } from "../../services/crisis";
+import { samePerson } from "../../reader/person";
 import { importPaperApi, searchPapersApi } from "../../services/network";
 import { appStore } from "../../store";
 import { addDocument } from "../../store/slices/librarySlice";
@@ -41,8 +42,11 @@ export function PaperSearch({ onAdded }) {
   };
   const add = async (paper) => {
     setAdding(paper.id);
+    const same = samePerson();
     try {
-      appStore.dispatch(addDocument(await importPaperApi(paper)));
+      const doc = await importPaperApi(paper);
+      if (!same()) return;
+      appStore.dispatch(addDocument(doc));
       Toast.show({ type: "success", text1: "Added to your library", text2: paper.title });
       onAdded();
     } catch (e) {

@@ -4,7 +4,7 @@ import { useDispatch } from "react-redux";
 
 import { forgetDocument, savedDocument } from "../../reader/offline";
 import { openNow } from "../../reader/session";
-import { ago, authorOf, dayText, docFacts, typeLabel } from "../../reader/words";
+import { ago, authorOf, counted, dayText, docFacts, typeLabel } from "../../reader/words";
 import { deleteDocument, renameDocument } from "../../services/network";
 import { clearDeck } from "../../store/slices/flashcardsSlice";
 import { removeDocument, updateDocument } from "../../store/slices/librarySlice";
@@ -99,7 +99,7 @@ function Details({ open, onClose, doc, wpm }) {
     ["Title", doc.title],
     ["Author", authorOf(doc)],
     ["Kind", typeLabel(doc.type)],
-    ["Length", [doc.pageCount ? `${doc.pageCount} pages` : "", doc.wordCount ? `${doc.wordCount.toLocaleString("en")} words` : ""].filter(Boolean).join(", ")],
+    ["Length", [doc.pageCount ? counted(doc.pageCount, "page") : "", doc.wordCount ? counted(doc.wordCount, "word") : ""].filter(Boolean).join(", ")],
     ["Reading", facts.failed || facts.line],
     ["Last read", ago(doc.lastReadAt)],
     ["Added", dayText(doc.createdAt)],
@@ -147,7 +147,7 @@ function Delete({ open, onClose, docs, onDeleted }) {
     }
     setBusy(false);
     if (failed) Toast.show({ type: "error", text1: gone ? `${gone} of ${docs.length} deleted` : "Nothing was deleted", text2: failed.message });
-    else Toast.show({ text1: one ? `“${docs[0].title}” is deleted` : `${docs.length} documents are deleted` });
+    else Toast.show({ text1: one ? `“${docs[0].title}” is deleted` : `${counted(docs.length, "document")} are deleted` });
     onClose();
     onDeleted();
   };

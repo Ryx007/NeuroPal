@@ -109,7 +109,7 @@ class _CalmScreenState extends State<CalmScreen> {
     final last = _step == kCalmSteps.length - 1;
 
     final body = ListView(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
         Center(
           child: ConstrainedBox(

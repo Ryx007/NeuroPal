@@ -15,13 +15,8 @@ const initialState = {
   // { en: "…", it: "…" }. A language that isn't here has the phone's own voice.
   voices: {},
 
-  // From version 4, still read, never set: how the page looked (src/reader/settings.js
-  // goes by it until something is changed there), and one voice for every language
-  // (VoicePicker puts it under its own).
-  readerFont: "inter",
-  fontSize: 20,
-  lineSpacing: 1.7,
-  readerMargin: 24,
+  // From version 4, never set: one voice for every language, until it is known
+  // which one it speaks (src/reader/start.js).
   voiceId: null,
 };
 

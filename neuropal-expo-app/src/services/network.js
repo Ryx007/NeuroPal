@@ -405,8 +405,8 @@ export function chapterBase(id, href, ticket) {
 }
 
 /** A text file of a book (a chapter, a style sheet), exactly as it is. */
-export const getBookText = (id, href, signal) =>
-  ask("get", `documents/${seg(id)}/epub/${bookPath(href)}`, { signal, timeout: 30000, responseType: "text", transformResponse: [(d) => d] });
+export const getBookText = (id, href) =>
+  ask("get", `documents/${seg(id)}/epub/${bookPath(href)}`, { timeout: 30000, responseType: "text", transformResponse: [(d) => d] });
 
 // ---- Day sync (docs/DAY-SYNC.md) --------------------------------------------
 // Used by services/daySync.js, which needs the HTTP status to decide what to

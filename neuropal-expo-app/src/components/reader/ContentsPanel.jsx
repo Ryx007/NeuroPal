@@ -1,10 +1,10 @@
 import { memo, useMemo, useRef, useState } from "react";
-import { FlatList, Platform, Pressable, View } from "react-native";
+import { FlatList, Platform, View } from "react-native";
 
 import { HIGHLIGHTS, pageLabelAt } from "../../reader-core/index";
 import { usePalette } from "../../theme/ThemeProvider";
 import { shareText } from "../../utils/shareFile";
-import { Button, Icon, IconButton, Row, T, withAlpha } from "../primitives";
+import { Button, Icon, IconButton, Press, Row, T, withAlpha } from "../primitives";
 import { Tabs } from "./controls";
 import { Colour, Dot } from "./SelectionBar";
 import { usePageColours, useReader, useReading } from "./useReader";
@@ -86,7 +86,7 @@ const Chapter = memo(function Chapter({ row, here, read, onPress }) {
   const palette = usePalette();
   const ink = here ? palette.selectedInk : palette.onSurface;
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       disabled={row.position === null}
       accessibilityRole="button"
@@ -112,7 +112,7 @@ const Chapter = memo(function Chapter({ row, here, read, onPress }) {
       <T as="note" style={{ color: here ? ink : palette.onSurfaceVariant }}>
         {row.page}
       </T>
-    </Pressable>
+    </Press>
   );
 });
 

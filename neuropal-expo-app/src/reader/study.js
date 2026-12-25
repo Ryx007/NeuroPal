@@ -5,18 +5,21 @@
 import { useSyncExternalStore } from "react";
 
 import Toast from "../components/toast";
+import { announce } from "../services/announce";
 import { requestFlashcards, requestStudyMaterial } from "../services/network";
 import { appStore } from "../store";
 import { setDeck } from "../store/slices/flashcardsSlice";
+import { openNow } from "./session";
 
 const EMPTY = { tool: "summary", options: { depth: "intuitive", questions: 10, difficulty: "mixed", cards: 15 }, summary: {}, quiz: {}, cheatsheet: {}, flashcards: {} };
 const NAMES = { summary: "summary", quiz: "quiz", cheatsheet: "cheat sheet", flashcards: "flashcards" };
 
 const documents = new Map();
 const listeners = new Set();
-const get = (id) => documents.get(id) ?? EMPTY;
+/** What was made from a document. */
+export const studyOf = (id) => documents.get(id) ?? EMPTY;
 function set(id, patch) {
-  documents.set(id, { ...get(id), ...patch });
+  documents.set(id, { ...studyOf(id), ...patch });
   listeners.forEach((fn) => fn());
 }
 const subscribe = (fn) => {
@@ -24,25 +27,25 @@ const subscribe = (fn) => {
   return () => listeners.delete(fn);
 };
 export const useStudy = (id) => {
-  const now = () => get(id);
+  const now = () => studyOf(id);
   return useSyncExternalStore(subscribe, now, now);
 };
 
 export const chooseTool = (id, tool) => set(id, { tool });
-export const chooseOption = (id, option) => set(id, { options: { ...get(id).options, ...option } });
+export const chooseOption = (id, option) => set(id, { options: { ...studyOf(id).options, ...option } });
 /** Which answers of the quiz are shown. */
-export const reveal = (id, shown) => set(id, { quiz: { ...get(id).quiz, shown } });
+export const reveal = (id, shown) => set(id, { quiz: { ...studyOf(id).quiz, shown } });
 
 const stops = new Map();
 export const stopMaking = (id, tool) => stops.get(`${id} ${tool}`)?.abort();
 
 /** One tool's slot: { busy, error, result: { text, sources }, shown }. The earlier result stays until the new one is there. */
 export async function make(id, tool, title) {
-  if (get(id)[tool].busy) return;
-  const { depth, questions, difficulty, cards } = get(id).options;
+  if (studyOf(id)[tool].busy) return;
+  const { depth, questions, difficulty, cards } = studyOf(id).options;
   const stop = new AbortController();
   stops.set(`${id} ${tool}`, stop);
-  set(id, { [tool]: { ...get(id)[tool], busy: true, error: null } });
+  set(id, { [tool]: { ...studyOf(id)[tool], busy: true, error: null } });
   try {
     if (tool === "flashcards") {
       const deck = await requestFlashcards(id, cards, stop.signal);
@@ -54,9 +57,12 @@ export async function make(id, tool, title) {
       const { answer, citations } = await requestStudyMaterial(id, kind, options, stop.signal);
       set(id, { [tool]: { result: { text: answer, sources: citations } } });
     }
-    Toast.show({ type: "success", text1: `Your ${NAMES[tool]} is ready`, text2: title });
+    const ready = `Your ${NAMES[tool]} ${tool === "flashcards" ? "are" : "is"} ready`;
+    const now = openNow();
+    if (now?.id === id && now.seen && now.state.panel === "study") announce(`${ready}.`); // it is on the screen
+    else Toast.show({ type: "success", text1: ready, text2: title });
   } catch (error) {
-    set(id, { [tool]: { ...get(id)[tool], busy: false, error: error.cancelled ? null : error.message } });
+    set(id, { [tool]: { ...studyOf(id)[tool], busy: false, error: error.cancelled ? null : error.message } });
   } finally {
     stops.delete(`${id} ${tool}`);
   }

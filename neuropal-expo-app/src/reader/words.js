@@ -9,6 +9,9 @@ export const typeLabel = (type) => TYPES[type] || String(type || "File").toUpper
 
 export const percent = (x) => `${Math.round(Math.max(0, Math.min(1, x || 0)) * 100)} %`;
 
+/** counted(1, "page") → "1 page", counted(2000, "page") → "2,000 pages" */
+export const counted = (n, one) => `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+
 export const authorOf = (doc) => (doc.meta?.authors || []).join(", ");
 
 /** What the server is doing with a document. */

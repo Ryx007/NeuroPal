@@ -1,6 +1,6 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSelector } from "react-redux";
 
@@ -10,7 +10,7 @@ import { NowPanel } from "../components/pal/NowPanel";
 import { Pal } from "../components/pal/Pal";
 import { SitPanel } from "../components/pal/SitPanel";
 import { TalkPanel } from "../components/pal/TalkPanel";
-import { IconButton, T, withAlpha } from "../components/primitives";
+import { IconButton, Press, T, withAlpha } from "../components/primitives";
 import { Screen } from "../components/Screen";
 import { useMinute } from "../hooks/useMinute";
 import { helloFor, moodFor } from "../services/palAssistant";
@@ -93,7 +93,7 @@ function Tools({ value, onChange }) {
       {TOOLS.map((t) => {
         const on = t.id === value;
         return (
-          <Pressable
+          <Press
             key={t.id}
             onPress={() => onChange(t.id)}
             accessibilityRole="tab"
@@ -108,7 +108,7 @@ function Tools({ value, onChange }) {
             })}
           >
             <Text style={{ color: on ? palette.selectedInk : palette.onSurface, fontFamily: on ? palette.fonts.bodyBold : palette.fonts.bodyMedium, fontSize: 16, lineHeight: 22 }}>{t.label}</Text>
-          </Pressable>
+          </Press>
         );
       })}
     </View>

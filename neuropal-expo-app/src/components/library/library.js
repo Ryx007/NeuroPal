@@ -5,6 +5,7 @@ import { AppState } from "react-native";
 import { useSelector } from "react-redux";
 
 import { savedDocuments } from "../../reader/offline";
+import { oneAtATime } from "../../reader/person";
 import { isPreparing } from "../../reader/words";
 import { listDocuments } from "../../services/network";
 import { appStore } from "../../store";
@@ -16,23 +17,17 @@ import { setDocuments } from "../../store/slices/librarySlice";
 // the last one's answer.
 
 const POLL_MS = 3000;
-let asking = null;
 
-/** Asks the server for the list; resolves to null or to what went wrong. One at a time. */
-export function refreshLibrary() {
-  asking ??= listDocuments()
-    .then(
-      (list) => {
-        if (Array.isArray(list)) appStore.dispatch(setDocuments(list));
-        return null;
-      },
-      (error) => error
-    )
-    .finally(() => {
-      asking = null;
-    });
-  return asking;
-}
+/** Asks the server for the list; resolves to null or to what went wrong. */
+export const refreshLibrary = oneAtATime((same) =>
+  listDocuments().then(
+    (list) => {
+      if (same() && Array.isArray(list)) appStore.dispatch(setDocuments(list));
+      return null;
+    },
+    (error) => (same() ? error : null)
+  )
+);
 
 export function useRefresh() {
   const [error, setError] = useState(null);

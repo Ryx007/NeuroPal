@@ -5,22 +5,10 @@ import { normalizeReaderSettings, PAGE_COLOURS, pageWarmth, READER_DEFAULTS } fr
 import { appStore } from "../store";
 import { setReader } from "../store/slices/readerSlice";
 
-/** What the app before the shared reader kept: its own names, in the `ui` part. */
-function fromOld(ui) {
-  const font = { inter: "inter", atkinson: "atkinson", dyslexic: "dyslexic", lora: "serif", fraunces: "serif" }[ui.readerFont];
-  return normalizeReaderSettings({
-    font: font === "inter" ? "skin" : font,
-    size: ui.fontSize,
-    lineHeight: ui.lineSpacing,
-    margins: ui.readerMargin <= 16 ? "narrow" : ui.readerMargin >= 36 ? "wide" : "normal",
-  });
-}
-
-let last = [null, null];
+let last = [null, READER_DEFAULTS]; // what is kept, and what it means now
 export function readerSettings(state = appStore.getState()) {
   const { settings } = state.reader;
-  const from = settings ?? state.ui;
-  if (last[0] !== from) last = [from, settings ? normalizeReaderSettings(settings) : fromOld(state.ui)];
+  if (last[0] !== settings) last = [settings, normalizeReaderSettings(settings)];
   return last[1];
 }
 

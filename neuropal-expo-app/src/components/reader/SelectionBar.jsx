@@ -7,7 +7,7 @@ import { HIGHLIGHTS } from "../../reader-core/index";
 import { canLookUp, canShare, lookUp, shareText } from "../../reader/device";
 import { addNote } from "../../store/slices/notesSlice";
 import { usePalette } from "../../theme/ThemeProvider";
-import { Icon, Row, Rows, T, withAlpha } from "../primitives";
+import { Icon, Press, Row, Rows, T, withAlpha } from "../primitives";
 import { usePageColours, useReader, useReading } from "./useReader";
 
 // The bar above selected words (below them when there is no room): four colours,
@@ -148,7 +148,7 @@ export function Dot({ colour, dark, size = 16, ring = null, children }) {
 function Action({ icon, label, onPress, expanded }) {
   const palette = usePalette();
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -159,6 +159,6 @@ function Action({ icon, label, onPress, expanded }) {
       <T as="note" style={{ fontSize: 13, lineHeight: 17, color: palette.onSurface }}>
         {label}
       </T>
-    </Pressable>
+    </Press>
   );
 }

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Text, View } from "react-native";
 
 import { pageLabelAt } from "../../reader-core/index";
 import { looksLikeOwnCrisis } from "../../services/crisis";
 import { usePalette } from "../../theme/ThemeProvider";
 import { CrisisAnswer } from "../calm/HelpLines";
-import { Field, IconButton, T, withAlpha } from "../primitives";
+import { Field, IconButton, Press, T, withAlpha } from "../primitives";
 import { useReader, useReading } from "./useReader";
 
 // Search in this document. The words and the list stay while the reader is open
@@ -70,7 +70,7 @@ export function SearchPanel({ onGo }) {
             const chapter = book.hasChapters ? book.chapterTitle(h.start) : "";
             const on = index === search.at;
             return (
-              <Pressable
+              <Press
                 onPress={() => {
                   r.openHit(index);
                   onGo();
@@ -85,7 +85,7 @@ export function SearchPanel({ onGo }) {
                   {` ${h.after}`}
                 </T>
                 <T as="note" style={{ marginTop: 2, color: on ? palette.selectedInk : palette.onSurfaceVariant }}>{`${chapter ? `${chapter}, ` : ""}page ${pageLabelAt(book.timeline, book.pages, h.start)}`}</T>
-              </Pressable>
+              </Press>
             );
           }}
         />

@@ -24,7 +24,7 @@ import 'package:neuropal/pal/pal_bubble.dart';
 import 'package:neuropal/pal/pal_controller.dart';
 import 'package:neuropal/pal/pal_models.dart';
 import 'package:neuropal/pal/pal_sheet.dart';
-import 'package:neuropal/reader/reader_controller.dart';
+import 'package:neuropal/reader/reader_host.dart';
 import 'package:neuropal/services.dart';
 import 'package:neuropal/widgets/np_buttons.dart';
 import 'package:provider/provider.dart';
@@ -213,10 +213,11 @@ Future<void> openReader(
 }) async {
   await tester.tap(find.text(title));
   await tester.pumpAndSettle();
-  final reader = tester
+  tester
       .element(find.byType(Scaffold).first)
-      .read<ReaderController>();
-  await reader.seekTo(word);
+      .read<ReaderHost>()
+      .session!
+      .go(word);
   await tester.pumpAndSettle();
 }
 

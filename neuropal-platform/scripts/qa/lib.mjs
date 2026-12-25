@@ -54,6 +54,11 @@ export async function part(name, fn) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** check(), giving a slow page a moment: `ok` and `detail` are asked, not told. */
+export async function soon(ok, what, detail) {
+  const good = await until(ok, 4000);
+  return check(good, what, good || !detail ? "" : await detail());
+}
 /** Until fn() is truthy; its last value either way. */
 export async function until(fn, ms = 8000, every = 80) {
   const end = Date.now() + ms;

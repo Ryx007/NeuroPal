@@ -13,7 +13,7 @@ import '../pal/pal_avatar.dart';
 import '../pal/pal_bubble.dart';
 import '../pal/pal_controller.dart';
 import '../pal/pal_sheet.dart';
-import '../reader/reader_controller.dart';
+import '../reader/reader_host.dart';
 import '../theme/appearance_controller.dart';
 import '../theme/np_style.dart';
 import 'np_pressable.dart';
@@ -28,8 +28,7 @@ class NpDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
-    final reader = context.watch<ReaderController>();
-    final doc = reader.document;
+    final doc = context.watch<ReaderHost>().session?.doc.value;
     final assistant = context.watch<PalController>();
     final pal = context.watch<AppearanceController>().appearance.pal;
 
@@ -100,7 +99,7 @@ class NpDrawer extends StatelessWidget {
                   label: 'Reader',
                   detail: doc == null
                       ? 'Nothing open yet'
-                      : '${reader.playing ? 'Playing' : 'Open'}: ${doc.title}',
+                      : doc.title,
                   selected: current == AppRoutes.reader,
                   onTap: () => go(AppRoutes.reader),
                 ),

@@ -1,7 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
-import { useNavigation, useScrollToTop } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useScrollToTop } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { BackHandler, FlatList, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDispatch, useSelector } from "react-redux";
 
@@ -12,13 +12,13 @@ import { FILTERS, isFinished, ORDER, setView, SORTS, useRefresh, useSaved, useVi
 import { PaperSearch } from "../components/library/PaperSearch";
 import { SourceEditor } from "../components/library/SourceEditor";
 import { addFiles, KINDS_IN_WORDS, restoreUploads, retryUpload, stopUpload, useUploads } from "../components/library/uploads";
-import { Button, Choices, Empty, Field, Icon, IconButton, Panel, Progress, Row, Rows, T, withAlpha } from "../components/primitives";
+import { Button, Choices, Empty, Field, Icon, IconButton, Panel, Press, Progress, Row, Rows, T, withAlpha } from "../components/primitives";
 import { Sheet } from "../components/Sheet";
 import Toast from "../components/toast";
 import { searchQuery, searchWord } from "../reader-core/index";
 import { keepNow } from "../reader/keep";
 import { removeDocument as removeCopy } from "../reader/offline";
-import { docFacts, percent } from "../reader/words";
+import { counted, docFacts, percent } from "../reader/words";
 import { announce } from "../services/announce";
 import { reingestDocument, saveProgress } from "../services/network";
 import { selectResumeDocument } from "../store/selectors";
@@ -64,6 +64,17 @@ export function LibraryScreen() {
   useEffect(() => {
     restoreUploads();
   }, []);
+  const choosing = Boolean(chosen);
+  useFocusEffect(
+    useCallback(() => {
+      if (!choosing) return undefined;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        setChosen(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [choosing])
+  );
 
   const sides = { paddingLeft: Math.max(edge, phone ? insets.left : 0), paddingRight: Math.max(edge, insets.right) };
   const inside = Math.min(WIDEST, Math.max(0, width - sides.paddingLeft - sides.paddingRight));
@@ -99,8 +110,8 @@ export function LibraryScreen() {
             if (saved[doc.id] === "pinned") await removeCopy(doc.id);
             else {
               Toast.show({ text1: "Saving it on this device…", text2: doc.title });
-              await keepNow(doc);
-              Toast.show({ type: "success", text1: "It opens without a connection now", text2: doc.title });
+              const all = await keepNow(doc);
+              if (all !== null) Toast.show(all ? { type: "success", text1: "It opens without a connection now", text2: doc.title } : { type: "error", text1: "There isn’t room to keep all of it", text2: doc.title });
             }
             lookSaved();
           }
@@ -163,7 +174,7 @@ export function LibraryScreen() {
             trailing={query ? <IconButton icon="close" size={20} label="Clear the search" onPress={() => setQuery("")} /> : <View style={{ width: 48, alignItems: "center" }}>{<Icon name="search" />}</View>}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 4, marginHorizontal: -12 }}>
-            <Pressable
+            <Press
               onPress={() => setSheet("show")}
               accessibilityRole="button"
               accessibilityLabel={`Showing ${shownAs.toLowerCase()}, by ${SORTS.find((s) => s.value === sort).label.toLowerCase()}`}
@@ -172,34 +183,18 @@ export function LibraryScreen() {
             >
               <T as="label" style={{ flexShrink: 1 }}>{`${shownAs}, by ${SORTS.find((s) => s.value === sort).label.toLowerCase()}`}</T>
               <Icon name="expand-more" size={20} />
-            </Pressable>
+            </Press>
             <View style={{ flexGrow: 1 }} />
             <IconButton icon={covers ? "view-list" : "grid-view"} label={covers ? "Show as a list" : "Show as covers"} onPress={() => setView({ covers: !covers })} />
             <Button kind="plain" label={chosen ? "Done" : "Select"} onPress={() => setChosen(chosen ? null : {})} style={{ marginLeft: 8, marginRight: 8 }} />
           </View>
-          {chosen ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 12 }}>
-              <T accessibilityLiveRegion="polite" style={{ flexGrow: 1 }}>{`${picked.length} chosen`}</T>
-              <Button
-                kind="quiet"
-                icon="done-all"
-                label="Mark as finished"
-                disabled={!picked.length}
-                onPress={() => {
-                  picked.filter((d) => !isFinished(d)).forEach((d) => act(d, "finished"));
-                  setChosen(null);
-                }}
-              />
-              <Button kind="quiet" icon="delete-outline" label="Delete" disabled={!picked.length} onPress={() => setAsk({ what: "delete", docs: picked })} />
-            </View>
-          ) : null}
         </>
       ) : null}
       <Uploads />
       {plain && resume ? <Continue doc={resume} wpm={wpm} wide={inside >= 640} onAction={act} /> : null}
       {docs.length && !plain ? (
         <T as="section" style={{ marginTop: 16, marginBottom: 12 }}>
-          {visible.length === 1 ? "1 document" : `${visible.length} documents`}
+          {counted(visible.length, "document")}
         </T>
       ) : (
         <View style={{ height: 20 }} />
@@ -244,6 +239,24 @@ export function LibraryScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ width: inside + sides.paddingLeft + sides.paddingRight, alignSelf: "center", ...sides, paddingTop: insets.top + (short ? 4 : 16), paddingBottom: 40 }}
         />
+      ) : null}
+      {chosen ? (
+        // Always in reach, however far down the last one was chosen.
+        <View accessibilityLabel="Chosen documents" style={{ ...sides, paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, backgroundColor: palette.surfaceContainer, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(palette.outline, 0.6) }}>
+          <T accessibilityLiveRegion="polite" style={{ flexGrow: 1 }}>{`${picked.length} chosen`}</T>
+          <Button
+            kind="quiet"
+            icon="done-all"
+            label="Finished"
+            accessibilityLabel="Mark as finished"
+            disabled={!picked.length}
+            onPress={() => {
+              picked.filter((d) => !isFinished(d)).forEach((d) => act(d, "finished"));
+              setChosen(null);
+            }}
+          />
+          <Button kind="quiet" icon="delete-outline" label="Delete" disabled={!picked.length} onPress={() => setAsk({ what: "delete", docs: picked })} />
+        </View>
       ) : null}
       {insets.top ? <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top, backgroundColor: palette.surface }} /> : null}
 
