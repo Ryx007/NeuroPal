@@ -45,7 +45,7 @@ export function useRefresh() {
       let timer = null;
       const next = () => {
         timer = setTimeout(async () => {
-          // A server that is down is asked again by whoever finds it (OfflineLine).
+          // (a server that is down is asked by services/serverWatch.js)
           if (AppState.currentState !== "background" && getApiStatus().state !== "down") await refresh();
           if (here) next();
         }, POLL_MS);

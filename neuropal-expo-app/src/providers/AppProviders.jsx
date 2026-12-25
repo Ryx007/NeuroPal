@@ -11,6 +11,7 @@ import { startAppearanceSync } from "../services/appearanceSync";
 import { startDayClock, startDaySync } from "../services/daySync";
 import { startFocusClock } from "../services/focusClock";
 import { startNotesSync } from "../services/notesSync";
+import { startServerWatch } from "../services/serverWatch";
 import { startSession } from "../services/session";
 import { appStore } from "../store";
 import { hasAnySession, wasSignedOut } from "../store/ApiLink";
@@ -45,7 +46,7 @@ async function reportLastCrash() {
 
 // Each of these works on the phone alone and never throws into the app.
 function startServices() {
-  for (const start of [startDayClock, startFocusClock, startSitClock, startDaySync, startAppearanceSync, startNotesSync, startReading, startAlarms]) {
+  for (const start of [startServerWatch, startDayClock, startFocusClock, startSitClock, startDaySync, startAppearanceSync, startNotesSync, startReading, startAlarms]) {
     try {
       start(appStore);
     } catch (error) {

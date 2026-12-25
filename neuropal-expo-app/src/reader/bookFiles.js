@@ -1,7 +1,16 @@
 // The files of an EPUB: which ones a chapter names, and a saved chapter with its
 // saved styles and pictures put inside it. The reading page can't read this
 // phone's files, so styles go in as <style> and pictures as data: addresses.
+import { getBookText } from "../services/network";
 import { readBookFile } from "./offline";
+
+const MISSING = "<html><head><title></title></head><body><p>This part is missing from the book’s file.</p></body></html>";
+/** A chapter from the server. One that its book names and doesn't have is a page that says so: reading goes on after it. */
+export const chapterText = (id, href) =>
+  getBookText(id, href).catch((e) => {
+    if (e.status !== 404) throw e;
+    return MISSING;
+  });
 
 const decode = (s) => {
   try {

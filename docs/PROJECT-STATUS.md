@@ -7,7 +7,16 @@
 > **Keep it updated:** every working session that changes phase state should
 > amend this file in the same commit.
 
-_Last updated: 2026-11-19 — **round 4 on branch `v4-android-web` (PR #4,
+_Last updated: 2026-12-25 — **round 5 on branch `v5-reader` (PR #5, stacked on
+`v4-android-web`)**: a review of all code (about 165 findings, fixed), one new
+reader for all four apps that works like Play Books, a calmer design
+everywhere, a new web app and a new native iOS app, crisis check and help
+lines shared by all, deleting an account, covers, recaps, marks that sync.
+GitHub builds and tries out every app (iPhone and iPad simulators, an Android
+emulator, three browsers). Rules: `docs/READER-UX.md`, `docs/DESIGN.md`. Expo
+0.5.0, Flutter 0.4.0, iOS 0.2.0. The VPS still runs round 4 until the owner's
+finishing command (HANDOFF §0); it also puts the web app at app.ryx007.work.
+2026-11-19 — **round 4 on branch `v4-android-web` (PR #4,
 stacked on `v3-apple-web`)**: day sync on every Android and web client
 (check-ins, anchors, the minimum day, to-dos and Pal's brain dump follow the
 person through their own server; contract `docs/DAY-SYNC.md`), the Flutter
@@ -19,8 +28,8 @@ this branch; it goes public with the owner's finishing command.
 (`/opt/neuropal`, compose project `neuropal-v2`, running privately).
 `https://api.ryx007.work` goes live once the owner approves the Cloudflare
 login and adds the AI key: one command, in HANDOFF §0 "VPS deployment".
-**The owner's priority: Android (Expo + Flutter) and the web app first, the
-native iOS app last** until the Apple Developer account is sorted. All four
+The owner's priority then: Android (Expo + Flutter) and the web app first, the
+native iOS app last (since 2026-12-24 iOS and web are urgent). All four
 clients stay. 2026-10-29 — **round 3 on branch `v3-apple-web` (PR #3,
 stacked on `v2-platform`)**: a native SwiftUI app for iPhone + iPad
 (`neuropal-ios/` — sign-in, library, word-by-word read-aloud reader with
