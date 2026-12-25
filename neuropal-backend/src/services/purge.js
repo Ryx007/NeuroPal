@@ -107,15 +107,21 @@ async function purgeOnce(now = Date.now()) {
     }
     done.notes = (await Note.deleteMany({ deletedAt: { $ne: null, $lt: before } })).deletedCount;
 
-    // Uploads without a document. A day old, so none that is arriving now.
+    // Uploads without a document. A day old, so none that is arriving now. Only in
+    // the folder of a person this database knows documents of: with an empty or a
+    // wrong database behind the server every file would look like one of these.
     const uploads = path.join(root(), 'documents');
     for (const user of await list(uploads)) {
         if (!user.isDirectory() || !ID.test(user.name)) continue;
+        const docs = await Document.find({ userId: user.name }).select('file.relativePath').lean();
+        if (!docs.length) continue;
+        const known = new Set(docs.map((d) => path.basename(d.file?.relativePath || '')));
         for (const f of await list(path.join(uploads, user.name))) {
-            if (!f.isFile()) continue;
+            if (!f.isFile() || known.has(f.name)) continue;
             const abs = path.join(uploads, user.name, f.name);
             const st = await fs.stat(abs).catch(() => null);
             if (!st || now - st.mtimeMs < DAY) continue;
+            // (one more look: a document may have been made since the list was read)
             if (await Document.exists({ 'file.relativePath': path.posix.join('documents', user.name, f.name) })) continue;
             await fs.rm(abs, { force: true });
             done.files += 1;
