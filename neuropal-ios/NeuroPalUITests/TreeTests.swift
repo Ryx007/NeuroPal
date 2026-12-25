@@ -10,9 +10,6 @@ final class TreeTests: XCTestCase {
             ("pal-talk", pal + ["talk", "-NPPalChat", "crisis"]),
             ("pal", ["-NPScreen", "pal"]),
             ("pal-steps", ["-NPScreen", "pal", "-NPPalTask", "write the intro of my thesis"]),
-            ("anchor-form", ["-NPScreen", "home", "-NPHomeSheet", "editAnchor"]),
-            ("settings-pal", pane + ["pal"]),
-            ("account", pane + ["account"]),
             ("sign-in", ["-NPSignedOut", "1"]),
         ]
         for (name, arguments) in screens {

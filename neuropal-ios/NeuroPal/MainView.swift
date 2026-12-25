@@ -66,6 +66,7 @@ private extension View {
 private struct Shell: ViewModifier {
     let tab: NPTab
     @Environment(\.npTheme) private var theme
+    @Environment(\.horizontalSizeClass) private var width
     @Environment(AppNavigator.self) private var nav
     @Environment(AppSession.self) private var session
     @Environment(AppPreferences.self) private var prefs
@@ -74,6 +75,8 @@ private struct Shell: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) { if session.phase == .offline { OfflineNote() } }
+            // A narrow window on an iPad has its buttons where a page's title stands.
+            .safeAreaPadding(.top, UIDevice.current.userInterfaceIdiom == .pad && width == .compact ? 20 : 0)
             // The last row scrolls clear of the bubble. nil: the system's margin.
             .contentMargins(.bottom, showsBubble ? 72 : nil, for: .scrollContent)
             .overlay { if showsBubble { PalBubble() } }

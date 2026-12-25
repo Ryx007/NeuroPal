@@ -488,8 +488,8 @@ public struct NPField: View {
     public var body: some View {
         TextField(name, text: $text, prompt: theme.prompt(prompt), axis: lines == nil ? .horizontal : .vertical)
             .lineLimit(lines ?? 1...1)
+            .accessibilityLabel(name) // on the words themselves: the box of one that grows would say it too
             .npField()
-            .accessibilityLabel(name)
     }
 }
 

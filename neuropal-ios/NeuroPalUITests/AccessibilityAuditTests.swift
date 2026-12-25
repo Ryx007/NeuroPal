@@ -80,28 +80,34 @@ final class AccessibilityAuditTests: XCTestCase {
         let element = issue.element.flatMap { $0.exists ? $0 : nil }
         switch issue.auditType {
         case .contrast:
-            guard let element else { return false }
+            // A cover the app draws is a picture; its title stands beside it.
+            guard let element, !isCover(element) else { return screen.hasPrefix("library") }
             // Seen through the system's glass bar, or in its shade; a button that
             // is off; the small pictures of the looks; the rings one breathes with.
             return element.frame.maxY > bar - 56 || !element.isEnabled || screen == "look" && element.frame.height > 100
                 || element.label == "Tap to start"
         case .elementDetection:
             // A slider says its name and value itself; the words above it are for the eye.
-            return element == nil && screen == "settings-reading"
+            return element == nil && ["settings-reading", "reader-display"].contains(screen)
         case .hitRegion:
-            // Nothing to tap: the dots that say which step it is, the words of a page made small.
-            return element?.elementType == .other || screen == "reader-controls" && element?.elementType == .staticText
+            // Nothing to tap: the dots that say which step it is; words that can be held to copy them.
+            return element?.elementType == .other || element?.elementType == .staticText
         case .sufficientElementDescription:
             // An equation: VoiceOver reads its MathML.
             return screen.hasPrefix("reader") && element?.elementType == .other
+        case .textClipped:
+            // The bar has room for the beginning of a long title; Contents and About show all of it.
+            return element == nil && screen == "reader-controls"
         case .dynamicType:
             // Titles and buttons in the system's bars stop growing (a long press
             // shows them large), and widgets don't grow with the app's text.
-            return screen == "widgets" || issue.compactDescription.contains("partially")
+            return screen == "widgets" || issue.compactDescription.contains("partially") || element.map(isCover) == true
         default:
             return false
         }
     }
+
+    private static func isCover(_ element: XCUIElement) -> Bool { abs(element.frame.height - element.frame.width * 1.5) < 2 }
 
     private static func describe(_ element: XCUIElement?) -> String {
         guard let element, element.exists else { return "element: (none)" }
