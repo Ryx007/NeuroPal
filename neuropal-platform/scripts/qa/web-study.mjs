@@ -6,7 +6,7 @@
 //   … --stop-api <pid of the dev API>   (stops it at the end, to see Study say so)
 import assert from "node:assert/strict";
 import { parseQuiz } from "../../src/components/app/reader/study/quizParse.ts";
-import { account, API, api, arg, axe, check, documents, finish, fits, launch, open, OUT, part, until, want, WEB } from "./lib.mjs";
+import { account, API, api, arg, axe, check, documents, finish, fits, launch, open, OUT, part, session, soon, until, want, WEB } from "./lib.mjs";
 import { chapter, pageMark, phrase, select, show, turning, words } from "./reader.mjs";
 
 const browser = await launch();
@@ -14,6 +14,9 @@ const docs = await documents();
 const PAPER = docs("Twelve pages on two detectors");
 const OTHER = docs("Correlation plenoptic");
 const BOOK = docs("The Long Crossing");
+const { token } = await session();
+/** Every document at its beginning. */
+const fresh = () => Promise.all([PAPER, OTHER, BOOK].map((doc) => api(`/documents/${doc}/progress`, { token, method: "PATCH", json: { progress: 0, lastWordIndex: 0, lastPage: doc === BOOK ? 0 : 1, at: new Date().toISOString() } })));
 
 const button = (scope, name) => scope.getByRole("button", { name });
 /** "Explain this", from the menu of the words that are selected. */
@@ -76,6 +79,7 @@ await part("quiz", async () => {
 await part("tools", async () => {
   for (const [size, look] of [["desktop", "signal"], ["phone", "classic-light"]]) {
     const phone = size === "phone";
+    await fresh();
     const v = await open(browser, { size, look });
     const { page } = v;
     const requests = [];
@@ -88,17 +92,17 @@ await part("tools", async () => {
     else await page.keyboard.press("s");
     const panel = study(page);
     await panel.waitFor();
-    check((await panel.getAttribute("role")) === (phone ? "dialog" : null) || phone === ((await panel.evaluate((x) => x.tagName)) === "DIALOG"), `${size}: Study opens ${phone ? "as a sheet" : "beside the page"}`);
+    await soon(async () => (await panel.getAttribute("role")) === (phone ? "dialog" : null) || phone === ((await panel.evaluate((x) => x.tagName)) === "DIALOG"), `${size}: Study opens ${phone ? "as a sheet" : "beside the page"}`);
 
     // Summary.
     wait.hold();
     await button(panel, "Make a summary").click();
-    check((await button(panel, "Cancel").isVisible()) && (await said(page, /Making your summary/)), `${size}: a summary is on its way, can be cancelled, and is announced`);
-    if (!phone) check(await button(page, "Pause").first().isVisible(), `${size}: reading aloud goes on meanwhile`);
+    await soon(async () => (await button(panel, "Cancel").isVisible()) && (await said(page, /Making your summary/)), `${size}: a summary is on its way, can be cancelled, and is announced`);
+    if (!phone) await soon(() => button(page, "Pause").first().isVisible(), `${size}: reading aloud goes on meanwhile`);
     await axe(page, `${size}: working`);
     wait.letGo();
     check(await until(() => count(panel, "What it is about"), 10000), `${size}: it arrives, with its headings`);
-    check((await panel.locator("li strong").count()) > 0 && (await panel.getByText(/^Intuitive summary, made /).count()) === 1 && (await said(page, /Summary ready\./)), `${size}: with its lists, when it was made, and announced`);
+    await soon(async () => (await panel.locator("li strong").count()) > 0 && (await panel.getByText(/^Intuitive summary, made /).count()) === 1 && (await said(page, /Summary ready\./)), `${size}: with its lists, when it was made, and announced`);
     await axe(page, `${size}: summary`);
     await fits(page, `${size}: summary`);
     await page.screenshot({ path: `${OUT}/study-summary-${size}.png` });
@@ -108,13 +112,13 @@ await part("tools", async () => {
     await source.click();
     check(await until(async () => (await pageMark(page).catch(() => before)) !== before, 6000), `${size}: a source leads to its page`);
     if (phone) {
-      check(!(await panel.isVisible()), "phone: and the sheet makes room for it");
+      await soon(async () => !(await panel.isVisible()), "phone: and the sheet makes room for it");
       await openStudy(page);
     }
     await failing(page, "summarize", answer(502, { error: "bad" }));
     await button(panel, "Make a new one").click();
     check(await until(() => panel.getByText("The model couldn’t make your summary this time.").count(), 5000), `${size}: a failure is said in words`);
-    check((await count(panel, "What it is about")) === 1 && (await button(panel, "Make a new one").count()) === 1, `${size}: and the summary from before stays`);
+    await soon(async () => (await count(panel, "What it is about")) === 1 && (await button(panel, "Make a new one").count()) === 1, `${size}: and the summary from before stays`);
 
     // Quiz.
     await pick(page, "Quiz");
@@ -124,9 +128,9 @@ await part("tools", async () => {
     check(await until(() => panel.getByText(/^Question 5 of 5$/).count(), 10000), `${size}: a quiz of five questions`);
     const sent = requests.filter((r) => /\/quiz$/.test(r.url) && r.method === "POST").pop()?.body;
     check(sent === JSON.stringify({ count: 5, difficulty: "hard" }), `${size}: with the number and difficulty that were picked`, sent);
-    check((await panel.getByText("Answer", { exact: true }).count()) === 0, `${size}: answers are hidden`);
+    await soon(async () => (await panel.getByText("Answer", { exact: true }).count()) === 0, `${size}: answers are hidden`);
     await button(panel, "Show answer to question 1").click();
-    check((await panel.getByText("Answer", { exact: true }).count()) === 1 && (await button(panel, "Hide answer to question 1").getAttribute("aria-expanded")) === "true", `${size}: until one asks for one`);
+    await soon(async () => (await panel.getByText("Answer", { exact: true }).count()) === 1 && (await button(panel, "Hide answer to question 1").getAttribute("aria-expanded")) === "true", `${size}: until one asks for one`);
     await axe(page, `${size}: quiz`);
     await failing(page, "quiz", answer(429, { error: "daily AI limit reached" }));
     await button(panel, "Make a new one").click();
@@ -135,7 +139,7 @@ await part("tools", async () => {
     // Cheat sheet.
     await pick(page, "Cheat sheet");
     await button(panel, "Make a cheat sheet").click();
-    check((await until(() => panel.getByText("⟨").count(), 10000)) && !(await panel.innerText()).includes("\\langle"), `${size}: a cheat sheet, its equations as signs, not as code`);
+    await soon(async () => (await panel.getByText("⟨").count()) > 0 && !(await panel.innerText()).includes("\\langle"), `${size}: a cheat sheet, its equations as signs, not as code`);
     await axe(page, `${size}: cheat sheet`);
     await fits(page, `${size}: cheat sheet`);
     await failing(page, "cheatsheet", answer(503, { error: "busy" }));
@@ -149,42 +153,42 @@ await part("tools", async () => {
     const front = () => panel.getByText("Question", { exact: true }).locator("..").innerText();
     const first = await front();
     await button(panel, "Show answer").click();
-    check(/^Answer/.test(await active(page)), `${size}: the answer gets the focus`);
+    await soon(async () => /^Answer/.test(await active(page)), `${size}: the answer gets the focus`);
     await axe(page, `${size}: flashcards`);
     await button(panel, /^Again/).click();
-    check((await front()) !== first && (await panel.getByText("0 recalled, 15 to go").count()) === 1 && /^Question/.test(await active(page)), `${size}: Again brings a card back later`);
+    await soon(async () => (await front()) !== first && (await panel.getByText("0 recalled, 15 to go").count()) === 1 && /^Question/.test(await active(page)), `${size}: Again brings a card back later`);
     await button(panel, "Show answer").click();
     await button(panel, /^Got it/).click();
-    check((await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: Got it puts it away`);
+    await soon(async () => (await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: Got it puts it away`);
     await failing(page, "flashcards", answer(502, { error: "bad" }));
     await button(panel, "Make a new deck").click();
-    check((await until(() => panel.getByText(/couldn’t make your flashcards/).count(), 5000)) && (await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: when a new deck isn't made, the old one stays`);
+    await soon(async () => (await panel.getByText(/couldn’t make your flashcards/).count()) === 1 && (await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: when a new deck isn't made, the old one stays`);
 
     // Closed and open again, and another document.
     if (phone) await button(panel, "Close").click();
     else await page.keyboard.press("Escape");
     await openStudy(page, "Summary");
-    check((await count(panel, "What it is about")) === 1, `${size}: closing Study keeps what was made`);
+    await soon(async () => (await count(panel, "What it is about")) === 1, `${size}: closing Study keeps what was made`);
     await pick(page, "Quiz");
-    check((await button(panel, "Hide answer to question 1").count()) === 1, `${size}: and what was opened`);
+    await soon(async () => (await button(panel, "Hide answer to question 1").count()) === 1, `${size}: and what was opened`);
     wait.hold();
     await pick(page, "Summary");
     await button(panel, "Make a new one").click();
     await button(panel, "Cancel").click();
-    check((await count(panel, "What it is about")) === 1 && (await said(page, /Stopped\. Your summary wasn’t made/)), `${size}: Cancel stops, and keeps the earlier one`);
+    await soon(async () => (await count(panel, "What it is about")) === 1 && (await said(page, /Stopped\. Your summary wasn’t made/)), `${size}: Cancel stops, and keeps the earlier one`);
     wait.letGo();
     await page.evaluate((to) => window.history.pushState(null, "", to), `${new URL(WEB).pathname.replace(/\/$/, "")}/app/read/?doc=${OTHER}`);
     await until(async () => (await words(page).catch(() => [])).length > 0 && (await page.title()).startsWith("Correlation"), 8000);
     await openStudy(page, "Summary");
-    check((await button(panel, "Make a summary").count()) === 1 && (await count(panel, "What it is about")) === 0, `${size}: another document starts empty`);
+    await soon(async () => (await button(panel, "Make a summary").count()) === 1 && (await count(panel, "What it is about")) === 0, `${size}: another document starts empty`);
     await page.goBack();
     await until(async () => (await page.title()).startsWith("Twelve"), 8000);
     await openStudy(page, "Summary");
-    check((await count(panel, "What it is about")) === 1, `${size}: and the first one still has its own`);
+    await soon(async () => (await count(panel, "What it is about")) === 1, `${size}: and the first one still has its own`);
     await page.reload();
     await chapter(page);
     await openStudy(page, "Flashcards");
-    check((await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: the deck is still there after a reload`);
+    await soon(async () => (await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: the deck is still there after a reload`);
 
     const own = [new URL(WEB).origin, new URL(API).origin];
     const elsewhere = requests.filter((r) => /^http/.test(r.url) && !own.includes(new URL(r.url).origin));
@@ -199,6 +203,7 @@ await part("tools", async () => {
 });
 
 await part("explain", async () => {
+  await fresh();
   const v = await open(browser);
   const { page } = v;
   const sent = [];
@@ -211,7 +216,7 @@ await part("explain", async () => {
     await select(page, some);
     await explainThis(page);
     await panel.waitFor();
-    check((await panel.getByRole("tab", { name: "Explain" }).getAttribute("aria-selected")) === "true" && (await panel.locator("blockquote").innerText()) === some, `${what}: Explain this opens Study with the passage`);
+    await soon(async () => (await panel.getByRole("tab", { name: "Explain" }).getAttribute("aria-selected")) === "true" && (await panel.locator("blockquote").innerText()) === some, `${what}: Explain this opens Study with the passage`);
     check(await until(() => count(panel, "In plain words"), 10000), `${what}: and explains it`);
     const last = sent[sent.length - 1];
     check(last.passage === some && last.depth === "intuitive" && Object.keys(last).length === 2, `${what}: from the passage alone`, last);
@@ -247,11 +252,12 @@ await part("explain", async () => {
   await show(w.page, OTHER);
   await select(w.page, "I want to die");
   await explainThis(w.page);
-  check((await until(() => study(w.page).getByRole("link", { name: /112/ }).count(), 5000)) && calls.length === 0, "a passage that sounds like a crisis is never sent, and leads to people");
+  await soon(async () => (await study(w.page).getByRole("link", { name: /112/ }).count()) > 0 && calls.length === 0, "a passage that sounds like a crisis is never sent, and leads to people");
   await w.close();
 });
 
 await part("keys", async () => {
+  await fresh();
   const v = await open(browser);
   const { page } = v;
   await show(page, PAPER);
@@ -265,18 +271,18 @@ await part("keys", async () => {
   await page.keyboard.press("s");
   check(await until(async () => (await active(page)) === "Summary", 3000), "S opens Study, on its first tool");
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-  check((await active(page)) === "Flashcards", "arrows go through the tools", await active(page));
+  await soon(async () => (await active(page)) === "Flashcards", "arrows go through the tools", () => active(page));
   check(await tabTo("Make flashcards"), "Tab leads to its button");
   await page.keyboard.press("Enter");
   check(await until(async () => /^Question/.test(await active(page)), 10000), "a new deck starts on its first question");
   check(await tabTo("Show answer", 3), "then Show answer");
   await page.keyboard.press("Enter");
-  check(/^Answer/.test(await active(page)), "Enter shows it", await active(page));
+  await soon(async () => /^Answer/.test(await active(page)), "Enter shows it", () => active(page));
   check((await tabTo("Again", 2)) && (await tabTo("Got it", 2)), "then Again and Got it");
   await page.keyboard.press("Enter");
-  check((await study(page).getByText(/^1 recalled, \d+ to go$/).count()) === 1 && /^Question/.test(await active(page)), "and the next question");
+  await soon(async () => (await study(page).getByText(/^1 recalled, \d+ to go$/).count()) === 1 && /^Question/.test(await active(page)), "and the next question");
   await page.keyboard.press("Escape");
-  check(!(await study(page).count()), "Escape closes Study");
+  await soon(async () => !(await study(page).count()), "Escape closes Study");
   await v.close();
 });
 

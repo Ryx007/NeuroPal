@@ -46,20 +46,11 @@ export function upcomingAnchor(anchors: Anchor[], now: Date, windowMin = ANCHOR_
 export function unfinishedReading(docs: NPDocument[]): NPDocument | null {
   const list = docs.filter((d) => {
     const p = Number(d.readingProgress ?? 0);
-    return docId(d) && p > 0 && p < 1;
+    return docId(d) && p > 0 && p < 0.995; // (as docFacts counts "Finished")
   });
   if (!list.length) return null;
   const at = (d: NPDocument) => Date.parse(d.lastReadAt || "") || 0;
   return list.reduce((a, b) => (at(b) > at(a) ? b : a));
-}
-
-/** The document to resume on Home: the most recently read one (unfinished first). */
-export function resumeDocument(docs: NPDocument[]): NPDocument | null {
-  const unfinished = unfinishedReading(docs);
-  if (unfinished) return unfinished;
-  const read = docs.filter((d) => d.lastReadAt && docId(d));
-  if (!read.length) return null;
-  return read.reduce((a, b) => ((Date.parse(b.lastReadAt || "") || 0) > (Date.parse(a.lastReadAt || "") || 0) ? b : a));
 }
 
 // Long titles are cut at a word, never mid-word.

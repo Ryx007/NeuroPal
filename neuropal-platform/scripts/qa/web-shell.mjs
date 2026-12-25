@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { account, API, api, axe, BROWSER, check, EMAIL, finish, fits, launch, LOOKS, open, OUT, part, PASSWORD, section, sleep, until, WEB } from "./lib.mjs";
+import { account, API, api, axe, BROWSER, check, EMAIL, finish, fits, launch, LOOKS, open, OUT, part, PASSWORD, section, sleep, soon, until, WEB } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const browser = await launch();
@@ -47,16 +47,16 @@ await part("signin", async () => {
   const { page, context } = v;
   await page.goto(`${WEB}/app/library/`);
   check(await shows(gate(page)), "signed out, every page asks to sign in");
-  check((await page.title()) === "Sign in · NeuroPal", "the tab says so too", await page.title());
+  await soon(async () => (await page.title()) === "Sign in · NeuroPal", "the tab says so too", () => page.title());
   check(await shows(page.getByText(new URL(API).host)), "it says which server");
   const email = page.getByLabel("Email");
   const password = page.getByLabel("Password", { exact: true });
   await button(page, "Sign in").click();
-  check(/Type your email/.test(await under(email)) && (await email.evaluate((x) => x === document.activeElement)), "what is missing stands under its field, which gets the focus");
+  await soon(async () => /Type your email/.test(await under(email)) && (await email.evaluate((x) => x === document.activeElement)), "what is missing stands under its field, which gets the focus");
   await email.fill(EMAIL);
   await password.fill("not-the-password");
   await button(page, "Show the password").click();
-  check((await password.getAttribute("type")) === "text", "the eye shows the password");
+  await soon(async () => (await password.getAttribute("type")) === "text", "the eye shows the password");
   await button(page, "Sign in").click();
   check(await until(async () => /don’t match an account/.test(await under(password)), 8000), "a wrong password is said under its field", await under(password));
   await page.route("**/api/auth/login", answer(429, { error: "too many" }, { "Retry-After": "42" }));
@@ -74,7 +74,7 @@ await part("signin", async () => {
   await password.fill(PASSWORD);
   await button(page, "Sign in").click();
   check(await shows(page.getByRole("heading", { level: 1, name: "Library" }), 10000), "the right one opens the page that was asked for");
-  check(await page.evaluate(() => Boolean(sessionStorage.getItem("np.session")) && !localStorage.getItem("np.session.kept")), "not kept: this tab only");
+  await soon(() => page.evaluate(() => Boolean(sessionStorage.getItem("np.session")) && !localStorage.getItem("np.session.kept")), "not kept: this tab only");
 
   await page.goto(`${WEB}/app/settings/#account`);
   await button(page, "Sign out").first().click();
@@ -89,7 +89,7 @@ await part("signin", async () => {
   await email.fill("new@example.com");
   await page.getByLabel(/^Password, at least 8/).fill("short");
   await button(page, "Create the account").click();
-  check(/at least 8/.test(await under(page.getByLabel(/^Password, at least 8/))), "a new account: a short password is refused under its field");
+  await soon(async () => /at least 8/.test(await under(page.getByLabel(/^Password, at least 8/))), "a new account: a short password is refused under its field");
   await page.getByLabel(/^Password, at least 8/).fill("long-enough-password");
   await page.getByLabel("Invite code").fill("wrong-code");
   await button(page, "Create the account").click();
@@ -99,7 +99,7 @@ await part("signin", async () => {
   const server = page.getByLabel("Your server’s address");
   await server.fill("http://192.168.1.20:4000");
   await button(page, "Use this address").click();
-  check(/https address/.test(await under(server)), "an address this page can't talk to is explained", await under(server));
+  await soon(async () => /https address/.test(await under(server)), "an address this page can't talk to is explained", () => under(server));
   await button(page, "Cancel").click();
   await axe(page, "sign-in");
   noErrors(v, "sign-in", /401|403|429|Failed to load/);
@@ -129,22 +129,22 @@ await part("calm", async () => {
   const layer = page.getByRole("dialog", { name: "Calming steps" });
   check(await shows(layer.getByRole("heading", { name: "Cold water" })), "C opens the calming steps over the page");
   await button(layer, "Talk to someone").click();
-  check((await layer.getByRole("link", { name: "112" }).getAttribute("href")) === "tel:112" && (await layer.getByRole("link", { name: /02 2327 2327/ }).count()) === 1, "with people to call one tap away");
+  await soon(async () => (await layer.getByRole("link", { name: "112" }).getAttribute("href")) === "tel:112" && (await layer.getByRole("link", { name: /02 2327 2327/ }).count()) === 1, "with people to call one tap away");
   await axe(page, "calming steps");
   for (const title of ["Move hard", "Breathe out slowly", "Tense and let go"]) {
     await button(layer, "Next").click();
     check(await shows(layer.getByRole("heading", { name: title })), `then: ${title}`);
   }
   await button(layer, "I’m OK for now").click();
-  check((await until(async () => !(await layer.count()) || !(await layer.isVisible()), 3000)) && page.url().endsWith("/app/library/"), "and back to where one was");
+  await soon(async () => !(await layer.isVisible()) && page.url().endsWith("/app/library/"), "and back to where one was");
   page.off("request", watch);
   check(asked.length === 0, "no server is asked for anything", asked[0]);
 
   await page.getByRole("link", { name: "Calm" }).click();
   await layer.waitFor();
   await page.goBack();
-  check((await until(async () => !(await layer.isVisible()), 3000)) && page.url().endsWith("/app/library/"), "Back closes them");
-  check((await focused(page)) === "Calm", "and the focus is where it was", await focused(page));
+  await soon(async () => !(await layer.isVisible()) && page.url().endsWith("/app/library/"), "Back closes them");
+  await soon(async () => (await focused(page)) === "Calm", "and the focus is where it was", () => focused(page));
   await page.goto(`${WEB}/app/calm/`);
   check(await shows(page.getByRole("heading", { name: "Cold water" })), "they have an address of their own");
   await v.close();
@@ -163,7 +163,7 @@ await part("home", async () => {
   const slider = page.getByRole("slider");
   await slider.focus();
   for (const k of ["End", "PageDown", "PageDown", "PageDown", "PageDown", "PageDown"]) await page.keyboard.press(k);
-  check((await slider.getAttribute("aria-valuetext")) === "A bit off, 50", "the slider moves with the keys", await slider.getAttribute("aria-valuetext"));
+  await soon(async () => (await slider.getAttribute("aria-valuetext")) === "A bit off, 50", "the slider moves with the keys", () => slider.getAttribute("aria-valuetext"));
   const checkins = () => page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") ?? "{}").checkins ?? []);
   check((await checkins()).length === 0, "and nothing is saved on the way");
   await sleep(1300);
@@ -178,8 +178,8 @@ await part("home", async () => {
   await button(page, "Change how you are").click();
   await button(page, "Overwhelmed").click();
   check(await shows(button(page, "Open the calming steps")), "Overwhelmed offers the calming steps");
-  check((await focused(page))?.startsWith("Change"), "the focus moves on to Change", await focused(page));
-  check((await page.getByRole("heading", { name: "Minimum day" }).count()) === 0, "and puts the rest away");
+  await soon(async () => (await focused(page))?.startsWith("Change"), "the focus moves on to Change", () => focused(page));
+  await soon(async () => (await page.getByRole("heading", { name: "Minimum day" }).count()) === 0, "and puts the rest away");
   await button(page, "Show the rest of today").click();
   check(await shows(page.getByRole("heading", { name: "Minimum day" })), "one tap away");
   await button(page, "Change how you are").click();
@@ -189,7 +189,7 @@ await part("home", async () => {
   await button(page, "Add an anchor").click();
   const dialog = page.getByRole("dialog", { name: "Anchors" });
   await button(dialog, "Save").click();
-  check(/Give it a name/.test(await under(dialog.getByLabel("Name"))), "an anchor needs a name");
+  await soon(async () => /Give it a name/.test(await under(dialog.getByLabel("Name"))), "an anchor needs a name");
   await dialog.getByLabel("Name").fill("Water break");
   await page.keyboard.press("Escape");
   check(await shows(dialog.getByText("This isn’t saved yet.")), "closing with something typed asks first");
@@ -201,7 +201,7 @@ await part("home", async () => {
   check(await shows(page.getByRole("heading", { name: "Next: Water break" })), "and next on Home");
   await button(page, /^Done with Water break/).click();
   check(await shows(button(page, "Anchors: all done for today")), "Done puts it behind one");
-  check((await page.getByRole("button", { name: "Something else" }).count()) === 1, "and Pal suggests something instead");
+  await soon(async () => (await page.getByRole("button", { name: "Something else" }).count()) === 1, "and Pal suggests something instead");
 
   // The minimum day.
   const day = page.getByRole("region", { name: "Minimum day" });
@@ -212,7 +212,7 @@ await part("home", async () => {
   await page.keyboard.press("Enter");
   check(await shows(day.getByText("1 of 4 done")), "something small can be added");
   await button(day, "Remove Water the plant").click();
-  check((await focused(page)) === "Undo", "removing it offers Undo, with the focus on it", await focused(page));
+  await soon(async () => (await focused(page)) === "Undo", "removing it offers Undo, with the focus on it", () => focused(page));
   await page.keyboard.press("Enter");
   check(await shows(day.getByText("Water the plant")), "which brings it back");
   noErrors(v, "home");
@@ -227,10 +227,10 @@ await part("pal", async () => {
   await page.goto(`${WEB}/app/pal/`);
   const first = await page.getByRole("tabpanel").getByRole("heading").last().innerText();
   await button(page, "Something else").click();
-  check((await page.getByRole("tabpanel").getByRole("heading").last().innerText()) !== first, "What now? has something else, too");
+  await soon(async () => (await page.getByRole("tabpanel").getByRole("heading").last().innerText()) !== first, "What now? has something else, too");
   await page.getByRole("tab", { name: "What now?" }).focus();
   await page.keyboard.press("ArrowRight");
-  check((await page.getByRole("tab", { name: "Break it down" }).getAttribute("aria-selected")) === "true" && page.url().endsWith("tool=breakdown"), "the tools are tabs, and in the address");
+  check(await until(async () => (await page.getByRole("tab", { name: "Break it down" }).getAttribute("aria-selected")) === "true" && page.url().endsWith("tool=breakdown"), 3000), "the tools are tabs, and in the address");
 
   const task = page.getByPlaceholder("Write the intro of my thesis");
   await task.fill("write the intro of my thesis");
@@ -246,14 +246,14 @@ await part("pal", async () => {
   const before = sent.length;
   await task.fill("I want to die");
   await page.keyboard.press("Enter");
-  check((await shows(page.getByRole("link", { name: "Call 112" }))) && sent.length === before, "a task that sounds like a crisis is never sent, and leads to people", sent.slice(before));
+  await soon(async () => (await shows(page.getByRole("link", { name: "Call 112" }))) && sent.length === before, "a task that sounds like a crisis is never sent, and leads to people", () => sent.slice(before));
 
   await page.getByRole("tab", { name: "Brain dump" }).click();
   const thought = page.getByPlaceholder("A thought, a worry, a to-do");
   await thought.fill("Is the detector driver updated?");
   await page.keyboard.press("Enter");
   await button(page, "Delete: Is the detector driver updated?").click();
-  check((await focused(page)) === "Undo", "deleting a thought offers Undo");
+  await soon(async () => (await focused(page)) === "Undo", "deleting a thought offers Undo");
   await page.keyboard.press("Enter");
   check(await shows(page.getByText("Is the detector driver updated?", { exact: true })), "which brings it back");
 
@@ -286,14 +286,14 @@ await part("pal", async () => {
   const talked = sent.length;
   await message.fill("I don’t want to be alive anymore");
   await page.keyboard.press("Enter");
-  check((await shows(chat.getByRole("button", { name: "Open the calming steps" }))) && (await chat.getByRole("link", { name: "112" }).count()) === 1 && sent.length === talked, "a message that sounds like a crisis is answered here and never sent", sent.slice(talked));
+  await soon(async () => (await shows(chat.getByRole("button", { name: "Open the calming steps" }))) && (await chat.getByRole("link", { name: "112" }).count()) === 1 && sent.length === talked, "a message that sounds like a crisis is answered here and never sent", () => sent.slice(talked));
   await page.route("**/api/pal/chat", answer(200, { reply: "(from the server)", crisis: true }));
   await message.fill("everything is grey today");
   await page.keyboard.press("Enter");
-  check((await shows(chat.getByText("(from the server)"))) && (await chat.getByRole("button", { name: "Open the calming steps" }).count()) === 2, "the server's own crisis answer is shown the same way");
+  await soon(async () => (await shows(chat.getByText("(from the server)"))) && (await chat.getByRole("button", { name: "Open the calming steps" }).count()) === 2, "the server's own crisis answer is shown the same way");
   await button(page, "Clear the chat").click();
   await button(page, "Clear all of it").click();
-  check((await shows(page.getByText("Cleared.", { exact: true }))) && (await page.getByText("everything is grey today").count()) === 0, "the chat can be cleared");
+  await soon(async () => (await shows(page.getByText("Cleared.", { exact: true }))) && (await page.getByText("everything is grey today").count()) === 0, "the chat can be cleared");
   noErrors(v, "Pal", /500|Failed to load/);
   await v.close();
 });
@@ -312,10 +312,10 @@ await part("library", async () => {
   check(await shows(page.getByRole("listitem").filter({ hasText: "The Long Crossing" })), "and at authors");
   await page.getByLabel("Search your library").fill("");
   await page.getByRole("combobox", { name: "Show" }).selectOption("epub");
-  check((await page.getByRole("list", { name: /documents?$/ }).getByRole("listitem").count()) < all, "a filter shows less");
+  await soon(async () => (await page.getByRole("list", { name: /documents?$/ }).getByRole("listitem").count()) < all, "a filter shows less");
   await page.getByRole("combobox", { name: "Show" }).selectOption("all");
   await button(page, "Show as a list").click();
-  check((await page.locator('[data-view="list"]').count()) > 0, "covers or a list");
+  await soon(async () => (await page.locator('[data-view="list"]').count()) > 0, "covers or a list");
   await button(page, "Show as covers").click();
 
   const name = `qa ${run}.txt`;
@@ -365,7 +365,7 @@ await part("settings", async () => {
   const { page } = v;
   await page.goto(`${WEB}/app/settings/`);
   const topics = page.getByRole("navigation", { name: "Settings" });
-  check((await topics.getByRole("link").count()) === 8, "eight topics");
+  await soon(async () => (await topics.getByRole("link").count()) === 8, "eight topics");
   await topics.getByRole("link", { name: /^Reading aloud/ }).click();
   const speed = page.getByRole("slider", { name: "Words a minute" });
   const was = Number(await speed.inputValue());
@@ -457,7 +457,7 @@ await part("accounts", async () => {
     await gate(page).waitFor({ state: "detached", timeout: 10000 });
     await page.goto(`${WEB}/app/pal/?tool=dump`);
     await page.getByPlaceholder("A thought, a worry, a to-do").waitFor();
-    check((await page.getByText(mark).count()) === 0 && !(await held(page)).text.includes(mark), `${how}: the next person sees none of it`);
+    await soon(async () => (await page.getByText(mark).count()) === 0 && !(await held(page)).text.includes(mark), `${how}: the next person sees none of it`);
     noErrors(v, how, /401|Failed to load/);
     await v.close();
   }
@@ -480,7 +480,7 @@ await part("accounts", async () => {
   await one.getByText(`Ada in tab one ${run}`, { exact: true }).waitFor();
   const two = await tab(bea, "/app/");
   const heading = (p) => p.getByRole("heading", { level: 1, name: "Another account is open in this browser" });
-  check((await shows(heading(one))) && (await one.getByText(`Ada in tab one ${run}`).count()) === 0, "two tabs: the earlier one steps back and shows nothing");
+  await soon(async () => (await shows(heading(one))) && (await one.getByText(`Ada in tab one ${run}`).count()) === 0, "two tabs: the earlier one steps back and shows nothing");
   await axe(one, "another account in another tab");
   await button(one, "Continue here").click();
   check(await shows(one.getByPlaceholder("A thought, a worry, a to-do")), "Continue here brings it back");
@@ -502,7 +502,7 @@ await part("look", async () => {
   await pick("Light");
   await page.goto(`${WEB}/app/settings/#pal`);
   const name = page.getByLabel("Name");
-  check((await name.inputValue()) === "Moss", "with Pal's name");
+  await soon(async () => (await name.inputValue()) === "Moss", "with Pal's name");
   await name.fill("Fern");
   await page.keyboard.press("Enter");
   check(await until(async () => { const a = await server(); return a.classic.theme === "light" && a.pal.name === "Fern" && a.pal.talk === "Direct"; }, 8000, 300), "a change here reaches the server");

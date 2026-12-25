@@ -11,10 +11,9 @@ import { errorText } from "@/lib/neuropal/client";
 import { reingestDocument, saveProgress } from "@/lib/neuropal/documents";
 import { addDocument, ensureLibrary, isProcessing, patchDocument, refreshLibrary, useLibrary } from "@/lib/neuropal/library";
 import { removeSaved, savedIds } from "@/lib/neuropal/offline";
-import { resumeDocument } from "@/lib/neuropal/palLogic";
+import { unfinishedReading } from "@/lib/neuropal/palLogic";
 import { setPrefs, usePrefs, type LibrarySort } from "@/lib/neuropal/prefs";
 import { searchQuery, searchWord } from "@/lib/neuropal/reader/core";
-import { docFacts } from "@/lib/neuropal/reader/docFacts";
 import { keepNow } from "@/lib/neuropal/reader/keep";
 import { docId, type NPDocument } from "@/lib/neuropal/types";
 import { useMedia } from "@/lib/store";
@@ -159,8 +158,7 @@ export function LibraryView() {
   const choose = useCallback((id: string) => setChosen((was) => new Set(was?.has(id) ? [...was].filter((x) => x !== id) : [...(was ?? []), id])), []);
 
   const plain = !query.trim() && filter === "all" && !chosen;
-  const current = plain && docs ? resumeDocument(docs) : null;
-  const going = current && !docFacts(current, prefs.wordsPerMinute).finished ? current : null;
+  const going = plain && docs ? unfinishedReading(docs) : null;
   const picked = visible.filter((d) => chosen?.has(docId(d)));
   const empty = docs !== null && docs.length === 0;
 
