@@ -1,6 +1,6 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSelector } from "react-redux";
 
@@ -19,8 +19,8 @@ import { useLayout } from "../theme/layout";
 import { usePalette } from "../theme/ThemeProvider";
 import { palSay } from "../theme/tokens";
 
-// Pal: his face beside what he says, his five tools as one row of words, and the
-// chosen tool under them. Everything but Talk works without a connection.
+// Pal: his face beside what he says, his five tools as words, and the chosen one
+// under them. Everything but Talk works without a connection.
 
 const TOOLS = [
   { id: "now", label: "What now?" },
@@ -87,24 +87,14 @@ export function PalScreen() {
 
 function Tools({ value, onChange }) {
   const palette = usePalette();
-  const { edge } = useLayout();
-  const row = useRef(null);
-  const places = useRef({});
   const signal = palette.skin === "signal";
-  useEffect(() => {
-    const x = places.current[value];
-    if (x !== undefined) row.current?.scrollTo?.({ x: Math.max(0, x - 40), animated: false });
-  }, [value]);
   return (
-    <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ marginTop: 16, marginHorizontal: -edge, flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: edge - 4, gap: 4 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 12, marginHorizontal: -8 }}>
       {TOOLS.map((t) => {
         const on = t.id === value;
         return (
           <Pressable
             key={t.id}
-            onLayout={(e) => {
-              places.current[t.id] = e.nativeEvent.layout.x;
-            }}
             onPress={() => onChange(t.id)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
@@ -112,7 +102,7 @@ function Tools({ value, onChange }) {
             style={({ pressed }) => ({
               minHeight: 48,
               justifyContent: "center",
-              paddingHorizontal: 14,
+              paddingHorizontal: 12,
               borderRadius: signal ? palette.shape.radiusControl : 24,
               backgroundColor: on ? palette.selected : pressed ? withAlpha(palette.onSurface, 0.07) : "transparent",
             })}
@@ -121,6 +111,6 @@ function Tools({ value, onChange }) {
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }

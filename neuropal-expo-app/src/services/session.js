@@ -6,8 +6,10 @@
 // its own "no" (401) brings the sign-in; a server that is down or far away signs
 // nobody out. Only a new phone waits for the first answer.
 import { USE_MOCK, apiClient, clearDocTickets, describeNetworkError } from "./network";
-import { apiHost, apiReady, clearSession, forgetSignOut, getApiStatus, getSession, hostOf, isCurrentSession401, onUnauthorized, recheckApi, saveSession, subscribeApi, wasSignedOut } from "../store/ApiLink";
+import { apiHost, apiReady, clearSession, forgetSignOut, getApiStatus, getSession, hostOf, isCurrentSession, isCurrentSession401, onUnauthorized, recheckApi, saveSession, subscribeApi, wasSignedOut } from "../store/ApiLink";
+import { allHere } from "../store/reducer";
 import { hydrateUser, resetAuth, updateLogin } from "../store/slices/authSlice";
+import { forgetShared } from "../utils/shareFile";
 
 // The built-in user of a single-user server (LOCAL_MODE): there is no account.
 export const HOME_SERVER_USER = "local@neuropal.app";
@@ -33,6 +35,7 @@ function whoAmI({ first = false } = {}) {
   asking ??= (async () => {
     try {
       const response = await apiClient.get("auth/me", { timeout: ASK_TIMEOUT_MS });
+      if (!(await isCurrentSession(response.config))) return; // somebody signed in or out meanwhile
       const me = response.data;
       if (!idOf(me)) throw new Error("The answer wasn't from NeuroPal"); // a proxy's page
       if (me.token) await saveSession({ host: hostOf(response.config.baseURL), token: me.token, userId: idOf(me) });
@@ -107,7 +110,7 @@ function fieldOf(endpoint, error) {
   const status = error?.response?.status;
   const said = String(error?.response?.data?.error || "");
   if (endpoint === "auth/password") return status === 401 ? "currentPassword" : "newPassword";
-  if (status === 401) return "password";
+  if (status === 401 || (endpoint === "auth/delete-account" && (status === 403 || status === 400))) return "password";
   if (status === 403 && /invite/i.test(said)) return "inviteCode";
   if (status === 409 || /email address/i.test(said)) return "email";
   if (status === 400 && /password/i.test(said)) return "password";
@@ -119,7 +122,7 @@ async function ask(endpoint, body) {
     return await apiClient.post(endpoint, body);
   } catch (error) {
     if (!error?.response) recheckApi(); // the next try can use another address
-    throw Object.assign(new Error(describeNetworkError(error)), { field: error?.response ? fieldOf(endpoint, error) : null });
+    throw Object.assign(new Error(describeNetworkError(error)), { field: error?.response ? fieldOf(endpoint, error) : null, offline: !error?.response });
   }
 }
 
@@ -142,6 +145,16 @@ export async function signOut({ everywhere = false } = {}) {
   if (everywhere) await ask("auth/logout-all", {});
   await phone.flush();
   await signedOutBy(apiHost);
+}
+
+/** For good: on the server first, then everything of it on this phone. */
+export async function deleteAccount({ password }) {
+  const response = await ask("auth/delete-account", { password });
+  if (!response.data?.deleted) throw new Error("The server didn’t confirm it. Your account is still there.");
+  await phone.forget();
+  await forgetShared().catch(() => {});
+  await signedOutBy(hostOf(response.config.baseURL));
+  store.dispatch(allHere());
 }
 
 export async function changePassword({ currentPassword, newPassword }) {

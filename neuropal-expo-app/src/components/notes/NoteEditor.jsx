@@ -24,10 +24,11 @@ import { Grip, TextBox } from "./TextBox";
 // see: every finished stroke and every letter goes there at once, the file and
 // the server follow on their own (store/persist.js, services/notesSync.js).
 //
-// Who draws: the S Pen always, whatever tool is chosen. A finger draws with a
-// pen tool only until a pen has been seen on this phone; from then on it
-// scrolls, so a resting hand leaves no marks. Two fingers always scroll. The
-// mouse draws with a pen tool.
+// Who draws: a pen (the S Pen) always, whatever tool is chosen, but in the text
+// that is being written it sets the cursor. A finger draws with a pen tool only
+// until a pen has been seen on this phone; from then on it scrolls, so a resting
+// hand leaves no marks. Two fingers always scroll. The mouse draws with a pen
+// tool.
 
 const UNDO_STEPS = 60;
 const ERASER = 14;
@@ -76,10 +77,18 @@ export function NoteEditor({ note, onBack }) {
   // ---- changing the note ---------------------------------------------------
   const latest = useRef(null);
   latest.current = { note, page };
-  const put = useCallback((part) => dispatch(saveNote({ id: latest.current.note.id, ...latest.current.page, ...part })), [dispatch]);
+  const put = useCallback(
+    (part) => {
+      const { note: n, page: p } = latest.current;
+      latest.current = { note: n, page: { ...p, ...part } }; // the next stroke may come before the next picture
+      dispatch(saveNote({ id: n.id, ...p, ...part }));
+    },
+    [dispatch]
+  );
   const change = useCallback(
     (part) => {
-      setPast((p) => [...p.slice(1 - UNDO_STEPS), latest.current.page]);
+      const before = latest.current.page;
+      setPast((p) => [...p.slice(1 - UNDO_STEPS), before]);
       setFuture([]);
       put(part);
     },
@@ -117,11 +126,14 @@ export function NoteEditor({ note, onBack }) {
   const points = useSharedValue([]);
   const pressure = useSharedValue([0, 0]);
   const count = useSharedValue(0);
+  const uiScroll = useSharedValue(0);
+  const field = useSharedValue(null); // the text being written, on the page: [left, top, right, bottom]
   useEffect(() => uiTool.set(tool), [tool, uiTool]);
 
   // The finished stroke stands on the page: the live one can go, unless the next
   // has begun already.
   const settled = useRef(0);
+  const drawnAt = useRef(0);
   useLayoutEffect(() => {
     if (!settled.current) return;
     const last = settled.current;
@@ -139,6 +151,7 @@ export function NoteEditor({ note, onBack }) {
     const points_ = drawn.map(([x, y]) => [round(Math.max(0, Math.min((x - left) / scale, pageW))), round(Math.max(0, (y + scrollY.current) / scale))]);
     const stroke = { points: points_, color: pen.color, width: round(pen.width * thick) };
     settled.current = n;
+    drawnAt.current = Date.now();
     change({ strokes: [...latest.current.page.strokes, stroke] });
   };
   const erasing = useRef(false);
@@ -150,7 +163,6 @@ export function NoteEditor({ note, onBack }) {
     if (erasing.current) put({ strokes: kept });
     else change({ strokes: kept });
     erasing.current = true;
-    latest.current = { ...latest.current, page: { ...latest.current.page, strokes: kept } };
   };
   const lifted = () => {
     erasing.current = false;
@@ -190,8 +202,10 @@ export function NoteEditor({ note, onBack }) {
           scheduleOnRN(call, "sawPen");
         }
         const typing = uiTool.get() === "type";
-        const may = byPen || (!typing && (e.pointerType === PointerType.MOUSE || !uiPenSeen.get()));
         const touch = e.changedTouches[0];
+        const f = field.get();
+        const inText = Boolean(f && touch && touch.x >= f[0] && touch.x <= f[2] && touch.y + uiScroll.get() >= f[1] && touch.y + uiScroll.get() <= f[3]);
+        const may = !inText && (byPen || (!typing && (e.pointerType === PointerType.MOUSE || !uiPenSeen.get())));
         if (!may || !touch || (!byPen && e.numberOfTouches > 1)) {
           hand.set(null);
           state.fail();
@@ -259,10 +273,13 @@ export function NoteEditor({ note, onBack }) {
         if (ended || h.pen) scheduleOnRN(call, "finish", points.get(), swell.get(), count.get());
         else live.set("");
       });
-  }, [call, body, count, hand, live, points, pressure, swell, uiPenSeen, uiTool]);
+  }, [call, body, count, field, hand, live, points, pressure, swell, uiPenSeen, uiScroll, uiTool]);
 
   // ---- typed ---------------------------------------------------------------
   const box = page.blocks.find((b) => b.id === boxId) || null;
+  useEffect(() => {
+    field.set(writing && box ? [left + box.x * scale, box.y * scale, left + (box.x + boxWidth(box, pageW)) * scale, (box.y + (heights[box.id] || 48)) * scale] : null);
+  }, [writing, box, heights, left, scale, pageW, field]);
   const begun = useRef(false); // the first letter of a turn at the keyboard is one step back
 
   const letGo = () => {
@@ -285,6 +302,8 @@ export function NoteEditor({ note, onBack }) {
     setWriting(true);
   };
   const tapPage = ({ nativeEvent: e }) => {
+    // A browser sends a click after the pen, too.
+    if (Date.now() - drawnAt.current < 400) return undefined;
     if (box) return letGo();
     if (tool !== "type") return undefined;
     // react-native-web's press has the browser's names for the place.
@@ -320,6 +339,7 @@ export function NoteEditor({ note, onBack }) {
 
   const onScroll = ({ nativeEvent: { contentOffset, layoutMeasurement } }) => {
     scrollY.current = contentOffset.y;
+    uiScroll.set(contentOffset.y);
     const tile = TILE * scale;
     const from = Math.floor(contentOffset.y / tile) - 1;
     const to = Math.floor((contentOffset.y + layoutMeasurement.height) / tile) + 1;
@@ -362,7 +382,7 @@ export function NoteEditor({ note, onBack }) {
           placeholder="Untitled note"
           placeholderTextColor={palette.onSurfaceVariant}
           accessibilityLabel="Title"
-          style={{ flex: 1, minHeight: 48, paddingHorizontal: 4, paddingVertical: 8, color: palette.onSurface, fontFamily: palette.fonts.displaySemi, fontSize: 18 }}
+          style={{ flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 4, paddingVertical: 8, color: palette.onSurface, fontFamily: palette.fonts.displaySemi, fontSize: 18 }}
         />
         <IconButton icon="more-vert" label="More: share, export, delete" onPress={() => setMenu(true)} />
         <IconButton icon="spa" label="Calm: open the calming steps" color={palette.calm} onPress={() => openCalm()} />
@@ -378,11 +398,11 @@ export function NoteEditor({ note, onBack }) {
           <View collapsable={false} onLayout={(e) => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })} style={{ flex: 1, overflow: "hidden", backgroundColor: palette.surface }}>
             <KeyboardSafeScrollView ref={list} style={{ flex: 1 }} onScroll={onScroll} scrollEventThrottle={16}>
               <View ref={pageRef} collapsable={false} style={{ width: pageW * scale, height: pageH * scale, marginLeft: left, backgroundColor: palette.surfaceLowest }}>
-                <Pressable onPress={tapPage} accessibilityRole={tool === "type" ? "button" : "none"} accessibilityLabel={page.strokes.length ? "The page, with handwriting" : "The page"} accessibilityHint={tool === "type" ? "Adds text" : undefined} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+                <Pressable onPress={tapPage} tabIndex={tool === "type" ? 0 : -1} accessibilityRole={tool === "type" ? "button" : "image"} accessibilityLabel={page.strokes.length ? "The page, with handwriting" : "The page"} accessibilityHint={tool === "type" ? "Adds text" : undefined} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
                 <InkTiles strokes={page.strokes} from={all ? 0 : shown[0]} to={all ? Infinity : shown[1]} width={pageW} scale={scale} />
                 {!page.strokes.length && !page.blocks.length ? (
                   <T as="body" tone="dim" pointerEvents="none" style={{ margin: 20 }}>
-                    {tool === "type" ? "Tap anywhere to type. The S Pen writes at any time." : "Write or draw here."}
+                    {tool === "type" ? "Tap anywhere to type. A pen writes at any time." : "Write or draw here."}
                   </T>
                 ) : null}
                 {page.blocks.map((b) => (

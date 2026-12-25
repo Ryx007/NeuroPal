@@ -176,7 +176,7 @@ void main() {
         'GET /api/auth/config': (_) => jsonResponse({'localMode': false, 'signup': 'invite'}),
         'GET /api/auth/me': (_) => jsonResponse({'id': 'u1', 'email': 'ryx@example.com', 'name': 'Ryx'}),
       },
-      sessions: SessionStore.memory({tailscaleBase: 'tok-1'}),
+      sessions: SessionStore.memory({cloudBase: 'tok-1'}),
     );
     await goLibrary(tester);
     rig.picker.next = fakePicked('private.txt', mb);

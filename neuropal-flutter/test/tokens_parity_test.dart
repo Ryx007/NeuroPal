@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neuropal/theme/appearance.dart';
 import 'package:neuropal/theme/classic_palette.dart';
 import 'package:neuropal/theme/color_math.dart';
+import 'package:neuropal/theme/cover.dart';
 import 'package:neuropal/theme/home_layout.dart';
 import 'package:neuropal/theme/pal.dart';
 import 'package:neuropal/theme/signal_palette.dart';
@@ -142,4 +143,30 @@ void main() {
   const m2 = 'TODO(M2): port interpret.js';
   test('interpretAppearance fixtures', () {}, skip: m2);
   test('interpretHome fixtures', () {}, skip: m2);
+
+  test('covers (coverFor)', () {
+    final cases = (jsonDecode(
+      File('test/fixtures/cover_cases.json').readAsStringSync(),
+    ) as List).cast<Map<String, Object?>>();
+    expect(cases, isNotEmpty);
+    for (final c in cases) {
+      final title = c['title']! as String;
+      final want = c['cover']! as Map<String, Object?>;
+      final art = coverFor(title);
+      expect(titleHash(title), c['hash'], reason: title);
+      expect(art.jacket, want['jacket'], reason: title);
+      expect(art.background, want['background'], reason: title);
+      expect(art.ink, want['ink'], reason: title);
+      expect(
+        [for (final o in art.circles) [o.x, o.y, o.radius, o.width]],
+        want['circles'],
+        reason: title,
+      );
+      expect(
+        [for (final l in art.lines) {'width': l.width, 'points': l.points}],
+        want['lines'],
+        reason: title,
+      );
+    }
+  });
 }

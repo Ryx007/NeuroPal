@@ -126,13 +126,3 @@ export function ChoiceChips<T extends string | number>({
     </div>
   );
 }
-
-// ---- a status line that is always in the DOM (so changes are read) ---------------------
-
-export function StatusLine({ children, className, tone = "info" }: { children: ReactNode; className?: string; tone?: "info" | "error" }) {
-  return (
-    <p role="status" className={`${styles.status} ${tone === "error" ? styles.statusError : ""} ${className ?? ""}`}>
-      {children}
-    </p>
-  );
-}

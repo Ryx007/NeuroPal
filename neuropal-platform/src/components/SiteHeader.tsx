@@ -5,38 +5,27 @@ import { usePathname } from "next/navigation";
 import styles from "./chrome.module.css";
 
 const NAV = [
-  { href: "/", label: "Home" },
   { href: "/learn/", label: "Learn" },
   { href: "/appearance/", label: "Make it yours" },
-  { href: "/sign-in/", label: "Sign in" },
-  { href: "/app/", label: "Open the app" },
+  { href: "/app/", label: "Open NeuroPal" },
 ];
 
-const norm = (p: string) => p.replace(/\/+$/, "") || "/";
-
 export function SiteHeader() {
-  const path = norm(usePathname() || "/");
+  const path = usePathname() || "/";
   return (
     <header className={styles.header}>
       <div className={`np-container ${styles.headerRow}`}>
-        <Link href="/" className={styles.wordmark}>
-          <span className="np-led" aria-hidden="true" />
-          <span className={styles.wordmarkText}>NeuroPal</span>
+        <Link href="/" className={`np-heading ${styles.wordmark}`} aria-current={path === "/" ? "page" : undefined}>
+          NeuroPal
         </Link>
-        <nav aria-label="Main" className={styles.nav}>
+        <nav aria-label="Main">
           <ul className={styles.navList}>
-            {NAV.map((item) => {
-              const target = norm(item.href);
-              const exact = path === target;
-              const inSection = !exact && target !== "/" && path.startsWith(`${target}/`);
+            {NAV.map(({ href, label }) => {
+              const here = path.replace(/\/*$/, "/");
               return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    className={`${styles.navLink} ${exact || inSection ? styles.navActive : ""}`}
-                    aria-current={exact ? "page" : undefined}
-                  >
-                    {item.label}
+                <li key={href}>
+                  <Link href={href} className={styles.navLink} data-in={here.startsWith(href) || undefined} aria-current={here === href ? "page" : undefined}>
+                    {label}
                   </Link>
                 </li>
               );

@@ -68,11 +68,11 @@ PalMood moodFor(NervousState? state) => switch (state) {
 /// The document to resume on Home: the most recently read unfinished one,
 /// else the most recently read one; null when nothing was read yet.
 DocumentSummary? resumeDocument(List<DocumentSummary> docs) {
-  int at(DocumentSummary d) => d.lastReadAt?.millisecondsSinceEpoch ?? 0;
+  String at(DocumentSummary d) => d.lastReadAt ?? '';
   DocumentSummary? newest(Iterable<DocumentSummary> list) {
     DocumentSummary? best;
     for (final d in list) {
-      if (best == null || at(d) > at(best)) best = d;
+      if (best == null || at(d).compareTo(at(best)) > 0) best = d;
     }
     return best;
   }

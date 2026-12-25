@@ -1,10 +1,12 @@
 // Settings → Account: who is signed in on the current server, and Sign out.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../auth/auth_controller.dart';
-import '../data/backend.dart';
+import '../data/server_address.dart';
 import '../reader/reader_controller.dart';
 import '../theme/np_style.dart';
 import '../widgets/np_buttons.dart';
@@ -18,7 +20,7 @@ class AccountSection extends StatelessWidget {
   static Future<void> _signOut(BuildContext context) async {
     final reader = context.read<ReaderController>();
     final auth = context.read<AuthController>();
-    await reader.close();
+    unawaited(reader.close());
     await auth.signOut();
   }
 
@@ -26,12 +28,7 @@ class AccountSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
     final auth = context.watch<AuthController>();
-    final backend = context.watch<Backend>();
-    final where = backend.candidates
-            .where((c) => c.base == auth.server)
-            .firstOrNull
-            ?.label ??
-        'this server';
+    final where = serverName(auth.server);
     final user = auth.user;
 
     final String title;

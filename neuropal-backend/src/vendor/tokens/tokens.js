@@ -3,7 +3,7 @@
 // NeuroPal design tokens — the single source of truth for every client.
 //
 //   Classic = the original NeuroPal look (4 themes × 4 accents), copied
-//             verbatim from neuropal-expo-app/src/theme/palette.js. Do not
+//             verbatim from the app's first palette. Do not
 //             "improve" these values: Classic is kept exactly as designed.
 //   Signal  = the brutal-glass skin (v2). Red on graphite by default; every
 //             value below is a user setting in the Make-it-yours studio.

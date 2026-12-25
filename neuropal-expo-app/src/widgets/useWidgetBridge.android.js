@@ -20,6 +20,7 @@ import { useSelector, useStore } from "react-redux";
 import { middleOfState } from "../components/home/stateScale";
 import { openCalm } from "../components/calm/calm";
 import { goTo } from "../navigation/navRef";
+import { phone } from "../store/phone";
 import { recordCheckin, setNervousState } from "../store/slices/homeSlice";
 import { usePalette } from "../theme/ThemeProvider";
 import { createWidgetBridge } from "./bridge";
@@ -43,6 +44,8 @@ export function useWidgetBridge() {
   const dayStamp = useSelector((s) => s.home.dayStamp);
   const pal = useSelector((s) => s.look.pal);
   const skin = useSelector((s) => s.look.skin);
+  const opening = useSelector((s) => s.opening);
+  const started = useSelector((s) => s.onboarding.completed);
 
   const paletteRef = useRef(palette); // read when a flush runs, never in render
   const bridgeRef = useRef(null);
@@ -54,7 +57,7 @@ export function useWidgetBridge() {
   // widget → app: pending check-ins (also creates the bridge; effects run in
   // order, so it exists before the timer below can fire).
   useEffect(() => {
-    const bridge = createWidgetBridge({ store, getPalette: () => paletteRef.current });
+    const bridge = createWidgetBridge({ store, getPalette: () => paletteRef.current, save: phone.flush });
     bridgeRef.current = bridge;
     const consume = () => {
       bridge.consumeCheckins().catch(() => {});
@@ -79,7 +82,7 @@ export function useWidgetBridge() {
       bridgeRef.current?.queueFlush();
     }, WRITE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [nervousState, anchors, tasks, dayStamp, pal, skin, palette]);
+  }, [nervousState, anchors, tasks, dayStamp, pal, skin, opening, started, palette]);
 
   // Ask Pal: neuropal://pal → Pal, as soon as the pages are there.
   // Overwhelmed: neuropal://calm → the calming steps at once, over whatever is

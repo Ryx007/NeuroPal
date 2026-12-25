@@ -1,8 +1,7 @@
-import { Platform } from "react-native";
-
 import { appStore } from "../store";
 import { apiHost } from "../store/ApiLink";
 import { PARTS } from "../store/persist";
+import { shareText } from "../utils/shareFile";
 import { localDate } from "./dayModel";
 import { USE_MOCK, apiClient } from "./network";
 
@@ -50,22 +49,6 @@ export async function collectMyData(state = appStore.getState()) {
 
 export async function exportMyData() {
   const { data, missing } = await collectMyData();
-  const name = `neuropal-${localDate()}.json`;
-  const text = JSON.stringify(data, null, 2);
-  if (Platform.OS === "web") {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    return { missing };
-  }
-  const FileSystem = require("expo-file-system/legacy");
-  const Sharing = require("expo-sharing");
-  const path = `${FileSystem.cacheDirectory}${name}`;
-  await FileSystem.writeAsStringAsync(path, text);
-  await Sharing.shareAsync(path, { mimeType: "application/json", dialogTitle: "Your NeuroPal data" });
-  await FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+  await shareText(JSON.stringify(data, null, 2), "application/json", `neuropal-${localDate()}`, "json");
   return { missing };
 }

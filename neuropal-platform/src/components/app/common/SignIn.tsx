@@ -39,6 +39,7 @@ const sentence = (s: string) => {
 
 /** How the last session ended, in plain words. */
 function noticeText(n: SessionNotice): string {
+  if (n.reason === "deleted") return "Your account is deleted, and everything in it.";
   const parts = [n.reason === "ended" ? "Your session ended, so you’re signed out here." : "Signed out."];
   if (n.cleared) parts.push("Your day and the chat with Pal were cleared from this browser.");
   if (n.stopped) parts.push(`${n.stopped === 1 ? "An upload that wasn’t finished was" : `${n.stopped} uploads that weren’t finished were`} stopped.`);

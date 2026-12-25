@@ -91,7 +91,7 @@ function uploadErrorText(e: unknown, sentToken: string): string {
     if (e.status === 401 && currentSession() && currentSession()?.token !== sentToken) return "Your sign-in changed while this was uploading. Try again.";
     if (e.status === 401) return "Your session ended. Sign in again, then add the file again.";
     if (e.status === 400) return "The file didn’t arrive in one piece. Try again.";
-    if (e.status === 429) return e.retryAfter ? `Too many uploads at once — wait ${e.retryAfter} s and try again.` : "Too many uploads at once — wait a moment.";
+    if (e.status === 429) return e.retryAfter ? `Too many uploads at once. Wait ${e.retryAfter} s, then try again.` : "Too many uploads at once. Wait a moment, then try again.";
     if (e.status >= 500) return "The server couldn’t take the file this time. Try again in a moment.";
     return e.message;
   }

@@ -1,31 +1,18 @@
-// API endpoint resolution — single source of truth for the backend URL.
+// Where the server is: the one source of truth for its address.
 //
-// P3 (sync): the Mini is reachable at more than one address, and which one
-// works depends on where the device is:
-//   - Tailscale MagicDNS (ryx-mac-mini.tail73ed8.ts.net) — works on-LAN and
-//     off-LAN, survives DHCP drift, but needs Tailscale ON on the device
-//   - the LAN IP — works at home even with Tailscale off, dies on cellular
-// Candidates, in preference order:
-//   1. web PRODUCTION build only: '' — a bare RELATIVE path. The front-end
-//      is served by neuropal-backend/src/webServer.js (:8081), which
-//      PROXIES /api, /healthz, /katex and /apk to the API (:4000) — so
-//      everything the page needs is on the page's own origin and a
-//      relative fetch always reaches the right backend, no matter what
-//      domain, port, or protocol this build is deployed behind. Zero
-//      config, ever: to move the API, repoint API_PROXY_TARGET on the web
-//      server; the bundle contains no URLs to rebuild.
-//   1b. web DEV only (`expo start --web`): the page's own hostname on
-//      :4000 — Metro serves the dev bundle on its OWN port (8082, see
-//      .claude/launch.json; 8081 belongs to the production web server) and
-//      does NOT proxy, so a relative path would 404 against Metro. A
-//      same-machine dev convenience only.
-//   2. EXPO_PUBLIC_API_BASE_URL (MagicDNS — see .env) — native only in
-//      practice (web never needs a baked address at all in production)
-//   3. EXPO_PUBLIC_API_FALLBACK_URLS (comma-separated, e.g. the LAN IP)
-// Exports start on the first candidate; a background /healthz probe switches
-// to the first reachable one and re-points the axios instances via
-// subscribeApi. Expo inlines EXPO_PUBLIC_* at bundle time — an APK must be
-// rebuilt to CHANGE the candidate list; the probe only picks among them.
+// A server can have more than one address, and which one answers depends on
+// where the phone is (a public name, a Tailscale name, an address in the home
+// network). In order of preference:
+//   1. a web PRODUCTION build: '' = the page's own origin. Whatever serves the
+//      page also passes /api, /healthz and /katex on, so the bundle has no
+//      address in it. (`expo start --web`: the page's host on :4000, because
+//      Metro passes nothing on.)
+//   2. EXPO_PUBLIC_API_BASE_URL (.env)
+//   3. EXPO_PUBLIC_API_FALLBACK_URLS (comma-separated)
+// The app starts with the first; a /healthz probe moves it to the first that
+// answers and tells everyone through subscribeApi. Expo builds EXPO_PUBLIC_*
+// into the bundle: another list needs another build, an address typed in
+// Settings doesn't (setApiOverride).
 //
 // '' is a LEGITIMATE candidate/host value (same-origin), not "unconfigured"
 // — every check below uses `candidates.length` / array position, never
@@ -360,16 +347,28 @@ export async function getHeaders(base = baseUrl) {
     }
 }
 
+// The token a request went out with ('' without one), and the session we hold NOW
+// with the server it went to.
+async function sessionsOf(config) {
+    const h = config?.headers;
+    const raw = (h && (typeof h.get === 'function' ? h.get('Authorization') : h.Authorization || h.authorization)) || '';
+    return [String(raw).replace(/^Bearer\s+/i, ''), await getSession(hostOf(config?.baseURL ?? baseUrl))];
+}
+
 // Does a 401 end the session we hold NOW with the server that said it? Not when
 // the request went out with an older token, or with none while we have one (a
 // request that left just before a sign-in finished): that answer is stale, and
 // acting on it would throw away the fresh session.
 export async function isCurrentSession401(error) {
-    const h = error?.config?.headers;
-    const raw = (h && (typeof h.get === 'function' ? h.get('Authorization') : h.Authorization || h.authorization)) || '';
-    const sent = String(raw).replace(/^Bearer\s+/i, '');
-    const current = await getSession(hostOf(error?.config?.baseURL ?? baseUrl));
+    const [sent, current] = await sessionsOf(error?.config);
     return !current || sent === current.token;
+}
+
+// Is an answer still about whoever is here? Not when somebody signed in or out
+// while it was on its way.
+export async function isCurrentSession(config) {
+    const [sent, current] = await sessionsOf(config);
+    return sent === (current?.token ?? '');
 }
 
 export async function forgetSignOut() {

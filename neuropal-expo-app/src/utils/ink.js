@@ -72,6 +72,16 @@ export function tilesOf(strokes, tile) {
   return tiles;
 }
 
+/** The part of the page that a small picture shows: { left, top, side }. */
+export function closeUp(strokes) {
+  const boxes = strokes.filter((s) => s.points?.length).map(boundsOf);
+  if (!boxes.length) return { left: 0, top: 0, side: 240 };
+  const left = Math.min(...boxes.map((b) => b.left)) - 12;
+  const top = Math.min(...boxes.map((b) => b.top)) - 12;
+  const wide = Math.max(...boxes.map((b) => b.right)) + 12 - left;
+  return { left, top, side: Math.max(160, wide) };
+}
+
 /** A note of any age as one page of text boxes and strokes. */
 export function pageOf(note) {
   if (note.kind !== "typed") return { blocks: note.blocks || [], strokes: note.strokes || [] };
@@ -104,8 +114,9 @@ export const boxWidth = (block, pageWidth) => (block.w === -1 ? Math.max(120, Ma
 /** What a note without a title is called. */
 export function nameOf(note) {
   if (note.title?.trim()) return note.title.trim();
-  const text = [...pageOf(note).blocks].sort((a, b) => a.y - b.y).map((b) => b.content).join(" ");
-  return text.replace(/[*_`#>$]+/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "Untitled note";
+  const lines = [...pageOf(note).blocks].sort((a, b) => a.y - b.y).flatMap((b) => String(b.content || "").split("\n"));
+  const first = lines.map((l) => l.replace(/[*_`#>$]+/g, "").replace(/\s+/g, " ").trim()).find(Boolean);
+  return first?.slice(0, 80) || "Untitled note";
 }
 
 export const isEmpty = (note) => {

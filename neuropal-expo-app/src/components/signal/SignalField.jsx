@@ -4,14 +4,14 @@ import { StyleSheet, View } from "react-native";
 
 import { hexToRgb } from "../../theme/tokens";
 
-// Signal's living background: Chladni plate nodal lines (sand gathering
+// Signal's living field: Chladni plate nodal lines (sand gathering
 // where the plate doesn't move, morphing between (n, m) modes) or two-source
 // interference fringes. One fragment shader on expo-gl (OpenGL ES natively,
 // WebGL on web). Decorative chrome only — never behind reading content.
 //
 // Props are read through a ref inside the render loop, so changing accent,
 // speed or mode never rebuilds the GL context. speed 0 = draw one still
-// frame and stop the loop (motion "Still", reduce-motion, unfocused screen).
+// frame and stop the loop.
 
 const VERT = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
 // highp where the GPU has it (all current phones): with mediump (fp16 on
@@ -61,6 +61,9 @@ export function SignalField({ mode = "Chladni", accent = "#FF3D2E", background =
   );
 
   const onContextCreate = (gl) => {
+    // Android makes a new surface when the app comes back; the old loop ends.
+    if (raf.current) cancelAnimationFrame(raf.current);
+    raf.current = null;
     try {
       const mk = (type, src) => {
         const s = gl.createShader(type);
@@ -121,7 +124,7 @@ export function SignalField({ mode = "Chladni", accent = "#FF3D2E", background =
       };
 
       kick.current = () => {
-        if (raf.current) return; // already animating; next frame picks it up
+        if (raf.current) return; // already animating; the next frame picks it up
         last = Date.now();
         raf.current = requestAnimationFrame(loop);
       };

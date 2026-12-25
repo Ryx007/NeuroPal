@@ -82,17 +82,12 @@ export function ProblemView() {
         </details>
       ) : null}
       <div className={styles.actions}>
-        {failed ? (
-          <button type="button" className="np-btn" onClick={() => void r.processAgain()}>
-            <RefreshIcon />
-            Process again
-          </button>
-        ) : problem.kind !== "missing" ? (
-          <button type="button" className="np-btn" onClick={() => r.retry()}>
+        {problem.kind === "missing" ? null : (
+          <button type="button" className="np-btn" onClick={() => (failed ? void r.processAgain() : r.retry())}>
             <RefreshIcon />
             Try again
           </button>
-        ) : null}
+        )}
         {failed && r.originals ? (
           <button type="button" className="np-btn np-btn--ghost" onClick={() => r.showOriginal(1)}>
             Look at the original pages

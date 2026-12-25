@@ -7,11 +7,12 @@ import { Card, Cards } from "../components/LookCards";
 import { AnchorEditor } from "../components/planner/AnchorEditor";
 import { Button, Choices, IconButton, Row, Rows, Section, T, Toggle } from "../components/primitives";
 import { undoToast } from "../components/toast";
+import { changeSettings, readerSettings } from "../reader/settings";
 import { askForAlarms } from "../services/alarms";
 import { applyAppearance, selectAppearance } from "../store/appearance";
 import { removeAnchor, restoreDayItem } from "../store/slices/homeSlice";
 import { completeOnboarding } from "../store/slices/onboardingSlice";
-import { setReaderFont, setReduceMotion } from "../store/slices/uiSlice";
+import { setReduceMotion } from "../store/slices/uiSlice";
 import { SIGNAL_PRESETS, matchPreset } from "../theme/tokens";
 import { clock } from "../utils/time";
 
@@ -27,7 +28,7 @@ const LOOKS = [
   { name: "High contrast", skin: "classic", theme: "contrast" },
 ];
 const LETTERS = [
-  { value: "inter", label: "Plain" },
+  { value: "skin", label: "Plain" },
   { value: "atkinson", label: "Easy to tell apart" },
   { value: "dyslexic", label: "For dyslexia" },
 ];
@@ -87,7 +88,8 @@ function Title({ step, children }) {
 function LookStep() {
   const dispatch = useDispatch();
   const current = useSelector(selectAppearance);
-  const { reduceMotion, readerFont } = useSelector((s) => s.ui);
+  const reduceMotion = useSelector((s) => s.ui.reduceMotion);
+  const letters = useSelector((s) => readerSettings(s).font);
   const isOn = (l) => l.skin === current.skin && (l.signal ? SIGNAL_PRESETS[matchPreset(current.signal)] === l.signal : current.classic.theme === l.theme);
   return (
     <>
@@ -100,7 +102,7 @@ function LookStep() {
       </Cards>
       <Section>
         <Toggle title="Less motion" note="Nothing slides, breathes or drifts." value={reduceMotion} onChange={(v) => dispatch(setReduceMotion(v))} />
-        <Choices label="Letters in your documents" value={readerFont} options={LETTERS} onChange={(v) => dispatch(setReaderFont(v))} style={{ marginTop: 16 }} />
+        <Choices label="Letters in your documents" value={letters} options={LETTERS} onChange={(font) => changeSettings({ font })} style={{ marginTop: 16 }} />
       </Section>
     </>
   );

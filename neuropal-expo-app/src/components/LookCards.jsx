@@ -2,7 +2,7 @@ import { Pressable, View } from "react-native";
 
 import { ThemeOverride, usePalette, useTheme } from "../theme/ThemeProvider";
 import { Icon, T, spacePress, withAlpha } from "./primitives";
-import { FieldStripView } from "./signal/FieldStrip";
+import { FieldPicture } from "./signal/FieldStrip";
 
 /** Looks side by side, one of them chosen. */
 export function Cards({ label, children }) {
@@ -17,7 +17,7 @@ export function Cards({ label, children }) {
 export function Card({ name, on, appearance, onPress }) {
   const palette = usePalette();
   return (
-    <Pressable onPress={onPress} onKeyDown={spacePress(onPress)} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={name} style={{ width: 148 }}>
+    <Pressable onPress={onPress} onKeyDown={spacePress(onPress)} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={name} style={{ flexGrow: 1, flexBasis: 136, maxWidth: 210 }}>
       <View pointerEvents="none" importantForAccessibility="no-hide-descendants" aria-hidden style={{ padding: 4, borderRadius: 20, borderWidth: 2, borderColor: on ? palette.selectedLine : withAlpha(palette.outline, 0.4) }}>
         <ThemeOverride appearance={appearance}>
           <Sample />
@@ -40,7 +40,7 @@ function Sample() {
   const bar = (width, color) => <View style={{ width, height: 6, borderRadius: 3, backgroundColor: color }} />;
   return (
     <View style={{ height: 104, padding: 10, gap: 8, borderRadius: 14, overflow: "hidden", backgroundColor: palette.surface }}>
-      {isSignal && palette.field !== "None" ? <FieldStripView moving={false} height={14} /> : null}
+      <FieldPicture height={14} />
       <View style={{ width: 62, height: 9, borderRadius: isSignal ? 1 : 4, backgroundColor: palette.onSurface }} />
       {bar("80%", palette.onSurfaceVariant)}
       <View style={{ flex: 1, justifyContent: "flex-end" }}>

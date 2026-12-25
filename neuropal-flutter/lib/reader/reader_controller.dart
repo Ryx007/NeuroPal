@@ -22,6 +22,8 @@ import '../data/models.dart';
 import '../data/settings_controller.dart';
 import '../platform/widget_bridge.dart';
 import '../services.dart';
+import 'core/reader_place.dart';
+import 'place_keeper.dart';
 import 'reader_document.dart';
 import 'speech_engine.dart';
 import 'tts_player.dart';
@@ -96,8 +98,7 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _statusPoll;
   Timer? _restart;
   late String _appliedSignature;
-  int _lastSavedWord = -1;
-  DateTime _lastSavedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  PlaceKeeper? _place;
   bool _disposed = false;
 
   DocumentSummary? get document => _doc;
@@ -128,14 +129,14 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     }
     // Still processing and nothing new to load: the status poll continues.
     if (same && _phase == ReaderPhase.processing && !doc.isReady) return;
-    await close();
+    // The last one saves its place behind our back: nobody waits for it.
+    unawaited(close());
     _doc = doc;
     _source = services.source;
     _content = null;
     _error = null;
     _speechError = null;
     cursor.index = 0;
-    _lastSavedWord = -1;
     await _load();
   }
 
@@ -176,26 +177,30 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     _phase = ReaderPhase.loading;
     _notify();
     try {
-      final text = await source.getText(doc.id);
+      final place = _place = PlaceKeeper(
+        id: doc.isEpub ? '${doc.id}-text' : doc.id,
+        // A book's place is a chapter and a word in it, which this plain
+        // text doesn't know: it stays on this phone.
+        source: doc.isEpub || source.isDemo ? null : source,
+        shelf: services.shelf,
+        epub: false,
+        describe: _describe,
+        onServerPlace: _onServerPlace,
+        clock: services.clock,
+      );
+      final placed = place.load().then((_) => place.ask());
+      final answer = await source.getText(doc.id);
+      await placed;
       if (token != _loadToken) return;
-      // Big books take a moment to tokenize: do it off the UI thread.
-      final content = text.text.length > 150000
-          ? await readerDocumentInBackground(text.text, text.toc)
-          : ReaderDocument.fromText(text.text, toc: text.toc);
-      if (token != _loadToken) return;
-
-      var start = 0;
-      try {
-        final progress = await source.getProgress(doc.id);
-        start = progress.lastWordIndex;
-      } on ApiException {
-        start = 0; // no resume point is not worth an error screen
-      }
+      final content = await readerDocumentInBackground(answer);
       if (token != _loadToken) return;
 
       _content = content;
-      cursor.index = start.clamp(0, math.max(0, content.wordCount - 1));
-      _lastSavedWord = cursor.index;
+      cursor.index = place.state.position.clamp(
+        0,
+        math.max(0, content.wordCount - 1),
+      );
+      place.shown();
       _phase = ReaderPhase.ready;
       _notify();
     } on ApiException catch (e) {
@@ -235,9 +240,10 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     _restart?.cancel();
     if (_playing) {
       _playing = false;
-      await _player.stop();
+      unawaited(_player.stop());
     }
-    await saveProgress();
+    _place?.close();
+    _place = null;
     _doc = null;
     _source = null;
     _content = null;
@@ -269,8 +275,8 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     _playing = false;
     _restart?.cancel();
     _notify();
+    _place?.leave();
     await _player.stop();
-    await saveProgress();
   }
 
   /// Jumps to [wordIndex]; keeps playing if it was playing.
@@ -282,7 +288,7 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     if (_playing) {
       await _player.play(content.speechWords, target, wpm: settings.wpm);
     }
-    await saveProgress();
+    _place?.move(target);
   }
 
   /// Back/forward one paragraph. "Back" first returns to the start of the
@@ -350,10 +356,7 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onWord(int wordIndex) {
     cursor.index = wordIndex;
-    // A heartbeat save every 30 s while listening, in case the OS kills us.
-    if (DateTime.now().difference(_lastSavedAt) > const Duration(seconds: 30)) {
-      unawaited(saveProgress());
-    }
+    _place?.move(wordIndex, PlaceMove.voice);
   }
 
   void _onFinished() {
@@ -361,44 +364,49 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     final content = _content;
     if (content != null && content.wordCount > 0) {
       cursor.index = content.wordCount - 1;
+      _place?.move(cursor.index);
     }
     _notify();
-    unawaited(saveProgress(finished: true));
   }
 
   void _onSpeechError(String message) {
     _playing = false;
     _speechError = message;
     _notify();
-    unawaited(saveProgress());
+    _place?.leave();
   }
 
   // ---- progress --------------------------------------------------------------
 
-  /// Saves the resume point when it moved (best effort: a failed save is
-  /// retried by the next one). [finished] marks the document as read to
-  /// the end.
-  Future<void> saveProgress({bool finished = false}) async {
+  PlaceFacts? _describe(int position) {
     final doc = _doc;
-    final source = _source;
     final content = _content;
-    if (doc == null || source == null || content == null || content.isEmpty) {
-      return;
-    }
-    final index = cursor.index;
-    if (index == _lastSavedWord && !finished) return;
-    _lastSavedWord = index;
-    _lastSavedAt = DateTime.now();
+    if (doc == null || content == null || content.isEmpty) return null;
+    final last = content.wordCount - 1;
     // Same formula as the Expo reader (word / total), 1.0 when finished.
-    final progress = finished ? 1.0 : index / content.wordCount;
+    final progress = position >= last ? 1.0 : position / content.wordCount;
     // The iOS "Resume reading" widget follows the same position.
-    WidgetBridge.instance.setReading(id: doc.id, title: doc.title, progress: progress);
-    try {
-      await source.saveProgress(doc.id, progress: progress, lastWordIndex: index);
-    } on ApiException catch (e) {
-      _lastSavedWord = -1; // try again next time
-      debugPrint('Progress not saved: ${e.message}');
-    }
+    WidgetBridge.instance.setReading(
+      id: doc.id,
+      title: doc.title,
+      progress: progress,
+    );
+    return (
+      progress: progress,
+      lastWordIndex: position,
+      lastPage: null,
+      chapter: content.chapterAt(position)?.mark.title ?? '',
+    );
+  }
+
+  /// Another device read on: go there, unless the voice is reading.
+  void _onServerPlace() {
+    final place = _place;
+    final content = _content;
+    if (place == null || content == null || !place.state.go || _playing) return;
+    place.shown();
+    cursor.index = place.state.position.clamp(0, content.wordCount - 1);
+    _notify();
   }
 
   @override
@@ -407,7 +415,7 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
-      unawaited(saveProgress());
+      _place?.leave();
     }
   }
 
@@ -418,6 +426,7 @@ class ReaderController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _place?.close();
     _statusPoll?.cancel();
     _restart?.cancel();
     WidgetsBinding.instance.removeObserver(this);

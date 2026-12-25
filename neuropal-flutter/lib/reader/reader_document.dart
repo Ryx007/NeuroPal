@@ -9,10 +9,12 @@
 // paragraphs split on blank lines, long ones split at 180 words (math-safe),
 // equations are single tokens spoken as "equation".
 
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
-import '../data/models.dart';
+import 'core/reader_text.dart';
 import 'math_text.dart';
 
 /// Long paragraphs are split for display at this many words (same as Expo).
@@ -37,7 +39,7 @@ class ReaderToken {
   final bool glued;
 }
 
-enum ParagraphKind { prose, equation }
+enum ReaderParagraphKind { prose, equation }
 
 class ReaderParagraph {
   const ReaderParagraph({
@@ -50,7 +52,7 @@ class ReaderParagraph {
 
   /// Position in [ReaderDocument.paragraphs].
   final int index;
-  final ParagraphKind kind;
+  final ReaderParagraphKind kind;
   final List<ReaderToken> tokens;
 
   /// Global word index of the first token.
@@ -93,10 +95,8 @@ class ReaderDocument {
 
   /// Builds the reader model from `/text`. Pure and synchronous, so large
   /// books can be tokenized in a background isolate.
-  factory ReaderDocument.fromText(
-    String text, {
-    List<TocEntry> toc = const [],
-  }) {
+  factory ReaderDocument.fromText(TextSource source) {
+    final text = source.text;
     // 1. Backend paragraphs (the domain TOC anchors index).
     final rough = text
         .split(RegExp(r'\n{2,}'))
@@ -141,7 +141,7 @@ class ReaderDocument {
         paragraphs.add(
           ReaderParagraph(
             index: paragraphs.length,
-            kind: isEquation ? ParagraphKind.equation : ParagraphKind.prose,
+            kind: isEquation ? ReaderParagraphKind.equation : ReaderParagraphKind.prose,
             tokens: tokens,
             startWord: speech.length,
             origin: origin,
@@ -157,7 +157,7 @@ class ReaderDocument {
     return ReaderDocument(
       paragraphs: paragraphs,
       speechWords: speech,
-      chapters: _chapters(toc, paragraphs, rough.length),
+      chapters: _chapters(source, paragraphs, rough.length),
     );
   }
 
@@ -198,14 +198,14 @@ class ReaderDocument {
   }
 
   static List<ChapterMark> _chapters(
-    List<TocEntry> toc,
+    TextSource source,
     List<ReaderParagraph> paragraphs,
     int roughCount,
   ) {
-    if (toc.length < 2 || paragraphs.isEmpty) return const [];
+    if (source.toc.length < 2 || paragraphs.isEmpty) return const [];
     final marks = <ChapterMark>[];
-    for (final entry in toc) {
-      final start = entry.startParagraph;
+    for (final entry in source.toc) {
+      final start = entry.paragraph;
       if (start == null || start < 0) continue; // page-only anchors: M2
       final target = math.min(start, roughCount - 1);
       final para = paragraphs.firstWhere(
@@ -225,16 +225,15 @@ class ReaderDocument {
   }
 }
 
-/// Tokenizes a big book on a background isolate so the UI never stalls.
-///
-/// A top-level function on purpose: the closure sent to the isolate then
-/// captures only [text] and [toc]. Created inside a controller method, it
-/// could also capture the controller (timers, HTTP client…), which cannot be
-/// sent to another isolate.
-Future<ReaderDocument> readerDocumentInBackground(
-  String text,
-  List<TocEntry> toc,
-) => Isolate.run(() => ReaderDocument.fromText(text, toc: toc));
+/// Reads the answer of `/text` and tokenizes it on a background isolate, so
+/// a big book never stalls the screen. (A top-level function on purpose: the
+/// closure sent to the isolate then captures only [answer].)
+Future<ReaderDocument> readerDocumentInBackground(Uint8List answer) async =>
+    answer.length < 200000 ? _read(answer) : Isolate.run(() => _read(answer));
+
+ReaderDocument _read(Uint8List answer) => ReaderDocument.fromText(
+  TextSource.fromJson((jsonDecode(utf8.decode(answer)) as Map).cast()),
+);
 
 final RegExp _endsWithLetterOrDigit = RegExp(r'[\p{L}\p{N}]$', unicode: true);
 

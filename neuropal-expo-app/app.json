@@ -24,6 +24,7 @@
     "android": {
       "package": "io.neuropal.app",
       "allowBackup": false,
+      "predictiveBackGestureEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#131313"

@@ -7,6 +7,7 @@
 // Copy is short, kind and plain; Pal never diagnoses (docs/HANDOFF.md §9).
 
 import { normalizePal, palLine, palSay } from "../theme/tokens";
+import { clock } from "../utils/time";
 
 export const SIT_LENGTHS = [10, 25, 45];
 // "Within 30 min" (the anchor rule) and how early Pal calls time before it.
@@ -14,7 +15,7 @@ export const ANCHOR_WINDOW_MIN = 30;
 const ANCHOR_LEAD_MIN = 5;
 
 const pad2 = (n) => String(n).padStart(2, "0");
-export const clockOf = (time) => `${pad2(time.hour)}:${pad2(time.minute)}`;
+const clockOf = (time) => `${pad2(time.hour)}:${pad2(time.minute)}`; // for the server
 
 // "night" = 22:00–05:59: no new deep work, wind down instead.
 export function partOfDay(date = new Date()) {
@@ -41,12 +42,9 @@ export function upcomingAnchor(anchors, now = new Date(), windowMin = ANCHOR_WIN
 
 // The reading item to suggest: the most recently read unfinished document.
 export function unfinishedReading(docs) {
-  const list = (Array.isArray(docs) ? docs : []).filter((d) => {
-    const p = Number(d?.readingProgress ?? d?.progress ?? 0);
-    return d && d.id && p > 0 && p < 1;
-  });
+  const list = (Array.isArray(docs) ? docs : []).filter((d) => d?.id && d.readingProgress > 0 && d.readingProgress < 0.995);
   if (!list.length) return null;
-  const at = (d) => Date.parse(d.lastReadAt || d.lastOpened || "") || 0;
+  const at = (d) => Date.parse(d.lastReadAt || "") || 0;
   return list.reduce((a, b) => (at(b) > at(a) ? b : a));
 }
 
@@ -144,7 +142,7 @@ export function suggestionsFor({ state, now = new Date(), anchors = [], tasks = 
   const soon = upcomingAnchor(anchors, now);
   if (soon) {
     const { anchor, minutes } = soon;
-    const at = clockOf(anchor.time);
+    const at = clock(anchor.time);
     if (minutes <= ANCHOR_LEAD_MIN + 2) {
       add({
         id: `anchor:${anchor.id}`,
@@ -164,7 +162,7 @@ export function suggestionsFor({ state, now = new Date(), anchors = [], tasks = 
   }
   if (night) add(dump);
   if (reading) {
-    const pct = Math.round(Number(reading.readingProgress ?? reading.progress ?? 0) * 100);
+    const pct = Math.round(reading.readingProgress * 100);
     add({
       id: `read:${reading.id}`,
       title: palSay(p, "focus", { task: quoted(reading.title) }),

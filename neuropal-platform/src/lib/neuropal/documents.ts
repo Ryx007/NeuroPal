@@ -11,14 +11,6 @@ export const listDocuments = (q?: string, signal?: AbortSignal) =>
 
 export const getDocument = (id: string, signal?: AbortSignal) => request<NPDocument>(`/documents/${seg(id)}`, { signal });
 
-/** Multipart upload (field `file`, optional `title`); the server starts ingesting at once. */
-export function uploadDocument(file: File, title?: string, signal?: AbortSignal) {
-  const form = new FormData();
-  form.append("file", file, file.name);
-  if (title) form.append("title", title);
-  return request<NPDocument>("/documents/upload", { method: "POST", body: { form }, signal, timeoutMs: 10 * 60 * 1000 });
-}
-
 export const renameDocument = (id: string, title: string, subtitle?: string) =>
   request<NPDocument>(`/documents/${seg(id)}`, { method: "PATCH", body: { json: { title, subtitle } } });
 

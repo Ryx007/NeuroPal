@@ -45,46 +45,59 @@ class _NeuroPalAppState extends State<NeuroPalApp> {
   late final ReaderController _reader = ReaderController(widget.services);
   final AskController _ask = AskController();
   late final AppLifecycleListener _lifecycle;
-  late bool _signedOut;
+  late int _session;
+  late bool _out;
 
   @override
   void initState() {
     super.initState();
-    _signedOut = widget.services.auth.needsSignIn;
-    widget.services.auth.addListener(_onAuthChanged);
-    // Find a reachable backend straight away (shown in the drawer and
-    // Settings; the Library waits for it on its first load).
-    unawaited(widget.services.backend.probe());
-    final sync = widget.services.daySync;
+    final services = widget.services;
+    _session = services.auth.session;
+    _out = services.auth.needsSignIn;
+    services.auth.addListener(_onAuthChanged);
+    services.backend.watch(true);
+    final sync = services.daySync;
     // Back to the front (not just the notification shade closing): sync.
     _lifecycle = AppLifecycleListener(
-      onShow: sync.onForeground,
-      onHide: sync.onBackground,
+      onShow: () {
+        services.backend.watch(true);
+        sync.onForeground();
+      },
+      onHide: () {
+        services.backend.watch(false);
+        sync.onBackground();
+      },
     );
     // After the first frame: starting may notify listeners at once.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) sync.start();
+      if (!mounted) return;
+      sync.start();
+      services.lookSync.start();
     });
   }
 
-  /// A session ended (signed out, or the server said 401) or began. Nothing
-  /// of the old one stays: no open document, no list, no Ask threads, no
-  /// Pal chat (and on sign-out no running sit) — the Library loads afresh,
-  /// and an upload in flight stops.
+  /// A session ended (signed out, the server said 401, another server) or
+  /// began. Nothing of the old one stays: no open document, no list, no Ask
+  /// threads, no Pal chat (and on sign-out no running sit).
   void _onAuthChanged() {
-    final out = widget.services.auth.needsSignIn;
-    if (out == _signedOut) return;
-    _signedOut = out;
-    if (out) unawaited(_reader.close());
+    final auth = widget.services.auth;
+    if (auth.session == _session) return;
+    _session = auth.session;
+    final ended = !_out;
+    _out = auth.needsSignIn;
+    unawaited(_reader.close());
     _library.clear();
     _ask.clear();
-    widget.services.pal.forgetSession(endSit: out);
+    // (what was said before anybody signed in belongs to this phone)
+    if (ended) widget.services.pal.forgetSession(endSit: _out);
   }
 
   @override
   void dispose() {
     widget.services.auth.removeListener(_onAuthChanged);
     widget.services.daySync.stop();
+    widget.services.lookSync.stop();
+    widget.services.backend.watch(false);
     _lifecycle.dispose();
     _library.dispose();
     _reader.dispose();

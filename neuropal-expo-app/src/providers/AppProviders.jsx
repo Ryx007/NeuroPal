@@ -5,6 +5,7 @@ import { Provider } from "react-redux";
 
 import { startSitClock } from "../components/pal/sitControl";
 import Toast from "../components/toast";
+import { startReading } from "../reader/start";
 import { startAlarms } from "../services/alarms";
 import { startAppearanceSync } from "../services/appearanceSync";
 import { startDayClock, startDaySync } from "../services/daySync";
@@ -44,7 +45,7 @@ async function reportLastCrash() {
 
 // Each of these works on the phone alone and never throws into the app.
 function startServices() {
-  for (const start of [startDayClock, startFocusClock, startSitClock, startDaySync, startAppearanceSync, startNotesSync, startAlarms]) {
+  for (const start of [startDayClock, startFocusClock, startSitClock, startDaySync, startAppearanceSync, startNotesSync, startReading, startAlarms]) {
     try {
       start(appStore);
     } catch (error) {

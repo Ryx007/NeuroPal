@@ -19,17 +19,16 @@ const require = createRequire(join(platform, "package.json"));
 const ts = require("typescript");
 const url = (p) => JSON.stringify(pathToFileURL(p).href);
 
-// Strip the types and JSX of the two source files into a temporary folder.
+// Strip the types and JSX of the source file into a temporary folder.
 const dir = mkdtempSync(join(tmpdir(), "np-md-"));
 const compile = (file) =>
   ts.transpileModule(readFileSync(resolve(platform, file), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-writeFileSync(join(dir, "math.mjs"), compile("src/lib/neuropal/reader/math.ts"));
 writeFileSync(
   join(dir, "markdown.mjs"),
   compile("src/lib/neuropal/reader/markdown.tsx")
-    .replace(/from "\.\/math"/, 'from "./math.mjs"')
+    .replace(/from "@\/lib\/reader-core\/text\.js"/, `from ${url(join(platform, "src/lib/reader-core/text.js"))}`)
     .replace(/from "react\/jsx-runtime"/, `from ${url(require.resolve("react/jsx-runtime"))}`),
 );
 const { Markdown, markdownToPlain } = await import(pathToFileURL(join(dir, "markdown.mjs")).href);

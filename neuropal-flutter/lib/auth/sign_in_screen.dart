@@ -19,6 +19,7 @@ import 'package:provider/provider.dart';
 
 import '../app_routes.dart';
 import '../data/backend.dart';
+import '../data/server_address.dart';
 import '../data/settings_controller.dart';
 import '../settings/backend_section.dart';
 import '../theme/np_style.dart';
@@ -511,14 +512,12 @@ class _ServerPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
     final backend = context.watch<Backend>();
-    final active = backend.active;
     final String line;
     switch (backend.state) {
       case BackendState.checking:
         line = 'Checking the connection…';
       case BackendState.online:
-        final host = Uri.tryParse(active!.base)?.host ?? active.base;
-        line = '${active.label} · $host';
+        line = serverName(backend.server);
       case BackendState.offline:
         line = 'No server answers right now';
     }
@@ -562,7 +561,7 @@ class _ServerPanel extends StatelessWidget {
                 title: 'Backend connection',
                 builder: (_) => const SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(18, 4, 18, 20),
-                  child: BackendConnectionBody(),
+                  child: ServerEditor(),
                 ),
               ),
             ),

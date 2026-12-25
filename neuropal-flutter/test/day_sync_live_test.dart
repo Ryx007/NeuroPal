@@ -41,7 +41,7 @@ class Phone {
     final backend = Backend(
       prefs: prefs,
       client: http.Client(),
-      defaults: [BackendCandidate('Dev', api!)],
+      defaultServer: api!,
       sessions: sessions,
     );
     final auth = AuthController(backend: backend, sessions: sessions);
@@ -156,7 +156,7 @@ void main() {
 
       // Erase everywhere (no button in v1; the protocol is complete): A's
       // older gen gets "erased", and A's day is replaced by the empty one.
-      final server = a.auth.server!;
+      final server = a.auth.server;
       final res = await http.delete(
         Uri.parse('$server/api/me/day'),
         headers: {

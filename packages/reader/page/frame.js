@@ -417,15 +417,57 @@
 
   // ---- the look ---------------------------------------------------------------
 
+  // Type doesn't stay in the style sheet: WebKit throws away what a sheet's
+  // @font-face is loading when any style changes meanwhile, and never asks for
+  // it again: the page then stays in the system's type (seen on iOS 26).
+  // The reading type is made from its bytes, so the first layout has it
+  // already; the many faces of the equations load when they are needed.
+  const FACE = /@font-face\s*\{([^{}]*)\}/g;
+  function facesIn(css, atOnce) {
+    const faces = [];
+    for (const [, body] of css.matchAll(FACE)) {
+      const data = /url\(\s*["']?data:[^,;)]*(?:;[^,;)]*)*;base64,([A-Za-z0-9+/=]+)/.exec(body);
+      if (!data) continue;
+      const rest = body.replace(data[1], "");
+      const get = (name) => (new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`).exec(rest) || ["", ""])[1].trim();
+      try {
+        const source = atOnce ? Uint8Array.from(atob(data[1]), (c) => c.charCodeAt(0)) : `url(data:font/woff2;base64,${data[1]})`;
+        const face = new FontFace(get("font-family").replace(/["']/g, ""), source, {
+          style: get("font-style") || "normal",
+          weight: get("font-weight") || "400",
+          unicodeRange: get("unicode-range") || "U+0-10FFFF",
+        });
+        document.fonts.add(face);
+        faces.push(face);
+      } catch (e) {
+        /* not a font: the next in the list is used */
+      }
+    }
+    return faces;
+  }
+
+  const math = document.getElementById("np-mathcss");
+  if (math) {
+    facesIn(math.textContent, false);
+    const own = document.createElement("style");
+    own.textContent = math.textContent.replace(FACE, "");
+    math.replaceWith(own);
+  }
+
+  let type = { css: "", faces: [] };
+  function setType(css) {
+    if (css === type.css) return;
+    for (const f of type.faces) document.fonts.delete(f);
+    type = { css, faces: facesIn(css, true) };
+  }
+
   let relayout = 0;
   function apply(m) {
     // Keep the word the person last went to in view. Not the first word on
     // the screen: that one drifts a little with every change of size.
     const keep = ready ? anchorWord : -1;
     if (typeof m.css === "string") document.getElementById("np-style").textContent = m.css;
-    if (typeof m.fontCss === "string" && document.getElementById("np-font").textContent !== m.fontCss) {
-      document.getElementById("np-font").textContent = m.fontCss;
-    }
+    if (typeof m.fontCss === "string") setType(m.fontCss);
     if (m.layout) L = m.layout;
     L.rtl = !L.scroll && getComputedStyle(document.body).direction === "rtl";
     const show = () => {
@@ -517,15 +559,22 @@
   boxes.setAttribute("data-np-ui", "");
   boxes.setAttribute("aria-hidden", "true");
 
+  const lit = new Map();
   function paint(name, ranges) {
     const list = ranges.filter(Boolean);
     if (API) {
-      if (!list.length) CSS.highlights.delete(name);
-      else {
-        const h = new Highlight(...list);
+      // One highlight per name, emptied and filled again. WebKit cleans up
+      // behind a range that is taken out, but in columns not behind a
+      // highlight that is replaced or deleted (seen on iOS 26).
+      let h = lit.get(name);
+      if (!h) {
+        h = new Highlight();
         h.priority = PRIORITY[name] || 0;
+        lit.set(name, h);
         CSS.highlights.set(name, h);
       }
+      h.clear();
+      for (const r of list) h.add(r);
       return;
     }
     // Older engines: boxes laid over the words.
@@ -1117,7 +1166,9 @@
       press = null;
       const link = linkOf(e.target);
       if (link) e.preventDefault();
-      if (performance.now() < swallowClick) return;
+      // A touch was dealt with when the finger went up. Its click can land in another
+      // chapter than the finger did, when that tap turned to it.
+      if (performance.now() < swallowClick || /touch|pen/.test(e.pointerType)) return;
       if (isUi(e.target)) return;
       if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       // A keyboard or a screen reader presses links with a click of its own.

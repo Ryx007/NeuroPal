@@ -22,8 +22,8 @@ export interface AppSessionState {
 }
 
 /** Sign out on this device: this browser's personal things go, then the session (localData.ts). */
-export function signOutHere() {
-  endSession("signed-out");
+export function signOutHere(why: "signed-out" | "deleted" = "signed-out") {
+  endSession(why);
 }
 
 export function useAppSession(): AppSessionState {

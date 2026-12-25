@@ -11,14 +11,16 @@ import { ToastHost } from "./toast";
 // A sheet: from below on a phone (a grip, a title, Close), a dialog in the
 // middle from 700, or `side` at the right edge. It closes with Close, Android's
 // Back, a pull on its top or a tap outside that began outside. With `unsaved`,
-// something typed would be lost: every way out asks first.
+// something typed would be lost: every way out asks first. `clear`: the page
+// behind stays bright and at least 44 % of it uncovered, for settings that show
+// on it at once.
 //
 //   <Sheet open={open} onClose={…} title="Edit anchor" footer={<Button …/>}>…</Sheet>
 
 const MOVE_MS = 200;
 const native = Platform.OS !== "web";
 
-export function Sheet({ open, onClose, title, children, footer, unsaved = false, side = false, scroll = true, width = 560 }) {
+export function Sheet({ open, onClose, title, children, footer, unsaved = false, side = false, clear = false, scroll = true, width = 560 }) {
   // Stays mounted while it slides away.
   const [mounted, setMounted] = useState(open);
   const shown = useRef(new Animated.Value(0)).current;
@@ -42,13 +44,13 @@ export function Sheet({ open, onClose, title, children, footer, unsaved = false,
 
   if (!mounted) return null;
   return (
-    <SheetWindow shown={shown} onClose={onClose} title={title} footer={footer} unsaved={unsaved} side={side} scroll={scroll} width={width}>
+    <SheetWindow shown={shown} onClose={onClose} title={title} footer={footer} unsaved={unsaved} side={side} clear={clear} scroll={scroll} width={width}>
       {children}
     </SheetWindow>
   );
 }
 
-function SheetWindow({ shown, onClose, title, children, footer, unsaved, side, scroll, width }) {
+function SheetWindow({ shown, onClose, title, children, footer, unsaved, side, clear, scroll, width }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { phone, height, edge } = useLayout();
@@ -98,16 +100,17 @@ function SheetWindow({ shown, onClose, title, children, footer, unsaved, side, s
             alignItems: atSide ? "flex-end" : "center",
           }}
         >
-          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "#000000", opacity: shown.interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] }) }]} />
+          {clear ? null : <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "#000000", opacity: shown.interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] }) }]} />}
           {/* Screen readers have Close; this is for fingers and mice. */}
           <Pressable onPress={leave} accessible={false} tabIndex={-1} importantForAccessibility="no" style={StyleSheet.absoluteFill} />
           {/* Two views: the opening runs natively, the pull follows the finger. */}
-          <Animated.View style={{ flexShrink: 1, width: "100%", maxWidth: atSide ? 400 : width, height: atSide ? "100%" : undefined, transform: [{ translateY: pulled }] }}>
+          <Animated.View style={{ flexShrink: 1, width: "100%", maxWidth: atSide ? 400 : width, height: atSide ? "100%" : undefined, maxHeight: clear && !atSide ? height * 0.56 : undefined, transform: [{ translateY: pulled }] }}>
           <Animated.View
             accessibilityViewIsModal
             style={[
               {
                 flexShrink: 1,
+                ...(clear ? { elevation: 12, shadowColor: "#000000", shadowOpacity: 0.35, shadowRadius: 20, shadowOffset: { width: 0, height: -2 } } : null),
                 height: atSide ? "100%" : undefined,
                 borderTopLeftRadius: atSide ? 0 : r,
                 borderTopRightRadius: atSide ? 0 : r,

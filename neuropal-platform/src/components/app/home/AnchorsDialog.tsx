@@ -173,7 +173,9 @@ function AnchorForm({
   const [draft, setDraft] = useState<Draft>(() => draftFor(anchor, now));
   const [problem, setProblem] = useState<"title" | "time" | null>(null);
   const name = useRef<HTMLInputElement>(null);
-  useEffect(() => name.current?.focus(), []);
+  useEffect(() => {
+    name.current?.focus();
+  }, []);
 
   const change = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));

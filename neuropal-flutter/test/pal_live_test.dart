@@ -16,6 +16,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:neuropal/data/backend.dart';
+import 'package:neuropal/data/server_address.dart';
 import 'package:neuropal/data/document_source.dart';
 import 'package:neuropal/data/session_store.dart';
 import 'package:neuropal/pal/crisis.dart';
@@ -43,14 +44,14 @@ void main() {
   test(
     'live: Pal’s tools and an upload against a real NeuroPal API',
     () async {
-      final base = Backend.normalizeBaseUrl(live)!;
+      final base = parseServerAddress(live ?? '').base!;
       SharedPreferences.setMockInitialValues({});
       final net = _Recorder();
       addTearDown(net.close);
       final backend = Backend(
         prefs: await SharedPreferences.getInstance(),
         client: net,
-        defaults: [BackendCandidate('Live', base)],
+        defaultServer: base,
         sessions: SessionStore.memory(),
       );
       await backend.probe();
@@ -94,7 +95,7 @@ void main() {
       // Upload: a small text file, with progress; then it is in the library.
       final bytes = utf8.encode('Live upload check.\n\nCorrelation plenoptic imaging, in two lines.\n');
       var sent = 0;
-      final doc = await ApiDocumentSource(backend).uploadDocument(
+      final doc = await ApiDocumentSource(backend, base).uploadDocument(
         filename: 'np-live-check.txt',
         length: bytes.length,
         bytes: Stream.value(bytes),

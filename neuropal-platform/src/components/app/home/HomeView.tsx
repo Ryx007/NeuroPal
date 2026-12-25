@@ -6,6 +6,9 @@
 // behind one button.
 import { useState } from "react";
 import { useAppearance } from "@/components/AppearanceProvider";
+import { FieldCanvas } from "@/components/FieldCanvas";
+import { Texture } from "@/components/Texture";
+import { fieldSettings } from "@/lib/appearance";
 import { currentState, nextAnchor, useDay } from "@/lib/neuropal/day";
 import { homeTiles, normalizePal, type HomeTile } from "@/lib/neuropal/look";
 import { partOfDay } from "@/lib/neuropal/palLogic";
@@ -24,6 +27,26 @@ import styles from "./home.module.css";
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const HELLO = { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening", night: "Hello" };
+
+/** The look's moving picture, with nothing on it. A press holds it still; overwhelmed or without motion it rests by itself. */
+function Field({ rest }: { rest: boolean }) {
+  const { appearance, palette, reducedMotion } = useAppearance();
+  const [held, setHeld] = useState(false);
+  const f = fieldSettings(appearance, palette, reducedMotion);
+  if (!f) return null;
+  const picture = (
+    <>
+      <FieldCanvas layout="card" className={styles.fieldCanvas} mode={f.mode} speed={held || rest ? 0 : f.speed} accent={f.accent} base={f.base} amp={f.amp} />
+      <Texture />
+    </>
+  );
+  if (rest || f.speed === 0) return <div className={styles.field}>{picture}</div>;
+  return (
+    <button type="button" className={styles.field} aria-pressed={held} aria-label="Hold the picture still" title={held ? "Let it move" : "Hold it still"} onClick={() => setHeld(!held)}>
+      {picture}
+    </button>
+  );
+}
 
 export function HomeView() {
   const { appearance } = useAppearance();
@@ -77,14 +100,17 @@ export function HomeView() {
 
   return (
     <div className={styles.home} data-two={two || undefined}>
-      <header>
-        <h1 className="np-title">
-          {HELLO[partOfDay(now)]}
-          {name ? `, ${name}` : ""}
-        </h1>
-        <p className="np-muted">
-          {DAYS[now.getDay()]} {now.getDate()} {MONTHS[now.getMonth()]}
-        </p>
+      <header className={styles.greeting}>
+        <div>
+          <h1 className="np-title">
+            {HELLO[partOfDay(now)]}
+            {name ? `, ${name}` : ""}
+          </h1>
+          <p className="np-muted">
+            {DAYS[now.getDay()]} {now.getDate()} {MONTHS[now.getMonth()]}
+          </p>
+        </div>
+        {roomy ? <Field rest={over} /> : null}
       </header>
       {two ? (
         <div className={styles.columns}>

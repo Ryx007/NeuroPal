@@ -1,33 +1,32 @@
-// Block-equation renderer (D9) — KaTeX inside a transparent WebView, assets
-// served by the backend (`/katex/*`) so it works offline on the LAN. Height
-// auto-adjusts via postMessage. Web resolves MathView.web.js instead.
 import { memo, useMemo, useState } from "react";
 import { WebView } from "react-native-webview";
 
-import { apiHost } from "../store/ApiLink";
-import { buildEquationHtml, clampEqHeight } from "./mathViewHtml";
+import { equationHeight, equationPage } from "./mathViewHtml";
 
-// memo (P7): the reader body re-renders on every karaoke tick — equation
-// WebViews with unchanged latex must not even enter reconciliation.
+// A set equation in a note or an answer, drawn by KaTeX in a small web view.
+// (In the reader the page draws them itself.) MathView.web.js is the browser's.
+
+const EVERY = ["*"];
+const onlyOurs = ({ url }) => url === "about:blank";
+
 export const MathView = memo(function MathView({ latex, color, fontSize = 18 }) {
   const [height, setHeight] = useState(64);
-  const html = useMemo(
-    () => buildEquationHtml(latex, color, fontSize, apiHost),
-    [latex, color, fontSize]
-  );
-
+  const source = useMemo(() => ({ html: equationPage(latex, color, fontSize) }), [latex, color, fontSize]);
   return (
     <WebView
-      originWhitelist={["*"]}
-      source={{ html }}
+      source={source}
+      onMessage={(e) => {
+        const h = equationHeight(e.nativeEvent.data);
+        if (h) setHeight(h);
+      }}
+      originWhitelist={EVERY}
+      onShouldStartLoadWithRequest={onlyOurs}
+      setSupportMultipleWindows={false}
+      allowFileAccess={false}
+      domStorageEnabled={false}
       scrollEnabled={false}
       style={{ height, backgroundColor: "transparent" }}
       containerStyle={{ backgroundColor: "transparent" }}
-      javaScriptEnabled
-      onMessage={(event) => {
-        const h = clampEqHeight(parseInt(event.nativeEvent.data, 10));
-        if (h) setHeight(h);
-      }}
     />
   );
 });

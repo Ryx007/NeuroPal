@@ -4,9 +4,9 @@
   flex-direction: column;
   gap: 1.5rem;
   width: 100%;
-  max-width: 25rem;
+  max-width: calc(25rem + 40px);
   margin: 0 auto;
-  padding: clamp(1.5rem, 6vh, 4rem) 0 2rem;
+  padding: clamp(1.5rem, 6vh, 4rem) 20px 2rem;
 }
 
 .head {

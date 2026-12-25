@@ -808,12 +808,12 @@ test("the status line under the switch", () => {
   const now = new Date(2026, 10, 19, 15, 0);
   const lastSyncAt = new Date(2026, 10, 19, 14, 5).toISOString();
   assert.equal(describeDaySync({ enabled: false, phase: "ok", lastSyncAt, now }), "Off. Your day stays on this phone.");
-  assert.equal(describeDaySync({ enabled: true, phase: "ok", lastSyncAt, now }), "Synced with your server at 14:05.");
+  assert.match(describeDaySync({ enabled: true, phase: "ok", lastSyncAt, now }), /^Last synced with your server: (14:05|2:05.PM)\.$/);
   assert.equal(describeDaySync({ enabled: true, phase: "syncing", lastSyncAt: null, now }), "Syncing with your server…");
-  assert.match(describeDaySync({ enabled: true, phase: "offline", lastSyncAt, now }), /^Can't sync right now/);
-  assert.match(describeDaySync({ enabled: true, phase: "ok", lastSyncAt: new Date(2026, 10, 18, 9, 0).toISOString(), now }), /on 18 Nov at 09:00/);
+  assert.match(describeDaySync({ enabled: true, phase: "offline", lastSyncAt, now }), /^Can’t sync right now/);
+  assert.match(describeDaySync({ enabled: true, phase: "ok", lastSyncAt: new Date(2026, 10, 18, 9, 0).toISOString(), now }), /: yesterday 0?9:00/);
   // After a 401 the line never says "Synced …": signing in again is what resumes it.
-  assert.equal(describeDaySync({ enabled: true, phase: "ended", lastSyncAt, now }), "Your session ended. Sign in again and your day syncs again. Until then it's safe on this phone.");
+  assert.equal(describeDaySync({ enabled: true, phase: "ended", lastSyncAt, now }), "Your session ended. Sign in again and your day syncs again. Until then it’s safe on this phone.");
   assert.match(describeDaySync({ enabled: true, phase: "stopped", lastSyncAt, now }), /^Sync stopped: your server refused the day\. It tries again the next time the app starts\./);
   for (const phase of ["demo", "unconfigured", "unavailable", "stopped", "ended", "signed-out", "waiting", "offline", "syncing", "ok", "idle"]) {
     const line = describeDaySync({ enabled: true, phase, lastSyncAt: null, now });
@@ -959,7 +959,7 @@ test("a 401 from day sync never signs anyone out; the next ordinary request stil
     await settle();
     assert.deepEqual(signOuts, [], "a background sync never interrupts");
     assert.equal(await err.isCurrentSession(), true, "the 401 answered the session held now");
-    await net.fetchAnnotationsApi("doc-1").catch(() => {});
+    await net.getDocument("doc-1").catch(() => {});
     await settle();
     assert.deepEqual(signOuts, ["signed out"], "an ordinary request ends the session, as before");
   } finally {

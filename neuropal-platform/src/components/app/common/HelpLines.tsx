@@ -11,7 +11,7 @@ export function HelpLines({ level = 2, title = "Talk to someone now", className 
   const Heading = level === 2 ? "h2" : "h3";
   return (
     <section className={`${styles.helpLines} ${className ?? ""}`} aria-labelledby={`${id}-help`}>
-      <Heading id={`${id}-help`} className={`np-display ${styles.helpTitle}`}>
+      <Heading id={`${id}-help`} className="np-heading">
         {title}
       </Heading>
       <p className={styles.helpLead}>

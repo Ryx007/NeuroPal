@@ -136,16 +136,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ? 'Can’t reach the NeuroPal backend'
                 : 'The library didn’t load',
             message: error.unreachable
-                ? '${backend.offlineMessage()} Check that the phone is '
-                      'online (for the Mac mini: that it is on and '
-                      'Tailscale is connected).'
+                ? '${backend.offlineMessage()} Check the connection.'
                 : error.message,
             actions: [
               NpButton(
                 label: 'Retry',
                 icon: Icons.refresh_rounded,
                 onPressed: () async {
-                  await backend.probe();
+                  await backend.retry();
                   await library.refresh();
                 },
               ),

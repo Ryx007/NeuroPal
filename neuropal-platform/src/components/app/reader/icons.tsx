@@ -154,13 +154,6 @@ export const TextLinesIcon = (p: P) => (
   </Icon>
 );
 
-export const SparkIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M12 3.5c.4 3.9 2.1 6.1 6 6.5-3.9.4-5.6 2.6-6 6.5-.4-3.9-2.1-6.1-6-6.5 3.9-.4 5.6-2.6 6-6.5Z" />
-    <path d="M19 15.5c.2 1.7.9 2.5 2.5 2.7-1.6.2-2.3 1-2.5 2.7-.2-1.7-.9-2.5-2.5-2.7 1.6-.2 2.3-1 2.5-2.7Z" />
-  </Icon>
-);
-
 export const SlidersIcon = (p: P) => (
   <Icon {...p}>
     <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
@@ -169,26 +162,10 @@ export const SlidersIcon = (p: P) => (
   </Icon>
 );
 
-export const LocateIcon = (p: P) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="6.5" />
-    <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-    <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
-  </Icon>
-);
-
 export const CopyIcon = (p: P) => (
   <Icon {...p}>
     <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
     <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
-  </Icon>
-);
-
-export const UploadIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M12 15.5V4.5" />
-    <path d="m7.5 9 4.5-4.5L16.5 9" />
-    <path d="M4.5 15v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" />
   </Icon>
 );
 
@@ -231,24 +208,5 @@ export const DocIcon = (p: P) => (
   <Icon {...p}>
     <path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8L14 3.5Z" />
     <path d="M14 3.5V8h4.5" />
-  </Icon>
-);
-
-export const WarnIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M12 4 2.8 19.5h18.4L12 4Z" />
-    <path d="M12 10v4.5M12 17h.01" />
-  </Icon>
-);
-
-export const ChevronLeftIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="m14.5 6-6 6 6 6" />
-  </Icon>
-);
-
-export const ChevronRightSmallIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="m9.5 6 6 6-6 6" />
   </Icon>
 );
