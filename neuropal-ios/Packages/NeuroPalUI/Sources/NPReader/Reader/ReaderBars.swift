@@ -26,22 +26,24 @@ struct TopBar: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 4)
-            Button { session.toggle(.search) } label: { Label("Search in this document", systemImage: "magnifyingglass") }
-                .buttonStyle(BarButtonStyle(chosen: session.panel == .search))
-            Button { session.toggle(.display) } label: { Label("Display options", systemImage: "textformat.size") }
-                .buttonStyle(BarButtonStyle(chosen: session.panel == .display))
-            Button { session.toggleBookmark() } label: {
-                Label(session.isBookmarked ? "Remove the bookmark" : "Bookmark this page", systemImage: session.isBookmarked ? "bookmark.fill" : "bookmark")
-            }
-            .buttonStyle(BarButtonStyle())
-            Menu { more } label: { Label("More", systemImage: "ellipsis") }
+            Group {
+                Button { session.toggle(.search) } label: { Label("Search in this document", systemImage: "magnifyingglass") }
+                    .buttonStyle(BarButtonStyle(chosen: session.panel == .search))
+                Button { session.toggle(.display) } label: { Label("Display options", systemImage: "textformat.size") }
+                    .buttonStyle(BarButtonStyle(chosen: session.panel == .display))
+                Button { session.toggleBookmark() } label: {
+                    Label(session.isBookmarked ? "Remove the bookmark" : "Bookmark this page", systemImage: session.isBookmarked ? "bookmark.fill" : "bookmark")
+                }
                 .buttonStyle(BarButtonStyle())
+                Menu { more } label: { Label("More", systemImage: "ellipsis") }
+                    .buttonStyle(BarButtonStyle())
+            }
+            .disabled(session.phase != .reading)
         }
         .padding(.horizontal, 4)
         .padding(.vertical, slim ? 0 : 2)
         .background(theme.surfaceContainer.ignoresSafeArea(edges: [.top, .horizontal]))
         .overlay(alignment: .bottom) { theme.hairline.frame(height: 0.5) }
-        .disabled(session.phase != .reading)
     }
 
     @ViewBuilder
@@ -100,7 +102,7 @@ struct SkimPanel: View {
                     .accessibilityLabel(session.spokenPlace)
                     PageSlider(session: session)
                     ZStack {
-                        BackChip(session: session, compact: false)
+                        BackChip(session: session)
                         HStack {
                             contents
                             Spacer()
@@ -139,12 +141,14 @@ struct PageSlider: View {
     @Environment(\.npTheme) private var theme
     let session: ReaderSession
     @State private var dragged: Double?
+    /// Let go there: it stays until the page has arrived.
+    @State private var landing: Double?
 
     var body: some View {
         GeometryReader { geo in
             let thumb: CGFloat = 22
             let width = max(1, geo.size.width - thumb)
-            let at = dragged ?? session.fraction
+            let at = dragged ?? landing ?? session.fraction
             ZStack(alignment: .leading) {
                 Capsule().fill(theme.onSurface.opacity(0.16)).frame(height: 4).padding(.horizontal, thumb / 2)
                 Capsule().fill(theme.accentText).frame(width: max(4, width * at), height: 4).padding(.leading, thumb / 2)
@@ -165,10 +169,16 @@ struct PageSlider: View {
                 dragged = min(1, max(0, (g.location.x - thumb / 2) / width))
             }.onEnded { _ in
                 if let dragged, let t = session.book?.timeline { session.jump(to: t.position(atFraction: dragged)) }
+                landing = dragged
                 dragged = nil
             })
         }
         .frame(height: 48)
+        .onChange(of: session.fraction) { landing = nil }
+        .task(id: landing) {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { landing = nil }
+        }
         .accessibilityElement()
         .accessibilityLabel("Place in the document")
         .accessibilityValue(session.spokenPlace)
@@ -260,10 +270,10 @@ struct ListenButton: View {
 
 /// "Back to page 12": there as long as the document is open, or until used.
 struct BackChip: View {
-    @Environment(\.npTheme) private var theme
-    @Environment(\.readerLook) private var look
     let session: ReaderSession
-    var compact: Bool
+    var compact = false
+    /// The page's colour; nil in the bars.
+    var ink: Color?
 
     var body: some View {
         if let page = session.backPage {
@@ -273,7 +283,7 @@ struct BackChip: View {
                     Text(compact ? page : "Back to page \(page)").lineLimit(1)
                 }
             }
-            .buttonStyle(ChipStyle(ink: compact ? look?.link : nil))
+            .buttonStyle(ChipStyle(ink: ink))
             .accessibilityLabel("Back to page \(page)")
         }
     }
@@ -337,8 +347,7 @@ struct FootView: View {
                 .buttonStyle(ChipStyle(ink: look.link))
                 .accessibilityLabel("Back to the voice")
         } else if session.backPage != nil {
-            BackChip(session: session, compact: compact)
-                .environment(\.readerLook, look)
+            BackChip(session: session, compact: compact, ink: look.link)
         } else if session.offersRecap {
             Button {
                 session.offersRecap = false

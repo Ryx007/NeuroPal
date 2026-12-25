@@ -42,6 +42,15 @@ final class ReadAloudPlayer {
     /// The word being spoken, or where the voice starts next.
     @ObservationIgnored private(set) var word = 0
     @ObservationIgnored private(set) var script: Script?
+    /// For the lock screen.
+    @ObservationIgnored var cover: UIImage? {
+        didSet {
+            guard cover !== oldValue else { return }
+            artwork = cover.map(lockScreenPicture)
+            updateNowPlaying()
+        }
+    }
+    @ObservationIgnored private var artwork: MPMediaItemArtwork?
 
     /// The open document: every spoken word, the end of the script, and the
     /// remote "next/previous" buttons.
@@ -97,6 +106,7 @@ final class ReadAloudPlayer {
         halt()
         script = nil
         documentID = nil
+        cover = nil
         onWord = nil
         onFinish = nil
         onStep = nil
@@ -372,7 +382,7 @@ final class ReadAloudPlayer {
             return
         }
         let wpm = max(60, settings.wordsPerMinute)
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: script.title,
             MPMediaItemPropertyArtist: script.subtitle,
             MPMediaItemPropertyPlaybackDuration: Double(script.text.count) * 60 / wpm,
@@ -381,8 +391,13 @@ final class ReadAloudPlayer {
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
+        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 }
+
+/// Outside the main actor: iOS asks for the picture on a thread of its own.
+private func lockScreenPicture(_ cover: UIImage) -> MPMediaItemArtwork { MPMediaItemArtwork(boundsSize: cover.size) { _ in cover } }
 
 /// How the voice sounds.
 struct VoiceSettings: Equatable {

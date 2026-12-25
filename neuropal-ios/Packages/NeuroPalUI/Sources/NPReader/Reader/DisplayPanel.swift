@@ -156,7 +156,8 @@ struct DisplayPanel: View {
     }
 }
 
-/// The screen's own brightness, given back when the reader closes.
+/// The screen's own brightness: the reader's while a book is in front of the
+/// person, the phone's again whenever it isn't.
 @MainActor
 enum ScreenLight {
     private static var before: CGFloat?
@@ -175,10 +176,17 @@ enum ScreenLight {
         ours = screen.brightness
     }
 
-    /// Unless the person has changed it elsewhere meanwhile.
-    static func giveBack() {
+    /// The app goes to the background. (What the person has changed elsewhere meanwhile stays.)
+    static func rest() {
         if let before, let ours, let screen, abs(screen.brightness - ours) < 0.02 { screen.brightness = before }
         before = nil
+    }
+
+    static func comeBack() { if let ours { set(ours) } }
+
+    /// The book is closed.
+    static func giveBack() {
+        rest()
         ours = nil
     }
 }

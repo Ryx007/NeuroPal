@@ -159,6 +159,8 @@ final class ReaderSession: Identifiable {
     @ObservationIgnored var readAhead: Task<Void, Never>?
     @ObservationIgnored var sleepTask: Task<Void, Never>?
     @ObservationIgnored var sleepChapter: Int?
+    /// For the lock screen.
+    @ObservationIgnored private(set) var cover: UIImage?
 
     // Panels keep what they found while the document is open.
     let search: ReaderSearch
@@ -344,6 +346,12 @@ final class ReaderSession: Identifiable {
         }
         offersRecap = !place.moved && ReadingPlace.offersRecap(lastReadAt: lastRead.map(ReadingStamp.string), now: now, fraction: fraction)
         marksSaver.soon()
+        if let document, cover == nil {
+            Task {
+                cover = await CoverLoader.load(document, api)
+                if isListening { player.cover = cover }
+            }
+        }
         guard let loaded, loaded.book.isEpub, background == nil else { return }
         let start = loaded.book.screen(place.position).chapter
         background = Task.detached(priority: .background) { [content] in await content.saveAll(loaded, from: start) }
@@ -874,6 +882,7 @@ final class ReaderSession: Identifiable {
     func becameActive() {
         guard !isActive else { return }
         isActive = true
+        ScreenLight.comeBack()
         readingClock = Date()
         lastTouch = Date()
         if !page.isLoaded { page.load() }
@@ -890,10 +899,17 @@ final class ReaderSession: Identifiable {
         }
     }
 
+    func connectionIsBack() {
+        if case .stopped(.notHere) = phase { return reopen() }
+        placeSaver.soon()
+        marksSaver.soon()
+    }
+
     func resignedActive() {
         guard isActive else { return }
         countTime()
         isActive = false
+        ScreenLight.rest()
         UIApplication.shared.isIdleTimerDisabled = false
         saveNow()
     }

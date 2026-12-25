@@ -199,7 +199,7 @@ struct ContinueCard: View {
             CoverImage(document: document).frame(width: 96).onTapGesture { open(document, .read) }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Continue reading").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
-                Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lineLimit(3).accessibilityAddTraits(.isHeader)
+                Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lineLimit(textSize.isAccessibilitySize ? nil : 3).accessibilityAddTraits(.isHeader)
                 if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
                 if !place.isEmpty { Text(place).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(2) }
                 NPFlowLayout(spacing: 10, lineSpacing: 8) {

@@ -7,6 +7,8 @@ import WebKit
 struct PageSurface: UIViewRepresentable {
     let page: PageController
     var singleKeys: Bool
+    /// No panel is open, which may have had a text field.
+    var takesKeys: Bool
     var onKey: @MainActor (ReaderKey) -> Void
     /// A mouse or trackpad is over the page.
     var onPointer: @MainActor () -> Void
@@ -18,6 +20,7 @@ struct PageSurface: UIViewRepresentable {
         view.singleKeys = singleKeys
         view.onKey = onKey
         view.onPointer = onPointer
+        view.takesKeys = takesKeys
     }
 }
 
@@ -59,6 +62,12 @@ final class PageContainer: UIView, UIGestureRecognizerDelegate {
     var singleKeys = true
     var onKey: (@MainActor (ReaderKey) -> Void)?
     var onPointer: (@MainActor () -> Void)?
+    var takesKeys = true {
+        didSet {
+            // (a sheet needs a moment to be gone)
+            if takesKeys, !oldValue { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.takeKeys() } }
+        }
+    }
     private weak var page: PageController?
 
     override init(frame: CGRect) {
@@ -109,8 +118,7 @@ final class PageContainer: UIView, UIGestureRecognizerDelegate {
         if window != nil { DispatchQueue.main.async { [weak self] in self?.takeKeys() } }
     }
 
-    /// The keys come here again (a sheet with a text field was open).
-    func takeKeys() { if window != nil { becomeFirstResponder() } }
+    private func takeKeys() { if window != nil, takesKeys { becomeFirstResponder() } }
 
     private static let keys: [(input: String, name: String, title: String?)] = [
         (UIKeyCommand.inputLeftArrow, "ArrowLeft", nil), (UIKeyCommand.inputRightArrow, "ArrowRight", nil),

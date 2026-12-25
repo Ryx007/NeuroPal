@@ -152,7 +152,7 @@ struct LibraryView: View {
         } message: {
             Text("The file goes from every device, with your place, highlights and notes. This can’t be undone.")
         }
-        .onAppear { if ReaderLaunch.librarySelect { model.chosen = Set(model.shown.prefix(2).map(\.id)) } }
+        .onChange(of: model.loaded) { if ReaderLaunch.librarySelect { model.chosen = Set(model.shown.prefix(2).map(\.id)) } }
     }
 
     // MARK: What is there

@@ -7,8 +7,8 @@ import NPCore
 enum ReaderLaunch {
     /// `-NPReadAloud 1`: start reading aloud (muted) when the reader opens.
     static var readAloud: Bool { DebugLaunch.mock && DebugLaunch.bool("NPReadAloud") }
-    /// `-NPReaderShow <what>`: a panel (contents, bookmarks, notes, search, display, light, focus, ask, study, recap, about, goTo, voice),
-    /// or skim, select, mark, pages, end: open with it showing.
+    /// `-NPReaderShow "<steps>"`: a panel (contents, bookmarks, notes, search, display, light, focus, ask, study, recap, about,
+    /// goTo, voice), skim, select, mark, pages, end, or something done: turn, turnBack, nextChapter, goBack, listen, bookmark.
     static var show: String? { DebugLaunch.mock ? DebugLaunch.string("NPReaderShow") : nil }
     /// `-NPReaderSettings <json>`: display options, as `ReaderSettings` stores them.
     static var settings: String? { DebugLaunch.mock ? DebugLaunch.string("NPReaderSettings") : nil }
