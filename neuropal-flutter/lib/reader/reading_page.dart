@@ -16,6 +16,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../platform/phone.dart';
+import '../platform/trace.dart';
 import 'reader_session.dart';
 
 /// Makes the widget that shows a session's page. Tests put their own in its
@@ -113,13 +114,18 @@ class _WebReadingPageState extends State<WebReadingPage> implements ReaderPage {
       return;
     }
     if (!mounted || m is! Map) return;
-    if (m['type'] == 'hello') {
-      _hello = true;
-      widget.session.attach(this);
-    } else if (m['type'] == 'fault') {
-      debugPrint('Reading page: ${m['message']} (line ${m['line']})');
-    } else {
-      widget.session.onPage(m.cast<String, Object?>());
+    final event = m.cast<String, Object?>();
+    trace(() => 'page: ${shortMessage(event)}');
+    switch (event['type']) {
+      case 'hello':
+        _hello = true;
+        widget.session.attach(this);
+      case 'fault':
+        debugPrint(
+          'Reading page: ${event['message']} (line ${event['line']})',
+        );
+      default:
+        widget.session.onPage(event);
     }
   }
 
@@ -127,6 +133,7 @@ class _WebReadingPageState extends State<WebReadingPage> implements ReaderPage {
   void send(PageMessage command) {
     final web = _web;
     if (web == null || !_hello) return;
+    trace(() => 'to the page: ${shortMessage(command)}');
     unawaited(
       web.runJavaScript('npReceive(${jsonEncode(command)})').catchError((
         Object e,

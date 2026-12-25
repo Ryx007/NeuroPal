@@ -4,9 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../app_routes.dart';
 import '../data/document_source.dart';
-import '../pal/pal_bits.dart';
+import '../pal/crisis_answer.dart';
 import '../services.dart';
 import '../theme/np_style.dart';
 import '../widgets/np_buttons.dart';
@@ -288,11 +287,7 @@ class _Answer extends StatelessWidget {
           if (answer.crisis)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: PalCrisisReply(
-                reply: answer.answer,
-                showReply: false,
-                onCalm: () => Navigator.of(context).pushNamed(AppRoutes.calm),
-              ),
+              child: const CrisisAnswer(reply: null),
             )
           else ...[
             Sources(citations: answer.citations, onCite: onCite),

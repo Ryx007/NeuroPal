@@ -41,6 +41,7 @@ Future<T?> showNpSheet<T>(
   }
   return showModalBottomSheet<T>(
     context: context,
+    useRootNavigator: true, // over the bar, as the dialog is
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,

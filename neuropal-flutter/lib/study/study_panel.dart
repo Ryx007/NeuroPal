@@ -6,11 +6,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../app_routes.dart';
 import '../ask/answer_text.dart';
 import '../data/document_source.dart';
 import '../data/shelf.dart';
-import '../pal/pal_bits.dart';
+import '../pal/crisis_answer.dart';
 import '../services.dart';
 import '../theme/np_style.dart';
 import '../widgets/announce.dart';
@@ -334,10 +333,7 @@ class _Result extends StatelessWidget {
     if (answer.crisis) {
       return Padding(
         padding: const EdgeInsets.only(top: 16),
-        child: PalCrisisReply(
-          reply: answer.answer,
-          onCalm: () => Navigator.of(context).pushNamed(AppRoutes.calm),
-        ),
+        child: CrisisAnswer(reply: answer.answer),
       );
     }
     return Padding(

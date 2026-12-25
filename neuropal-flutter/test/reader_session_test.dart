@@ -238,13 +238,26 @@ void main() {
       expect(d.session.voice.value.away, isFalse);
     });
 
-    test('a tap on a word goes on from there', () async {
+    test('one tap calls the controls, also on a word; two send the voice there', () async {
       final d = await read(textId);
       d.session.listen();
       await settle();
       d.page.tap(word: 25);
       await settle();
+      expect(d.session.skim.value, isTrue);
+      expect(library.engine.last, startsWith('Alpha0'));
+      d.page.emit('leaveSkim');
+      d.page.tap(word: 25, twice: true);
+      await settle();
       expect(library.engine.last, startsWith('alpha25'));
+      expect(d.session.skim.value, isFalse);
+      // A mouse has no swipe to protect: one click is enough.
+      d.page.tap(word: 12, mouse: true);
+      await settle();
+      expect(library.engine.last, startsWith('alpha12'));
+      // Beside the words there is nothing to hear.
+      d.page.tap(twice: true);
+      expect(d.session.skim.value, isTrue);
     });
 
     test('a sentence back and on, playing or paused', () async {
@@ -306,7 +319,7 @@ void main() {
       expect(d.session.voice.value.playing, isFalse);
       expect(d.session.voice.value.sleep, isNull);
       expect(d.session.voiceAt.value, 200);
-      expect(d.session.toast.value!.text, contains('sleep timer'));
+      expect(d.session.toasts.now!.text, contains('sleep timer'));
     });
 
     test('a phone without the language says so, in the bar', () async {
@@ -340,7 +353,7 @@ void main() {
       expect(d.page.last('ribbon')['on'], isTrue);
       d.session.bookmark();
       expect(d.session.bookmarked, isFalse);
-      d.session.undo();
+      d.session.toasts.undo();
       expect(d.session.bookmarked, isTrue);
       d.session.hidden();
       await settle();
@@ -360,7 +373,7 @@ void main() {
         ..saveNote(a.id, 'Look this up ')
         ..remove(a.id);
       expect(d.session.markList.value, isEmpty);
-      d.session.undo();
+      d.session.toasts.undo();
       expect(d.session.markList.value.single.note, 'Look this up');
       expect(d.session.notesMarkdown(), contains('Look this up'));
     });
@@ -419,7 +432,7 @@ void main() {
       await settle();
       expect(d.session.original.value, isNull);
       expect(library.engine.last, startsWith('Gamma0'));
-      expect(d.session.toast.value!.text, contains('flowing text'));
+      expect(d.session.toasts.now!.text, contains('flowing text'));
     });
 
     test('Back closes the innermost thing first', () async {

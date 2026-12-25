@@ -154,8 +154,20 @@ class FakePage implements ReaderPage {
         },
       });
 
-  void tap({int? word, int x = 200, int y = 400}) =>
-      emit('tap', {'chapter': chapter, 'word': word ?? -1, 'x': x, 'y': y});
+  void tap({
+    int? word,
+    int x = 200,
+    int y = 400,
+    bool twice = false,
+    bool mouse = false,
+  }) => emit('tap', {
+    'chapter': chapter,
+    'word': word ?? -1,
+    'x': x,
+    'y': y,
+    'mouse': mouse,
+    if (twice) 'double': true,
+  });
 }
 
 /// The page of a widget test: nothing to see, attached like the web view.

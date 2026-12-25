@@ -23,6 +23,7 @@ class NpPressable extends StatefulWidget {
     super.key,
     required this.onTap,
     required this.builder,
+    this.onLongPress,
     this.semanticLabel,
     this.tooltip,
     this.selected,
@@ -35,6 +36,9 @@ class NpPressable extends StatefulWidget {
 
   /// Null disables the control (and announces it as disabled).
   final VoidCallback? onTap;
+
+  /// A shortcut to something that has a button of its own, too.
+  final VoidCallback? onLongPress;
   final PressableBuilder builder;
 
   /// What a screen reader announces. Leave null when the child's own text
@@ -117,6 +121,7 @@ class _NpPressableState extends State<NpPressable> {
         onTapUp: enabled ? (_) => _setPressed(false) : null,
         onTapCancel: enabled ? () => _setPressed(false) : null,
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         child: child,
       ),
     );

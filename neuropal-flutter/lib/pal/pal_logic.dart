@@ -517,6 +517,10 @@ Map<String, Object?> chatContext({
 // ---- "Sit with me" ---------------------------------------------------------------------------
 
 /// "12 min left" (minutes, not ticking seconds: calm).
+/// Whole minutes until [endsAt], the started one too.
+int minutesLeft(int endsAt, int now) =>
+    endsAt <= now ? 0 : ((endsAt - now) / 60000).ceil();
+
 String leftLabel(int endsAt, int now) {
   final ms = endsAt - now;
   if (ms <= 0) return 'time’s up';

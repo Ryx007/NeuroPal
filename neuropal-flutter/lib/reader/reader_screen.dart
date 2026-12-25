@@ -16,13 +16,15 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../app_routes.dart';
 import '../ask/ask_panel.dart';
 import '../platform/phone.dart';
 import '../services.dart';
 import '../study/study_panel.dart';
+import '../shell/places.dart';
+import '../shell/toasts.dart';
 import '../theme/css_color.dart';
 import '../theme/np_style.dart';
+import '../widgets/hush.dart';
 import '../widgets/np_buttons.dart';
 import '../widgets/np_controls.dart';
 import '../widgets/np_sheet.dart';
@@ -229,10 +231,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     };
   }
 
-  void _calm() {
-    _session!.pause();
-    unawaited(Navigator.of(context).pushNamed(AppRoutes.calm));
-  }
+  void _calm() => openCalm(context);
 
   void _follow(Uri link) =>
       unawaited(launchUrl(link, mode: LaunchMode.externalApplication));
@@ -355,20 +354,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
           onPopInvokedWithResult: (left, _) {
             if (!left) _back();
           },
-          child: Focus(
-            focusNode: _focus,
-            autofocus: true,
-            onKeyEvent: _onKey,
-            child: Watch(
-              of: [
-                r.phase,
-                r.book,
-                r.voice,
-                r.bars,
-                _services.settings,
-              ],
-              builder: (context) => LayoutBuilder(
-                builder: (context, box) => _frame(context, r, s, box),
+          child: Hush(
+            child: Focus(
+              focusNode: _focus,
+              autofocus: true,
+              onKeyEvent: _onKey,
+              child: Watch(
+                of: [r.phase, r.book, r.voice, r.bars, _services.settings],
+                builder: (context) => LayoutBuilder(
+                  builder: (context, box) => _frame(context, r, s, box),
+                ),
               ),
             ),
           ),
@@ -386,8 +381,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final media = MediaQuery.of(context);
     final low = box.maxHeight < _low;
     final screenReader = media.accessibleNavigation;
-    final barsBeside =
-        screenReader || (box.maxWidth >= 1024 && !low && _mouse);
+    final barsBeside = screenReader || (box.maxWidth >= 1024 && !low && _mouse);
     _wide = box.maxWidth >= _roomForPanel;
 
     final phase = r.phase.value;
@@ -447,9 +441,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ExcludeSemantics(
+          Hush(
             key: const ValueKey('page'),
-            excluding: covered,
+            covered: covered,
             child: IgnorePointer(
               ignoring: covered,
               child: context.read<ReadingPageBuilder>()(r, ground),
@@ -459,6 +453,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             Align(
               alignment: Alignment.topLeft,
               child: Semantics(
+                container: true,
                 button: true,
                 label: 'Show controls',
                 onTap: r.toggleBars,
@@ -469,14 +464,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
           if (zoned)
             Align(
               alignment: Alignment.bottomCenter,
-              child: Visibility(
-                visible: !skim,
-                maintainSize: true,
-                maintainAnimation: true,
-                maintainState: true,
-                child: SizeReporter(
-                  onChange: (size) => _measured(() => _zone = size.height),
-                  child: ReaderZone(session: r, open: _open, ink: dim),
+              // Not seen in skim mode, but measured: the page keeps its size.
+              child: IgnorePointer(
+                ignoring: skim,
+                child: Opacity(
+                  opacity: skim ? 0 : 1,
+                  child: Hush(
+                    covered: skim,
+                    child: SizeReporter(
+                      onChange: (size) => _measured(() => _zone = size.height),
+                      child: ReaderZone(session: r, open: _open, ink: dim),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -501,7 +500,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
               alignment: Alignment.topCenter,
               child: SizeReporter(
                 onChange: (size) => _measured(() => _skimTop = size.height),
-                child: ReaderTopBar(session: r, open: _open, onBack: _toLibrary),
+                child: ReaderTopBar(
+                  session: r,
+                  open: _open,
+                  onBack: _toLibrary,
+                ),
               ),
             ),
             Align(
@@ -536,7 +539,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       label: 'Back to the voice',
                       onTap: r.backToVoice,
                     ),
-                  ToastView(session: r),
+                  ToastView(toasts: r.toasts),
                 ],
               ),
             ),
@@ -558,7 +561,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ReaderTopBar(session: r, open: _open, onBack: _leave)
             else
               const SizedBox.shrink(),
+            // The key keeps the page when the bars above and below it come
+            // or go at once: without it, it would be a new page, empty until
+            // the document is laid out again.
             Expanded(
+              key: const ValueKey('stage'),
               child: Row(
                 children: [
                   Expanded(
@@ -585,12 +592,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ),
             ),
             if (bars && !covered)
-              SkimPanel(
-                session: r,
-                open: _open,
-                slim: true,
-                turnButtons: true,
-              )
+              SkimPanel(session: r, open: _open, slim: true, turnButtons: true)
             else
               const SizedBox.shrink(),
           ],
@@ -743,60 +745,6 @@ class _PinchSize extends StatelessWidget {
   );
 }
 
-/// What just happened, with Undo where there is a way back.
-class ToastView extends StatelessWidget {
-  const ToastView({super.key, required this.session});
-  final ReaderSession session;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: session.toast,
-    builder: (context, toast, _) {
-      if (toast == null) return const SizedBox.shrink();
-      final s = NpStyle.of(context);
-      return Container(
-        margin: const EdgeInsets.only(top: 8),
-        constraints: const BoxConstraints(maxWidth: 480, minHeight: 48),
-        padding: const EdgeInsets.only(left: 16, right: 6),
-        decoration: BoxDecoration(
-          color: s.text,
-          borderRadius: BorderRadius.circular(s.radiusMedium.clamp(4, 14)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(toast.text, style: s.fonts.body(15, s.surface)),
-              ),
-            ),
-            if (toast.undo != null)
-              TextButton(
-                onPressed: session.undo,
-                style: TextButton.styleFrom(
-                  foregroundColor: s.surface,
-                  minimumSize: const Size(64, 48),
-                ),
-                child: Text(
-                  'Undo',
-                  style: s.fonts
-                      .body(15, s.surface, weight: FontWeight.w700)
-                      .copyWith(
-                        decoration: TextDecoration.underline,
-                        decorationColor: s.surface,
-                      ),
-                ),
-              )
-            else
-              const SizedBox(width: 10),
-          ],
-        ),
-      );
-    },
-  );
-}
-
 /// A sheet covers the page's own messages, so it shows them itself.
 class _WithToast extends StatelessWidget {
   const _WithToast({required this.session, required this.child});
@@ -811,7 +759,7 @@ class _WithToast extends StatelessWidget {
         left: 16,
         right: 16,
         bottom: math.max(12, MediaQuery.paddingOf(context).bottom),
-        child: Center(child: ToastView(session: session)),
+        child: Center(child: ToastView(toasts: session.toasts)),
       ),
     ],
   );

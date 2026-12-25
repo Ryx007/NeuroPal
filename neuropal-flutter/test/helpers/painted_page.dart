@@ -11,9 +11,8 @@ import 'package:neuropal/theme/css_color.dart';
 import 'reading.dart';
 
 class PaintedPage extends StatefulWidget {
-  const PaintedPage({super.key, required this.session, required this.onPage});
+  const PaintedPage({super.key, required this.session});
   final ReaderSession session;
-  final ValueChanged<PaintedPageState> onPage;
 
   @override
   State<PaintedPage> createState() => PaintedPageState();
@@ -29,7 +28,6 @@ class PaintedPageState extends State<PaintedPage> implements ReaderPage {
   @override
   void initState() {
     super.initState();
-    widget.onPage(this);
     scheduleMicrotask(() => widget.session.attach(this));
   }
 
@@ -93,7 +91,9 @@ class PaintedPageState extends State<PaintedPage> implements ReaderPage {
       color: skim ? of('desk') : of('background'),
       child: LayoutBuilder(
         builder: (context, box) {
-          final scale = skim ? (box.maxHeight - up - down) / box.maxHeight : 1.0;
+          final scale = skim
+              ? (box.maxHeight - up - down) / box.maxHeight
+              : 1.0;
           return Padding(
             padding: EdgeInsets.only(top: up, bottom: down),
             child: FittedBox(
@@ -101,7 +101,12 @@ class PaintedPageState extends State<PaintedPage> implements ReaderPage {
                 width: box.maxWidth,
                 height: box.maxHeight,
                 clipBehavior: Clip.antiAlias,
-                padding: EdgeInsets.fromLTRB(24, top.toDouble(), 24, bottom.toDouble()),
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  top.toDouble(),
+                  24,
+                  bottom.toDouble(),
+                ),
                 decoration: BoxDecoration(
                   color: of('background'),
                   borderRadius: BorderRadius.circular(skim ? 14 / scale : 0),
@@ -110,7 +115,12 @@ class PaintedPageState extends State<PaintedPage> implements ReaderPage {
                   child: OverflowBox(
                     alignment: Alignment.topLeft,
                     maxHeight: double.infinity,
-                    child: _words(of('text'), of('accent'), of('accentInk'), (settings['size'] as num).toDouble()),
+                    child: _words(
+                      of('text'),
+                      of('accent'),
+                      of('accentInk'),
+                      (settings['size'] as num).toDouble(),
+                    ),
                   ),
                 ),
               ),
@@ -129,7 +139,10 @@ class PaintedPageState extends State<PaintedPage> implements ReaderPage {
     final at = _speak == null ? -1 : (_speak!['word'] as int) - page.first;
     final (first, last) = _speak == null
         ? (-1, -2)
-        : ((_speak!['sentence'] as List)[0] - page.first, (_speak!['sentence'] as List)[1] - page.first);
+        : (
+            (_speak!['sentence'] as List)[0] - page.first,
+            (_speak!['sentence'] as List)[1] - page.first,
+          );
     return Text.rich(
       textScaler: TextScaler.noScaling,
       TextSpan(

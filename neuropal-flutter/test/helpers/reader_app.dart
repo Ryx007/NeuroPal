@@ -2,31 +2,27 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:neuropal/app.dart';
-import 'package:neuropal/app_routes.dart';
 import 'package:neuropal/reader/reader_host.dart';
 import 'package:neuropal/reader/reader_session.dart';
 import 'package:neuropal/services.dart';
+import 'package:neuropal/shell/places.dart';
 import 'package:provider/provider.dart';
 
-import 'fakes.dart';
+import 'app.dart';
 import 'library.dart';
 import 'reading.dart';
 
-const phone = Size(412, 915);
-const small = Size(360, 640);
-const lying = Size(915, 412);
-const tablet = Size(1280, 800);
+export 'app.dart';
 
 class Reading {
-  Reading(this.tester, this.library, this.services);
-  final WidgetTester tester;
-  final FakeLibrary library;
-  final AppServices services;
-  late FakePage page;
+  Reading(this.app, this.page);
+  final App app;
+  final FakePage page;
 
-  ReaderHost get host =>
-      tester.element(find.byType(Scaffold).first).read<ReaderHost>();
+  WidgetTester get tester => app.tester;
+  FakeLibrary get library => app.library;
+  AppServices get services => app.services;
+  ReaderHost get host => app.context.read<ReaderHost>();
   ReaderSession get r => host.session!;
 
   static Future<Reading> open(
@@ -37,62 +33,35 @@ class Reading {
     bool screenReader = false,
     void Function(FakeLibrary library)? arrange,
   }) async {
-    quietPhone(tester, size: size);
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        FakeAccessibilityFeatures(
-          disableAnimations: true,
-          accessibleNavigation: screenReader,
-        );
-    tester.platformDispatcher.textScaleFactorTestValue = text;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final library = FakeLibrary();
-    arrange?.call(library);
-    final services = await tester.runAsync(library.services);
-    final reading = Reading(tester, library, services!);
-    await tester.pumpWidget(
-      NeuroPalApp(
-        services: services,
-        readingPage: (session, _) =>
-            FakeReadingPage(session: session, onPage: (p) => reading.page = p),
-      ),
+    late FakePage page;
+    final app = await App.open(
+      tester,
+      size: size,
+      text: text,
+      screenReader: screenReader,
+      arrange: arrange,
+      page: (session, _) =>
+          FakeReadingPage(session: session, onPage: (p) => page = p),
     );
-    await tester.pumpAndSettle();
-    reading.host.open(library.doc(id));
-    tester
-        .state<NavigatorState>(find.byType(Navigator).first)
-        .pushNamed(AppRoutes.reader);
-    await reading.settle();
-    return reading;
+    openReader(app.context, app.library.doc(id));
+    await app.settle();
+    return Reading(app, page);
   }
 
-  Future<void> settle() async {
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pumpAndSettle();
-  }
+  /// The page's own state: another one is another web view.
+  State get pageState =>
+      tester.state(find.byType(FakeReadingPage, skipOffstage: false));
 
-  Future<void> tapMiddle() async {
-    page.tap();
-    await settle();
-  }
+  Future<void> settle() => app.settle();
+  Future<void> back() => app.back();
 
   Future<void> tap(Finder what) async {
     await tester.tap(what);
     await settle();
   }
 
-  Future<void> back() async {
-    await tester.binding.handlePopRoute();
+  Future<void> tapMiddle() async {
+    page.tap();
     await settle();
   }
 }
-
-Finder named(String label) => find.bySemanticsLabel(label);
-
-/// A test that takes the app down at its end: nothing may be left ticking.
-void screenTest(String what, Future<void> Function(WidgetTester tester) body) =>
-    testWidgets(what, (tester) async {
-      await body(tester);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 10));
-    });

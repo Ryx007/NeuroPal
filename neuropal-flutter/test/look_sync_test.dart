@@ -69,7 +69,7 @@ void main() {
     expect(s.appearance.appearance.pal.name, 'Miso');
 
     // One tap on a look changes the look, and nothing else.
-    s.appearance.setSkin('signal');
+    s.appearance.change(skin: 'signal');
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     await pumpEventQueue();
     expect(server.stored!['skin'], 'signal');
@@ -94,7 +94,7 @@ void main() {
   test('a newer look from another device is taken, also after a 409', () async {
     final server = LookServer()..stored = _look(at: '2999-01-01T10:00:00.000Z', pal: 'Newer');
     final s = await _start(fakeBackend(routes: server.routes));
-    s.appearance.setSkin('signal');
+    s.appearance.change(skin: 'signal');
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     await pumpEventQueue();
     expect(server.stored!['skin'], 'classic');
@@ -104,7 +104,7 @@ void main() {
 
   test('a server without the route leaves this phone’s look alone', () async {
     final s = await _start(fakeBackend());
-    s.appearance.setSkin('signal');
+    s.appearance.change(skin: 'signal');
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     await pumpEventQueue();
     expect(s.appearance.appearance.skin, 'signal');

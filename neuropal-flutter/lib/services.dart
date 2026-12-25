@@ -77,7 +77,7 @@ class AppServices {
       prefs: prefs,
       timer: dayTimer,
     );
-    // Pal, the assistant: the bubble's state, the brain dump, Talk's chat
+    // Pal, the assistant: Talk's chat
     // and Sit with me (lib/pal/).
     pal = PalController(
       prefs: prefs,

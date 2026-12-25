@@ -60,7 +60,7 @@ enum StateShape { circle, triangle, square }
 
 enum NervousState {
   green('green', 'Okay', 'I feel okay', StateShape.circle, 0.17),
-  yellow('yellow', 'Bit off', 'Feeling a bit off', StateShape.triangle, 0.5),
+  yellow('yellow', 'A bit off', 'Feeling a bit off', StateShape.triangle, 0.5),
   red('red', 'Overwhelmed', 'Help, I’m overwhelmed', StateShape.square, 0.83);
 
   const NervousState(this.id, this.word, this.long, this.shape, this.middle);

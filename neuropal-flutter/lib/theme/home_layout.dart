@@ -3,8 +3,6 @@
 // round-trip untouched), and what Home shows on a given day
 // (effectiveTiles, homeForSkin). Checked against the JS by the
 // `effectiveTiles` fixtures in test/tokens_parity_test.dart.
-//
-// TODO(M2): moveTile / patchTile arrive with the Arrange Home screen.
 
 import 'js_compat.dart';
 import 'tokens.g.dart';

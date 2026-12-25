@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -17,6 +18,7 @@ import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
 class MainActivity : AudioServiceActivity() {
     private var channel: MethodChannel? = null
     private var takesVolumeKeys = false
+    private var screenReaderWatch: AccessibilityManager.TouchExplorationStateChangeListener? = null
 
     /** They reach no view when the web view has the focus, so they are caught here. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -34,6 +36,12 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "neuropal/phone")
         this.channel = channel
+        // Explore by touch is what a screen reader turns on. Accessibility as such is also
+        // on for a password manager or an automation app.
+        val accessibility = getSystemService(AccessibilityManager::class.java)
+        val watch = AccessibilityManager.TouchExplorationStateChangeListener { channel.invokeMethod("screenReader", it) }
+        accessibility.addTouchExplorationStateChangeListener(watch)
+        screenReaderWatch = watch
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "brightness" -> {
@@ -44,10 +52,17 @@ class MainActivity : AudioServiceActivity() {
                     }
                     result.success(true)
                 }
+                "keepAwake" -> {
+                    val on = call.argument<Boolean>("on") == true
+                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(true)
+                }
                 "volumeKeys" -> {
                     takesVolumeKeys = call.argument<Boolean>("take") == true
                     result.success(true)
                 }
+                "screenReader" -> result.success(accessibility.isTouchExplorationEnabled)
                 "share" -> result.success(share(call.argument<String>("text"), call.argument<String>("title")))
                 "guardPage" -> {
                     val id = call.argument<Number>("id")?.toLong()
@@ -58,6 +73,12 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        screenReaderWatch?.let { getSystemService(AccessibilityManager::class.java).removeTouchExplorationStateChangeListener(it) }
+        screenReaderWatch = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun share(text: String?, title: String?): Boolean {

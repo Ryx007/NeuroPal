@@ -39,6 +39,10 @@ class PhoneListening implements Listening {
 
   static Future<_Controls?> _start() async {
     try {
+      // The plugin keeps what goes wrong later to itself.
+      AudioService.asyncError.listen(
+        (e) => debugPrint('Lock screen controls: $e'),
+      );
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.speech());
       return await AudioService.init(

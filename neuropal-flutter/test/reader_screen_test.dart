@@ -1,6 +1,7 @@
 // The reader on the screen: what lies around the page, in every size of
 // window, for fingers, Back, keys and ears. The page itself is a stand-in.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -209,6 +210,118 @@ void main() {
     );
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    handle.dispose();
+  });
+
+  group('a screen reader', () {
+    const channel = 'neuropal/phone';
+    void phoneSays(WidgetTester tester, bool on) {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel(channel),
+        (call) async => call.method == 'screenReader' ? on : null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel(channel),
+          null,
+        ),
+      );
+    }
+
+    Future<void> phoneTells(WidgetTester tester, bool on) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          channel,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('screenReader', on),
+          ),
+          (_) {},
+        );
+
+    Object? layout(Reading d) =>
+        (d.page.last('style')['settings']! as Map)['layout'];
+
+    screenTest('is not anything else that looks at the screen', (tester) async {
+      phoneSays(tester, false);
+      final d = await Reading.open(tester);
+      final before = d.page.sent.length;
+      // A password manager, or the system for a moment.
+      for (final looking in [true, false, true]) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(
+              disableAnimations: true,
+              accessibleNavigation: looking,
+            );
+        await d.settle();
+      }
+      expect(find.byType(ReaderTopBar), findsNothing);
+      expect(d.page.sent.length, before);
+      expect(layout(d), isNot('scroll'));
+    });
+
+    screenTest('on from the start: laid out once, with the bars', (tester) async {
+      phoneSays(tester, true);
+      final d = await Reading.open(tester);
+      expect({
+        for (final m in d.page.of('style')) (m['settings']! as Map)['layout'],
+      }, {'scroll'});
+      expect(find.byType(ReaderTopBar), findsOneWidget);
+    });
+
+    screenTest('switched on while a document is open, and off again', (tester) async {
+      phoneSays(tester, false);
+      final d = await Reading.open(tester);
+      final page = d.pageState;
+      await d.tapMiddle();
+      await phoneTells(tester, true);
+      await d.settle();
+      expect(d.pageState, same(page));
+      expect(layout(d), 'scroll');
+      expect(d.r.skim.value, isFalse);
+      expect(find.byType(ReaderTopBar), findsOneWidget);
+      await phoneTells(tester, false);
+      await d.settle();
+      expect(d.pageState, same(page));
+      expect(layout(d), isNot('scroll'));
+      expect(find.byType(ReaderTopBar), findsNothing);
+    });
+  });
+
+  screenTest('the page is never made anew: not for bars, a panel, a turn of the phone', (tester) async {
+    final d = await Reading.open(tester);
+    final page = d.pageState;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    for (final size in [phone, lying, tablet, wide]) {
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      await d.settle();
+      expect(d.pageState, same(page), reason: '$size');
+      await d.tapMiddle();
+      expect(d.pageState, same(page), reason: 'bars at $size');
+      await d.tap(named('Contents'));
+      expect(d.pageState, same(page), reason: 'a panel at $size');
+      await d.back();
+      await d.tapMiddle();
+      expect(d.pageState, same(page), reason: 'no bars at $size');
+    }
+    // With a mouse the bars stand beside the page of a wide window.
+    await mouse.addPointer(location: const Offset(400, 400));
+    await mouse.moveTo(const Offset(420, 400));
+    await d.settle();
+    expect(find.byType(ReaderTopBar), findsOneWidget);
+    expect(d.pageState, same(page));
+    await d.tapMiddle();
+    expect(find.byType(ReaderTopBar), findsNothing);
+    expect(d.pageState, same(page));
+    await mouse.removePointer();
+  });
+
+  screenTest('the controls have a button of their own, not the whole page', (tester) async {
+    final handle = tester.ensureSemantics();
+    await Reading.open(tester);
+    expect(
+      tester.getSemantics(named('Show controls')).rect.size,
+      const Size.square(48),
+    );
     handle.dispose();
   });
 
