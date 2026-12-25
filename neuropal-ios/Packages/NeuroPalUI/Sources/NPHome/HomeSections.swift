@@ -284,12 +284,11 @@ private struct AddTaskRow: View {
     var body: some View {
         if day.day.canAddTask {
             HStack(spacing: 8) {
-                TextField("Something small", text: $text)
+                TextField("New task", text: $text, prompt: theme.prompt("Something small"))
                     .npField()
                     .focused($focused)
                     .submitLabel(.done)
                     .onSubmit(add)
-                    .accessibilityLabel("New task")
                 Button("Add", action: add).buttonStyle(.npText).disabled(text.allSatisfy(\.isWhitespace))
             }
         } else {

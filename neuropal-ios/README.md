@@ -28,6 +28,9 @@ too.** What you have in it stays; run the script again and it is all there. Unti
 comes through TestFlight, keep another way to help that doesn't depend on it: 112, and
 Telefono Amico 02 2327 2327, in your contacts.
 
+Installed from the `.ipa`, the widgets stay empty: such a program signs the app without
+its App Group, where the app and the widgets share the day. Everything else works.
+
 The script explains what is missing, changes nothing in this folder, and installs beside
 a released NeuroPal under names of its own: `NP_ID_SUFFIX=.dev` gives the app, the widgets
 and their App Group the ids `io.neuropal.ios.dev`, `….dev.widgets` and `group.io.neuropal.ios.dev`.

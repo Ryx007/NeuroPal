@@ -48,7 +48,7 @@ struct LabeledField<Focus: Hashable>: View {
     }
 
     @ViewBuilder private var input: some View {
-        let words = Text(prompt).foregroundStyle(theme.onSurfaceVariant)
+        let words = theme.prompt(prompt)
         if secure && !revealed {
             SecureField(label, text: $text, prompt: words)
         } else {

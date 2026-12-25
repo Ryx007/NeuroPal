@@ -456,6 +456,11 @@ private struct NPToggleTint: ViewModifier {
 
 // MARK: - Fields
 
+public extension NPTheme {
+    /// What an empty field asks for. (The system's own grey is too faint.)
+    func prompt(_ text: String) -> Text { Text(text).foregroundStyle(onSurfaceVariant) }
+}
+
 public extension View {
     /// A text field in the skin's shape; `invalid` marks its edge (the words
     /// about it stand under the field).

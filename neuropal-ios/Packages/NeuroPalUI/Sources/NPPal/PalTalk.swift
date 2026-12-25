@@ -169,7 +169,7 @@ struct TalkField: View {
     var body: some View {
         let pal = theme.appearance.pal
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message \(pal.name)", text: $model.draft, axis: .vertical)
+            TextField("Message to \(pal.name)", text: $model.draft, prompt: theme.prompt("Message \(pal.name)"), axis: .vertical)
                 .lineLimit(1...5)
                 .npField()
                 .submitLabel(.send)
@@ -181,7 +181,6 @@ struct TalkField: View {
                         model.draft = PalLogic.capUTF16(new, PalLogic.messageMaxChars)
                     }
                 }
-                .accessibilityLabel("Message to \(pal.name)")
             NPRoundButton("arrow.up", label: "Send", filled: true) { send(pal) }
                 .disabled(PalLogic.collapseWhitespace(model.draft).isEmpty || model.sending)
                 .keyboardShortcut(.return, modifiers: .command)

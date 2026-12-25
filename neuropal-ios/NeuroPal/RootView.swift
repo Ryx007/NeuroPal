@@ -25,7 +25,7 @@ struct RootView: View {
                     case .booting: Connecting()
                     case .signedOut:
                         SignInView(creatingAccount: options.signUp, editingServer: options.serverForm, serverText: options.serverText)
-                    case .signedIn, .offline: MainView(wide: width >= 1000)
+                    case .signedIn, .offline: MainView(wide: width >= 1100)
                     }
                 }
             }

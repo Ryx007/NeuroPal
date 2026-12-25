@@ -23,7 +23,7 @@ struct PalSettingsView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Name").font(theme.rowTitle).foregroundStyle(theme.onSurface).accessibilityHidden(true)
-                TextField("Pal", text: $name)
+                TextField("Name, up to 14 letters", text: $name, prompt: theme.prompt("Pal"))
                     .npField()
                     .focused($naming)
                     .submitLabel(.done)
@@ -31,7 +31,6 @@ struct PalSettingsView: View {
                     .onSubmit(saveName)
                     .onChange(of: name) { _, v in if v.count > 14 { name = String(v.prefix(14)) } }
                     .onChange(of: naming) { _, on in if !on { saveName() } }
-                    .accessibilityLabel("Name, up to 14 letters")
             }
             NPChoiceRow("How he talks", options: Tokens.tables.palTalk.map { (value: $0.name, label: $0.name) }, selection: pal.talk) { v in
                 store.update { $0.pal.talk = v }

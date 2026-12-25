@@ -119,7 +119,7 @@ struct BreakdownPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField("Write the intro of my thesis", text: $model.task)
+            TextField("The task", text: $model.task, prompt: theme.prompt("Write the intro of my thesis"))
                 .npField()
                 .focused($focused)
                 .submitLabel(.go)
@@ -128,7 +128,6 @@ struct BreakdownPanel: View {
                     // The server counts UTF-16 units (an emoji is two).
                     if t.utf16.count > PalLogic.taskMaxChars { model.task = PalLogic.capUTF16(t, PalLogic.taskMaxChars) }
                 }
-                .accessibilityLabel("The task")
             Button("Break it down", action: run)
                 .buttonStyle(.npPrimary)
                 .disabled(PalLogic.collapseWhitespace(model.task).isEmpty || model.loading)
@@ -248,14 +247,13 @@ struct DumpPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("A thought, a worry, a to-do", text: $draft, axis: .vertical)
+                TextField("New line for the brain dump", text: $draft, prompt: theme.prompt("A thought, a worry, a to-do"), axis: .vertical)
                     .lineLimit(1...6)
                     .npField()
                     .focused($focused)
                     .submitLabel(.done)
                     // A field that grows takes Return as a new line; here Return means done.
                     .onChange(of: draft) { old, new in if new == old + "\n" { add() } }
-                    .accessibilityLabel("New line for the brain dump")
                 NPRoundButton("plus", label: "Save", filled: true, action: add)
                     .disabled(draft.allSatisfy(\.isWhitespace))
             }

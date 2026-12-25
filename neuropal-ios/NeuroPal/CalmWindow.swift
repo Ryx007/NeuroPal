@@ -80,7 +80,8 @@ final class CalmWindow {
         guard let window else { return }
         self.window = nil
         UIApplication.shared.isIdleTimerDisabled = false
-        before?.makeKey()
+        // (No window was key yet when the steps came with the start of the app.)
+        (before ?? window.windowScene?.windows.first { $0 !== window && !$0.isHidden })?.makeKey()
         fade(window, from: 1, to: 0) { window.isHidden = true }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }

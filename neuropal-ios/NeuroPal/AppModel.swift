@@ -153,10 +153,10 @@ final class AppModel {
 
     // MARK: - Front and back
 
-    /// What a widget wrote meanwhile, the session (at most every few minutes,
-    /// sooner after an offline start), and the day on the other devices.
+    /// The session is checked again (at most every few minutes, sooner after an
+    /// offline start), and the day on the other devices. (What a widget wrote
+    /// meanwhile, the day store takes in by itself.)
     func cameToFront() {
-        dayStore.reloadFromDisk()
         Task { await session.refresh(minimumInterval: session.phase == .offline ? 30 : 180) }
         daySync.cameToFront()
     }

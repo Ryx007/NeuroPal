@@ -200,8 +200,12 @@ struct AnchorFormView: View {
             Form {
                 Group {
                     Section {
-                        TextField("What is it?", text: $draft.title).focused($titleFocused).submitLabel(.done).frame(minHeight: 32)
-                        TextField("Anything to remember", text: $draft.subtitle, axis: .vertical).frame(minHeight: 32)
+                        TextField("What is it?", text: $draft.title, prompt: theme.prompt("What is it?"))
+                            .focused($titleFocused)
+                            .submitLabel(.done)
+                            .frame(minHeight: 32)
+                        TextField("Anything to remember", text: $draft.subtitle, prompt: theme.prompt("Anything to remember"), axis: .vertical)
+                            .frame(minHeight: 32)
                     }
                     Section {
                         DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)

@@ -37,7 +37,8 @@ public struct CheckInControl: View {
     private var state: NervousState? { level.map(NervousState.forLevel) }
 
     public var body: some View {
-        VStack(spacing: 4) {
+        // The line can be touched well above and below what is drawn of it.
+        VStack(spacing: -6) {
             line.accessibilityHidden(true)
             words
         }

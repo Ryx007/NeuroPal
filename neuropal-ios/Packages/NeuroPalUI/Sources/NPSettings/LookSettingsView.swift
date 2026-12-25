@@ -132,12 +132,11 @@ struct LookSettingsView: View {
         NPSection("Ask \(current.pal.name)") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    TextField("Less busy, warmer, rounder", text: $ask)
+                    TextField("Say what should change", text: $ask, prompt: theme.prompt("Less busy, warmer, rounder"))
                         .npField()
                         .focused($asking)
                         .submitLabel(.send)
                         .onSubmit { submit(ask) }
-                        .accessibilityLabel("Say what should change")
                     NPRoundButton("arrow.up", label: "Ask") { submit(ask) }.disabled(ask.allSatisfy(\.isWhitespace))
                 }
                 NPFlowLayout(spacing: 8, lineSpacing: 8) {
