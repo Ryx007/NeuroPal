@@ -604,7 +604,8 @@ class ReaderSession {
   tapped(book, t) {
     const { voice, selection, skim } = this.state;
     if (selection) this.dropSelection();
-    else if (voice.on && t.word >= 0) this.listen(book.position(t.chapter, t.word));
+    // One tap calls the controls, also while listening. Two on a word send the voice there.
+    else if (voice.on && t.word >= 0 && (t.double || t.mouse)) this.listen(book.position(t.chapter, t.word));
     else if (!this.fixed) this.setSkim(!skim);
   }
 
@@ -1183,8 +1184,13 @@ class ReaderSession {
       this.set({ original: null });
       if (at !== null) this.go(at);
     }
-    // (the place itself when it is on this page: a chapter can start half way down)
-    if (at === null) at = this.place.position >= first && this.place.position <= last ? this.place.position : first;
+    if (at === null) {
+      // The place itself when it is on this page: a chapter can start half way down.
+      // Not the last word of all: that would be over before it began.
+      const { position } = this.place;
+      const end = positionAt(book.timeline, book.timeline.total - 1);
+      at = position >= first && position <= last && position < end ? position : first;
+    }
     if (finished) at = positionAt(book.timeline, 0);
     this.tell({ type: "clear" });
     this.set({ selection: null, finished: false });

@@ -413,6 +413,15 @@ test("into the next chapter, over one without words, to the end of the book (EXA
   assert.equal(patches("book").at(-1).progress, 1);
 });
 
+test("forward at the end of a paper stays at the end (EXA-23)", async () => {
+  const { s } = await openAs("text");
+  s.listen(591);
+  await say(2);
+  s.sentence(1);
+  await say(1);
+  assert.ok(s.state.position >= 590, `${s.state.position}`);
+});
+
 test("with the screen off: no timer, no page, and it still reads on, saves and falls asleep (EXA-24)", async () => {
   const { s, page } = await openAs("book");
   s.listen();
@@ -541,6 +550,38 @@ test("after a note the next tap on the page brings the controls, not the end of 
   assert.equal(s.state.selection, null);
   s.onPage({ type: "tap", chapter: 0, word: -1, x: 9, y: 9 });
   assert.equal(s.state.skim, true);
+});
+
+test("one tap calls the controls, also while listening; two on a word send the voice there", async () => {
+  const { s } = await openAs("text");
+  s.listen();
+  await say(3);
+  const tap = (word, more) => s.onPage({ type: "tap", chapter: 0, word, x: 9, y: 9, ...more });
+  tap(20);
+  assert.deepEqual([s.state.skim, s.state.voice.playing, s.state.voiceAt], [true, true, 2]);
+  s.setSkim(false);
+  s.pause();
+  tap(20);
+  assert.deepEqual([s.state.skim, s.state.voice.playing], [true, false], "a paused voice stays paused");
+  s.setSkim(false);
+  tap(20, { double: true });
+  await say(1);
+  assert.deepEqual([s.state.skim, s.state.voice.playing, s.state.voiceAt], [false, true, 20]);
+  tap(30, { mouse: true });
+  await say(1);
+  assert.equal(s.state.voiceAt, 30);
+  tap(-1, { double: true });
+  assert.equal(s.state.skim, true, "beside the words: the controls");
+});
+
+test("listening to a finished document reads the page, not its last word", async () => {
+  db.place.text = { lastWordIndex: 599, progress: 1, positionAt: "2026-12-24T10:00:00.000Z", lastOpenedAt: "2026-12-24T10:00:00.000Z" };
+  const { s } = await openAs("text");
+  assert.equal(s.state.position, 599);
+  s.listen();
+  await say(1);
+  assert.equal(s.state.voiceAt, s.state.first);
+  assert.ok(s.state.first < 599);
 });
 
 test("highlights find their words again when the document was processed again", async () => {

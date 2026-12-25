@@ -4,6 +4,7 @@ import Svg, { Circle, ClipPath, Defs, G, Polyline, Rect } from "react-native-svg
 
 import { usePalette } from "../theme/ThemeProvider";
 import { COVER_ART_HEIGHT, COVER_HEIGHT, COVER_WIDTH, coverFor } from "../theme/tokens";
+import { coverTitle } from "./coverTitle";
 import { withAlpha } from "./primitives";
 
 // The cover of a document that has none of its own: its title on a coloured
@@ -17,6 +18,7 @@ import { withAlpha } from "./primitives";
 export const Cover = memo(function Cover({ title, author, width, picture = null, style }) {
   const palette = usePalette();
   const art = useMemo(() => coverFor(title), [title]);
+  const words = useMemo(() => coverTitle(title, Boolean(author)), [title, author]);
   const height = Math.round((width * COVER_HEIGHT) / COVER_WIDTH);
   const k = width / COVER_WIDTH;
   const small = width < 90; // too narrow for words anyone could read
@@ -49,8 +51,8 @@ export const Cover = memo(function Cover({ title, author, width, picture = null,
           </Svg>
           {small ? null : (
             <View style={{ position: "absolute", left: 14 * k, right: 14 * k, top: (COVER_ART_HEIGHT + 12) * k, bottom: 12 * k, justifyContent: "space-between" }}>
-              <Text allowFontScaling={false} numberOfLines={4} style={{ color: art.ink, fontFamily: palette.fonts.displaySemi, fontSize: 20 * k, lineHeight: 24 * k }}>
-                {title}
+              <Text allowFontScaling={false} numberOfLines={words.lines} style={{ color: art.ink, fontFamily: palette.fonts.displaySemi, fontSize: words.size * k, lineHeight: words.size * 1.2 * k }}>
+                {words.text}
               </Text>
               {author ? (
                 <Text allowFontScaling={false} numberOfLines={1} style={{ color: art.ink, fontFamily: palette.fonts.body, fontSize: 13 * k, lineHeight: 17 * k }}>

@@ -101,11 +101,16 @@ export function VoicePanel() {
   const dispatch = useDispatch();
   const { voice, speakEquations } = useSelector((s) => s.ui);
   const lang = useReading((s) => s.book?.lang ?? "en");
+  // The equations of a book are drawn, without their TeX: they can be named or skipped, not read.
+  const drawn = useReading((s) => s.book?.kind === "epub");
   return (
     <View style={{ gap: 24 }}>
-      <T as="note">{`This document is in ${languageName(lang)}.`}</T>
+      <View style={{ gap: 4 }}>
+        <T as="note">{`This document is in ${languageName(lang)}.`}</T>
+        <T as="note">Tap a word twice to hear it from there.</T>
+      </View>
       <Choices label="Pitch" value={voice} options={TONES} onChange={(v) => dispatch(setVoice(v))} />
-      <Choices label="Equations" value={speakEquations} options={EQUATIONS} onChange={(v) => dispatch(setSpeakEquations(v))} />
+      <Choices label="Equations" value={drawn && speakEquations === "aloud" ? "placeholder" : speakEquations} options={drawn ? EQUATIONS.filter((o) => o.value !== "aloud") : EQUATIONS} onChange={(v) => dispatch(setSpeakEquations(v))} />
       <VoicePicker lang={lang} />
       <Button kind="quiet" icon="close" label="Stop reading aloud" onPress={() => r.stopVoice()} />
     </View>
