@@ -30,6 +30,7 @@ struct PalSettingsView: View {
                     .onSubmit(saveName)
                     .onChange(of: name) { _, v in if v.count > 14 { name = String(v.prefix(14)) } }
                     .onChange(of: naming) { _, on in if !on { saveName() } }
+                    .onDisappear(perform: saveName)
             }
             NPChoiceRow("How he talks", options: Tokens.tables.palTalk.map { (value: $0.name, label: $0.name) }, selection: pal.talk) { v in
                 store.update { $0.pal.talk = v }

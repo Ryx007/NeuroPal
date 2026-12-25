@@ -51,6 +51,14 @@ case "$WHICH" in
   ipad) ID=$(pick '^iPad (Air|Pro) 11-inch|^iPad Air') ;;
   *) echo "iphone or ipad?"; exit 2 ;;
 esac
+# One time: the tests of what is written, instead of the iPhone's pictures. The next commit takes it out.
+if [ "$WHICH" = iphone ]; then
+  brew install --quiet xcodegen >/dev/null 2>&1
+  NP_ONLY_TESTING=NeuroPalUITests/WritingTests NP_IPHONE_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=900 \
+    zsh "$HERE/mac-build.sh" ui-test iphone
+  mkdir -p "$OUT"; cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
+  exit 0
+fi
 say "starting $WHICH $ID"
 LIMIT=900 sim bootstatus "$ID" -b >/dev/null || exit 1
 say "started"

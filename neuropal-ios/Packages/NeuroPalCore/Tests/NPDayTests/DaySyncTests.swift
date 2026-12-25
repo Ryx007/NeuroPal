@@ -500,6 +500,7 @@ func aRefusalStopsUntilTheNextStart(_ error: APIError) async {
     await phone.settle()
     #expect(phone.store.day.dump.count == 1, "signing out keeps the day: it is the person's")
     DayFile.recordCheckIn(.yellow, url: url) // the widget still works
+    phone.store.dumpDraft = "half a thou"
     // Someone else signs in on this phone.
     let before = theirs.bodies.count
     try await phone.signIn("someone@example.com")
@@ -507,6 +508,7 @@ func aRefusalStopsUntilTheNextStart(_ error: APIError) async {
     #expect(sent["dump"] == [] && sent["anchors"] == [] && sent["checkins"] == [] && sent["gen"] == nil)
     #expect(sent["tasks"]?.arrayValue?.compactMap { $0["id"]?.stringValue } == ["mvd-1", "mvd-2", "mvd-3"])
     #expect(phone.store.day.sit == nil && phone.store.day.checkins.allSatisfy { $0.state != .yellow })
+    #expect(phone.store.dumpDraft.isEmpty)
 
     // The first one signs in again, and everything is back, also what was never sent.
     phone.store.addDump("Someone's thought")

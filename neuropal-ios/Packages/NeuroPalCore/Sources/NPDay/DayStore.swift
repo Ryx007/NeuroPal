@@ -30,6 +30,8 @@ public final class DayStore {
     public nonisolated static let chatKeep = 30
 
     public private(set) var day: DayData
+    /// A thought half written. It outlives the sheet it was written in.
+    public var dumpDraft = ""
     /// Pal's chat on this device, oldest first.
     public private(set) var chat: [PalChatLine]
     /// The last thing the "Sit with me" clock did (views can react to it).
@@ -309,7 +311,7 @@ public final class DayStore {
             try? FileManager.default.removeItem(at: fileURL)
             try? FileManager.default.removeItem(at: DayFile.asideURL(fileURL))
         }
-        (day, knownCheckins, loaded) = (.starter, [], true)
+        (day, dumpDraft, knownCheckins, loaded) = (.starter, "", [], true)
         save()
         updateAnchorReminders()
     }
@@ -330,6 +332,7 @@ public final class DayStore {
             d = away.flatMap { DayFile.load(from: $0) } ?? .starter
             knownCheckins.formUnion(day.checkins.map(\.stamp))
             cancelSitReminder()
+            dumpDraft = ""
         }
         d.sync.owner = account
         take(d)
