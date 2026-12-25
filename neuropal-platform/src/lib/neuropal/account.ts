@@ -47,6 +47,9 @@ export async function refreshSession(signal?: AbortSignal): Promise<void> {
 /** Ends every session of the account (this one included). */
 export const logoutEverywhere = () => request<{ ok: boolean }>("/auth/logout-all", { method: "POST" });
 
+/** The account and everything in it, at once and for good. A wrong password is a 403. */
+export const deleteAccount = (password: string) => request<{ deleted: boolean }>("/auth/delete-account", { method: "POST", body: { json: { password } } });
+
 /**
  * Change the password. The server answers with a new token (every other
  * session ends), which replaces this one. A wrong current password is a 401

@@ -132,12 +132,6 @@ export function useStudy(docId: string): DocStudy {
   return useSyncExternalStore(subscribe, get, () => DEFAULT_STUDY);
 }
 
-/** Something is being made for this document right now. */
-export function useStudyBusy(docId: string): boolean {
-  const get = useCallback(() => TOOLS.some((t) => running.has(keyOf(docId, t.id))), [docId]);
-  return useSyncExternalStore(subscribe, get, () => false);
-}
-
 /** A reader shows this document (returns the undo). */
 export function markViewing(docId: string): () => void {
   viewing.set(docId, (viewing.get(docId) ?? 0) + 1);

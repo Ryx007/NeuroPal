@@ -1,31 +1,20 @@
 // Copy for the landing page. Plain, warm, precise; every research claim is a
 // paraphrase of the linked source's own abstract or summary.
 
+export const FEATURES = [
+  { title: "Read", body: "PDF, EPUB, Word, Markdown and plain text, and papers straight from arXiv, in pages you can shape: type, size, spacing, colour." },
+  { title: "Listen", body: "Read aloud at the pace you set in words a minute, with the word or the sentence marked as it is said." },
+  { title: "Ask", body: "Answers drawn from the document, with the page they came from. Or a summary, a quiz, flashcards." },
+  { title: "Get through the day", body: "A check-in, fixed points in the day, a short list that makes it count, and calming steps that are always one tap away." },
+];
+
 export const PRINCIPLES = [
-  {
-    title: "Science-first",
-    body: "Every design choice and every lesson claim points to its source. Where the evidence is small or mixed, we say so.",
-  },
-  {
-    title: "No ads",
-    body: "None, ever. Your attention is not for sale.",
-  },
-  {
-    title: "No data selling",
-    body: "Your documents, notes and check-ins are yours. They are never sold or shared.",
-  },
-  {
-    title: "No streaks",
-    body: "Missing a day costs you nothing. No points, no chains to keep, no guilt.",
-  },
-  {
-    title: "Accessible: WCAG 2.1 AA",
-    body: "A floor, not a goal: screen readers, full keyboard use, contrast you can tune, and reduced motion honoured.",
-  },
-  {
-    title: "Your data never trains models",
-    body: "Not ours, not anyone else’s. That rule decides which AI providers NeuroPal may use.",
-  },
+  { title: "No ads", body: "None, ever. Your attention is not for sale." },
+  { title: "Your data stays yours", body: "Never sold, never shared, never used to train a model, ours or anyone else’s." },
+  { title: "No streaks", body: "Missing a day costs you nothing. No points and no chains to keep." },
+  { title: "Science first", body: "Design choices and lessons point to their sources. Where the evidence is small or mixed, we say so." },
+  { title: "Made to be used by everyone", body: "Screen readers, the keyboard alone, large type, strong contrast and no motion all work. WCAG 2.1 AA is the least we accept." },
+  { title: "No paid places", body: "Nobody can pay to be shown first, in anything NeuroPal ever lists." },
 ];
 
 export type ResearchStatus = "On this site" | "In the app" | "On this site and in the app" | "Everywhere" | "Planned";
@@ -42,7 +31,7 @@ export const RESEARCH: ResearchItem[] = [
   {
     title: "Presets before fine-tuning",
     finding: "Choice overload grows with the complexity of the choice in front of you.",
-    use: "Make it yours opens on five ready-made vibes. The eight detailed settings wait one tap away.",
+    use: "Make it yours opens on five ready-made looks. The detailed settings wait one tap away.",
     status: "On this site and in the app",
     sources: [
       {

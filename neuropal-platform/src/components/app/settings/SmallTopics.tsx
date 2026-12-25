@@ -24,17 +24,19 @@ export function DayTopic() {
   const syncing = useDaySyncBusy();
   const now = new Date(useNow(30_000));
   return (
-    <>
-      <SwitchRow
-        label="Keep my day in sync"
-        help="Check-ins, anchors, the minimum day and the brain dump are on your server too, so that your other devices have them. They never go to an AI from there."
-        checked={enabled}
-        onChange={(on) => {
-          if (setDaySyncEnabled(on)) announce(on ? "Your day will sync with your server." : "Off. Your day stays in this browser.");
-        }}
-      />
-      <p>{syncStatus({ enabled, syncing, last, syncedAt, now }).text}</p>
-    </>
+    <SwitchRow
+      label="Keep my day in sync"
+      help={
+        <>
+          Check-ins, anchors, the minimum day and the brain dump are on your server too, so that your other devices have them. They never go to an AI
+          from there. <span className={styles.syncLine}>{syncStatus({ enabled, syncing, last, syncedAt, now }).text}</span>
+        </>
+      }
+      checked={enabled}
+      onChange={(on) => {
+        if (setDaySyncEnabled(on)) announce(on ? "Your day will sync with your server." : "Off. Your day stays in this browser.");
+      }}
+    />
   );
 }
 

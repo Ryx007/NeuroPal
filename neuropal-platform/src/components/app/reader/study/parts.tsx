@@ -18,7 +18,10 @@ const SLOW_S = 25;
 /** A box that appears below the fold of the panel (under "Make a new deck") comes into view. */
 function useIntoView<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), []);
+  useEffect(() => {
+    // (newer browsers answer with a promise: nothing to hand to React)
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return ref;
 }
 

@@ -115,7 +115,7 @@ export function claimLocalData(account: string) {
 
 // ---- how the session ended, for the sign-in screen ---------------------------------
 
-export type SessionEnd = "signed-out" | "ended";
+export type SessionEnd = "signed-out" | "ended" | "deleted";
 
 export interface SessionNotice {
   id: number;

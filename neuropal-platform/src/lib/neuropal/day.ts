@@ -298,8 +298,6 @@ export function restoreTask(task: DayTask, index?: number) {
   edit((d, c) => model.restoreTask(d, item, c));
 }
 
-export const remainingTasks = (d: DayData) => d.tasks.filter((t) => !t.done).length;
-
 /** For an Undo whose stored item went missing: the screen's copy without what was derived for it. */
 function storedTask(task: DayTask): StoredTask {
   const { done, ...rest } = task;

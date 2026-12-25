@@ -29,7 +29,7 @@ export function AdvancedTopic() {
       <div>
         <h3>Server</h3>
         <p className={styles.address}>{hostOf(base)}</p>
-        <button type="button" className={`np-btn np-btn--ghost ${styles.after}`} onClick={signOutHere}>
+        <button type="button" className={`np-btn np-btn--ghost ${styles.after}`} onClick={() => signOutHere()}>
           Sign out to use another
         </button>
       </div>

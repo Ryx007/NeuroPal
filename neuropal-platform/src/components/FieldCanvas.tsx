@@ -21,8 +21,6 @@ export interface FieldCanvasProps {
   amp: number;
   layout?: "hero" | "card";
   className?: string;
-  /** Called (from the render loop) when the visible plate mode changes. */
-  onModeLabel?: (label: string) => void;
 }
 
 const VERT = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
@@ -90,17 +88,6 @@ function hexToVec(hex: string): [number, number, number] {
   const n = parseInt(s.slice(0, 6), 16);
   if (Number.isNaN(n)) return [1, 0.24, 0.18];
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
-
-export function plateModeAt(t: number): string {
-  const i = Math.floor(t / 9);
-  const mode = (k: number) => {
-    const n = 1 + (k % 3);
-    return `(${n}, ${n + 2 + 2 * (k % 2)})`;
-  };
-  const f = t / 9 - i;
-  if (f > 0.2 && f < 0.8) return `${mode(i)} → ${mode(i + 1)}`;
-  return f <= 0.2 ? mode(i) : mode(i + 1);
 }
 
 // A clean single mode, (2, 6), for still frames.
@@ -185,7 +172,6 @@ export function FieldCanvas(props: FieldCanvasProps) {
     let visible = true;
     let needsDraw = true;
     let lost = false;
-    let label = "";
 
     const draw = (p: FieldCanvasProps) => {
       if (lost) return;
@@ -225,13 +211,6 @@ export function FieldCanvas(props: FieldCanvasProps) {
       gl.uniform2f(U.center, cx, cy);
       gl.uniform1f(U.scale, scale);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      if (p.onModeLabel && p.mode === "Chladni") {
-        const next = plateModeAt(simT);
-        if (next !== label) {
-          label = next;
-          p.onModeLabel(next);
-        }
-      }
     };
 
     const running = () => visible && !document.hidden && propsRef.current.speed > 0 && !lost;

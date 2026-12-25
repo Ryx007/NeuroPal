@@ -185,10 +185,6 @@ export function interpretAppearance(text: string, a: Appearance): Interpretation
 // to Classic, which is right for the apps' existing users).
 export const DEFAULT_APPEARANCE: Appearance = normalizeAppearance({ skin: "signal" });
 
-export function sameLook(a: Appearance, b: Appearance): boolean {
-  return diffAppearance(a, b).length === 0;
-}
-
 // ---------------------------------------------------------------- CSS ----
 // Mirrors CSS_KEYS in packages/tokens/scripts/sync.js, so runtime values use
 // exactly the variable names of the generated src/styles/tokens.css.

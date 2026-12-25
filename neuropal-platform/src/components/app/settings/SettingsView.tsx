@@ -5,7 +5,7 @@
 // returns to the list. Everything is saved as it is changed.
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useAppearance } from "@/components/AppearanceProvider";
-import { cap, matchPreset } from "@/lib/appearance";
+import { cap } from "@/lib/appearance";
 import { hostOf } from "@/lib/api";
 import { dayStore } from "@/lib/neuropal/day";
 import { normalizePal } from "@/lib/neuropal/look";
@@ -56,7 +56,7 @@ function useValues(): Partial<Record<TopicId, string>> {
   const { wordsPerMinute, shortcuts } = usePrefs();
   const { enabled } = useStored(dayStore).sync;
   return {
-    look: appearance.skin === "signal" ? `Signal, ${matchPreset(appearance.signal) ?? appearance.signal.base}` : `Classic, ${cap(appearance.classic.theme)}`,
+    look: appearance.skin === "signal" ? `Signal, ${appearance.signal.base}` : `Classic, ${cap(appearance.classic.theme)}`,
     voice: `${wordsPerMinute} words/min`,
     pal: normalizePal(appearance.pal).name,
     day: enabled ? "On all your devices" : "Only here",
