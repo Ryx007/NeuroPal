@@ -30,8 +30,10 @@ public final class DayStore {
     public nonisolated static let chatKeep = 30
 
     public private(set) var day: DayData
-    /// A thought half written. It outlives the sheet it was written in.
+    /// A thought half written, and a message to Pal. They outlive the sheet
+    /// they were written in.
     public var dumpDraft = ""
+    public var chatDraft = ""
     /// Pal's chat on this device, oldest first.
     public private(set) var chat: [PalChatLine]
     /// The last thing the "Sit with me" clock did (views can react to it).
@@ -289,6 +291,7 @@ public final class DayStore {
     /// The chat goes, here and on disk: "Clear chat", and every sign-out.
     public func clearChat() {
         chat = []
+        chatDraft = ""
         chatOwner = nil
         chatRound += 1
         if let chatURL { try? FileManager.default.removeItem(at: chatURL) }

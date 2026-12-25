@@ -15,15 +15,18 @@ final class WritingTests: XCTestCase {
         XCTAssertTrue(app.toggles["Water the plants"].exists, "and so did the new one's")
     }
 
-    func testAHalfWrittenThoughtOutlivesTheSheet() throws {
+    func testWhatIsHalfWrittenOutlivesTheSheet() throws {
         let app = start("pal", "-NPPalTool", "dump")
         write("half a thought", in: app.textFields["New line for the brain dump"])
+        app.buttons["Talk"].firstMatch.tap()
+        write("half a message", in: app.textFields["Message to Pal"])
         app.buttons["Close"].tap()
         app.buttons["Pal"].firstMatch.tap()
-        app.buttons["Brain dump"].firstMatch.tap()
-        let field = app.textFields["New line for the brain dump"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, "half a thought")
+        for (tool, name, text) in [("Brain dump", "New line for the brain dump", "half a thought"), ("Talk", "Message to Pal", "half a message")] {
+            app.buttons[tool].firstMatch.tap()
+            XCTAssertTrue(app.textFields[name].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.textFields[name].value as? String, text)
+        }
     }
 
     /// Return saves it, the keyboard goes, and the way to the calming steps is there.
