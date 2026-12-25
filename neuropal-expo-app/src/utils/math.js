@@ -1,6 +1,6 @@
-// Shared math-detection helpers (D9). A "block equation" paragraph is one
-// that is entirely a display-math expression — $$…$$ or \[…\]. Those render
-// through KaTeX (MathView) and are skipped by TTS/karaoke.
+// Maths in typed text (notes, answers). A paragraph that is all one display
+// equation, $$…$$ or \[…\], is drawn by KaTeX (MathView); $…$ in a line becomes
+// plain characters. The reader's documents have their own rules (reader-core/text.js).
 
 export function blockMathOf(paragraph) {
   if (!paragraph || paragraph.length < 4) return null;
@@ -8,68 +8,6 @@ export function blockMathOf(paragraph) {
     /^\s*(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$]+)\$)\s*$/
   );
   return m ? (m[1] || m[2] || m[3]).trim() : null;
-}
-
-// PDF text extraction turns typeset equations into unicode salad —
-// "〈∆X 2 a 〉= 1 2 e −2r" — that reads as garbage prose and sounds worse
-// aloud. There is no LaTeX to recover from a PDF's text layer, but the
-// paragraph can at least be RECOGNISED as an equation: rendered as a
-// centered serif equation card and skipped by TTS/karaoke, with the
-// Original-pages view carrying the true typesetting.
-const MATH_CHARS = /[〈〉⟨⟩∆∂ˆ†±×÷≈≠≡≤≥∑∏∫√ℏωθφχψΨΦΩαβγδεσρλμνπ∞′″|]/g;
-const STRONG_MATH = /[〈〉⟨⟩∆∂ˆ†∑∏∫√ℏ]/;
-
-export function isUnicodeMathParagraph(paragraph) {
-  if (!paragraph || paragraph.length < 8 || paragraph.length > 500) {
-    return false;
-  }
-  if (!STRONG_MATH.test(paragraph)) return false;
-  const mathCount = (paragraph.match(MATH_CHARS) || []).length;
-  const eqCount = (paragraph.match(/[=+−^_/-]/g) || []).length;
-  const words = paragraph.split(/\s+/);
-  // Real prose sentences have long alphabetic words; equations fragment
-  // into 1-3 char tokens.
-  const shortTokens = words.filter((w) => w.replace(/[^A-Za-z]/g, "").length <= 2).length;
-  return (
-    mathCount + eqCount >= 6 &&
-    shortTokens / Math.max(1, words.length) > 0.55
-  );
-}
-
-// ---------------------------------------------------------------------------
-// P1 — inline math inside prose paragraphs.
-//
-// The arxiv-latex / nougat extraction tiers emit prose with $…$ islands.
-// tokenizeMathParagraph is the SINGLE tokenizer used by BOTH the reader's
-// word/karaoke index builder and ParagraphText's renderer — if the two ever
-// tokenized differently, every highlight after the first equation would be
-// off by one. A math island is exactly ONE token (one karaoke unit).
-// ---------------------------------------------------------------------------
-
-const INLINE_MATH_RE = /\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g;
-
-export function tokenizeMathParagraph(paragraph) {
-  // fast path: no math → plain word split (the overwhelmingly common case)
-  if (!paragraph.includes("$")) {
-    return paragraph.split(/\s+/).filter(Boolean).map((w) => ({ display: w, latex: null }));
-  }
-  const tokens = [];
-  const pushWords = (str) => {
-    for (const w of str.split(/\s+/)) {
-      if (w) tokens.push({ display: w, latex: null });
-    }
-  };
-  let last = 0;
-  let m;
-  INLINE_MATH_RE.lastIndex = 0;
-  while ((m = INLINE_MATH_RE.exec(paragraph)) !== null) {
-    pushWords(paragraph.slice(last, m.index));
-    const latex = m[0].replace(/^\$\$?|\$\$?$/g, "").trim();
-    tokens.push({ display: latexToUnicode(latex), latex: latex || "…" });
-    last = m.index + m[0].length;
-  }
-  pushWords(paragraph.slice(last));
-  return tokens;
 }
 
 // Compact unicode prettifier for INLINE math display (display blocks get
@@ -143,41 +81,4 @@ export function latexToUnicode(latex) {
   s = s.replace(/\\([a-zA-Z]+)/g, (_, name) => U_GREEK[name] ?? U_SYM[name] ?? name);
 
   return s.replace(/[{}]/g, "").replace(/\s+/g, " ").trim() || "▢";
-}
-
-// Split an overlong paragraph into ≤maxWords pieces WITHOUT ever cutting
-// inside a $…$ / $$…$$ island (P1 review finding: a naive word-slice can
-// sever a pair, and the orphaned $ then mis-pairs with the NEXT equation,
-// swallowing prose into a pseudo-math token).
-export function splitParagraphMathSafe(paragraph, maxWords) {
-  // alternating [prose, island, prose, …] — islands are atomic units
-  const parts = [];
-  let last = 0;
-  let m;
-  INLINE_MATH_RE.lastIndex = 0;
-  while ((m = INLINE_MATH_RE.exec(paragraph)) !== null) {
-    if (m.index > last) parts.push({ text: paragraph.slice(last, m.index), math: false });
-    parts.push({ text: m[0], math: true });
-    last = m.index + m[0].length;
-  }
-  if (last < paragraph.length) parts.push({ text: paragraph.slice(last), math: false });
-
-  const pieces = [];
-  let current = [];
-  let count = 0;
-  const flush = () => {
-    if (count > 0) pieces.push(current.join(" "));
-    current = [];
-    count = 0;
-  };
-  for (const part of parts) {
-    const units = part.math ? [part.text] : part.text.split(/\s+/).filter(Boolean);
-    for (const u of units) {
-      current.push(u);
-      count += 1;
-      if (count >= maxWords) flush();
-    }
-  }
-  flush();
-  return pieces.length > 0 ? pieces : [paragraph];
 }

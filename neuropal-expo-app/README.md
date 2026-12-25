@@ -1,61 +1,44 @@
-# NeuroPal Expo 55 App
+# NeuroPal for Android (Expo)
 
-NeuroPal rebuilt as a functional Expo 55 mobile app that mirrors the supplied handoff wireframes and HTML design references, while following these requested constraints:
-
-- no Next.js
-- JavaScript and JSX only
-- Tailwind via NativeWind
-- MUI included for web-only surfaces
-- Redux Toolkit with `useSelector` and `useDispatch`
-- React Navigation instead of Expo Router
-- axios-based network calls through a dedicated network module
-
-## Design sources used
-
-- [NeuroPal-handoff-updated.zip](../NeuroPal-handoff-updated.zip)
-- [NeuroPal-updated.zip](../NeuroPal-updated.zip)
-- [project/refs/home_dashboard.png](../neuropal/project/refs/home_dashboard.png)
-- [project/refs/document_library.png](../neuropal/project/refs/document_library.png)
-- [project/refs/reading_mode.png](../neuropal/project/refs/reading_mode.png)
-- [project/refs/daily_anchors.png](../neuropal/project/refs/daily_anchors.png)
-- [project/refs/onboarding_flow.png](../neuropal/project/refs/onboarding_flow.png)
-- [project/refs/emergency_protocol.png](../neuropal/project/refs/emergency_protocol.png)
-- [project/neuropal-app/README.md](../neuropal/project/neuropal-app/README.md)
-
-## Stack
-
-- Expo SDK 55
-- React Native + React Navigation
-- Redux Toolkit + React Redux hooks
-- NativeWind for Tailwind-style utility classes
-- MUI on web-only components via platform-specific files
-- axios for network access through [src/services/network.js](./src/services/network.js)
-
-## Project structure
-
-- [App.js](./App.js) sets up fonts, providers, and navigation
-- [src/navigation/AppNavigator.jsx](./src/navigation/AppNavigator.jsx) contains the stack and bottom-tab app shell
-- [src/screens](./src/screens) contains the app screens in JSX
-- [src/store](./src/store) contains Redux slices, selectors, and persistence helpers
-- [src/services/network.js](./src/services/network.js) is the shared axios entry point for API calls
-- [src/components/TweaksSheet.web.jsx](./src/components/TweaksSheet.web.jsx) provides the MUI implementation for web
+The phone app: Home, Library and reader, Pal, notes, the visualizer, the calming
+steps. Expo SDK 55, React Native 0.83 (New Architecture), plain JavaScript,
+Redux Toolkit, React Navigation. How it looks and behaves: `docs/DESIGN.md`; the
+reader: `docs/READER-UX.md`; the day on several devices: `docs/DAY-SYNC.md`.
 
 ## Run
 
 ```bash
-cd neuropal-expo-app
-npm install
-npx expo start
+npm ci
+cp .env.example .env      # the server's address
+npx expo start            # needs a development build on the phone
+npm run web               # or in a browser, without alarms and widgets
+npm test                  # the logic, with stand-ins for the phone and the server
 ```
 
-Useful commands:
+The APK is built with Gradle from `npx expo prebuild -p android`. Two things are
+only in a native build: `modules/np-alarms` (alarms to the minute) and
+`plugins/with-storage-room.js` (more room in the phone's key-value store).
 
-- `npm run ios`
-- `npm run android`
-- `npm run web`
+## Where things are
 
-## Notes
+- `App.js`, `src/providers/AppProviders.jsx`: fonts, theme, the start-up
+- `src/navigation/`: the pages and the bar around them
+- `src/screens/`: one file per page
+- `src/components/primitives.jsx`, `Screen.jsx`, `Sheet.jsx`, `toast.js`: the one
+  set of parts that every page is made of
+- `src/store/`: the state. `persist.js` keeps it on the phone, apart for each
+  account; `ApiLink.js` knows where the server is and who is signed in there
+- `src/services/`: the rest that isn't a screen. `session.js` (who is here),
+  `alarms.js` + `alarmPlan.js`, `notesSync.js`, `daySync.js`, `fileStore.js`
+- `src/widgets/`: the home-screen widget
+- `scripts/*.test.mjs`: the tests; `scripts/stubs.mjs` stands in for the phone
 
-- The old Expo Router + TypeScript tree was moved into `legacy-ts-router/` so the active runtime stays JavaScript-only.
-- MUI is applied on web via platform-specific components. Native iOS and Android screens remain React Native components so the app still builds as a real mobile app.
-- The reader AI flow uses axios through the shared network module and falls back to a local mock response if `EXPO_PUBLIC_API_BASE_URL` is not configured.
+Files that say GENERATED come from `packages/`: change them there and run the
+sync script named at their top.
+
+## Rules
+
+- What a person makes is kept on the phone first; the server follows. Nothing
+  waits for a connection, and a failed save is tried again until it arrives.
+- Anything typed that could go to an AI passes `services/crisis.js` first.
+- Every page works at 200 % text, with a screen reader, without motion.

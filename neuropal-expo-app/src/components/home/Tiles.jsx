@@ -6,13 +6,13 @@ import { allowExactAlarms, turnOnAlarms } from "../../services/alarms";
 import { helloFor, moodFor } from "../../services/palAssistant";
 import { whenAnchor } from "../../services/today";
 import { useAlarmStatus } from "../../hooks/useAlarmStatus";
-import { durationText } from "../../reader-core";
+import { docFacts } from "../../reader/words";
 import { TEXT_MAX, addTask, removeTask, renameTask, restoreDayItem, setAnchorStatus, toggleTask } from "../../store/slices/homeSlice";
 import { blocksToday, focusLeft, startPhase } from "../../store/slices/focusSlice";
 import { useLayout } from "../../theme/layout";
 import { usePalette } from "../../theme/ThemeProvider";
 import { clock } from "../../utils/time";
-import { Cover } from "../Cover";
+import { DocCover } from "../library/DocCover";
 import { Button, Field, IconButton, Panel, Progress, Row, Rows, Section, T, Tick, withAlpha } from "../primitives";
 import { Pal } from "../pal/Pal";
 import { useSuggestion } from "../pal/useSuggestion";
@@ -129,13 +129,12 @@ function Suggestion({ now, navigation }) {
 export function ReadingTile({ size, document, navigation }) {
   const palette = usePalette();
   const wpm = useSelector((s) => s.ui.wpm);
-  const progress = document.readingProgress ?? document.progress ?? 0;
-  const left = document.wordCount ? `${durationText(document.wordCount * (1 - progress), wpm)} left` : `${Math.round(progress * 100)} % read`;
+  const { author, line, read } = docFacts(document, wpm);
   const open = () => navigation.navigate("Reader", { id: document.id });
   const listen = () => navigation.navigate("Reader", { id: document.id, listen: true });
   const listenButton = <IconButton icon="headphones" label={`Listen to ${document.title}`} onPress={listen} fill={palette.selected} color={palette.selectedInk} style={{ borderRadius: 24 }} />;
   if (size === "S") {
-    return <Row icon="menu-book" title={document.title} note={left} onPress={open} right={listenButton} accessibilityLabel={`Continue reading ${document.title}, ${left}`} />;
+    return <Row icon="menu-book" title={document.title} note={line} onPress={open} right={listenButton} accessibilityLabel={`Continue reading ${document.title}, ${line}`} />;
   }
   const w = size === "L" ? 104 : 76;
   return (
@@ -144,23 +143,23 @@ export function ReadingTile({ size, document, navigation }) {
         <Pressable
           onPress={open}
           accessibilityRole="button"
-          accessibilityLabel={`Continue reading ${document.title}, ${left}`}
+          accessibilityLabel={`Continue reading ${document.title}, ${line}`}
           style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", gap: 16, padding: 8, margin: -8, borderRadius: 12, backgroundColor: pressed ? withAlpha(palette.onSurface, 0.07) : "transparent" })}
         >
-          <Cover title={document.title} author={document.subtitle} width={w} />
+          <DocCover doc={document} width={w} />
           <View style={{ flex: 1 }}>
             <T as="strong" numberOfLines={3}>
               {document.title}
             </T>
-            {document.chapterTitle || document.subtitle ? (
+            {document.chapterTitle || author ? (
               <T as="note" numberOfLines={2} style={{ marginTop: 2 }}>
-                {document.chapterTitle || document.subtitle}
+                {document.chapterTitle || author}
               </T>
             ) : null}
             <T as="note" style={{ marginTop: 2, color: palette.onSurface }}>
-              {left}
+              {line}
             </T>
-            <Progress value={progress} style={{ marginTop: 10 }} />
+            <Progress value={read} style={{ marginTop: 10 }} />
           </View>
         </Pressable>
         {listenButton}

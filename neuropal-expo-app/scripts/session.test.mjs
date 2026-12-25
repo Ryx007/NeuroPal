@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { AsyncStorage, connectServer, kv, secure, server, settle } from "./stubs.mjs";
+import { AsyncStorage, connectServer, disk, kv, secure, server, settle } from "./stubs.mjs";
 
 process.env.EXPO_PUBLIC_API_BASE_URL = "http://home.test";
 process.env.EXPO_PUBLIC_API_FALLBACK_URLS = "http://cloud.test";
@@ -19,6 +19,7 @@ const session = await import("../src/services/session.js");
 const { startAppearanceSync } = await import("../src/services/appearanceSync.js");
 const H = await import("../src/store/slices/homeSlice.js");
 const L = await import("../src/store/slices/lookSlice.js");
+const N = await import("../src/store/slices/notesSlice.js");
 
 await link.apiReady;
 await settle();
@@ -167,6 +168,82 @@ test("the address changes while signing in: the session stays with the server th
   assert.equal((await link.getSession("http://home.test")).token, "from-home");
   server.health = null;
   await link.recheckApi();
+});
+
+test("who is here, asked before a sign-out, doesn't bring them back", async () => {
+  const slow = later();
+  server.handler = async (r) => {
+    if (r.url === "auth/login") return { data: { token: "token-a", user: { id: "a", email: "a@x" } } };
+    if (r.url !== "auth/me") return { status: 404, data: {} };
+    await slow.promise;
+    return { data: { id: "a", email: "a@x", token: "token-a2" } };
+  };
+  await session.signIn({ email: "a@x", password: "12345678" });
+  const asked = session.enterServer(); // the question of the app's start
+  await settle();
+  await session.signOut();
+  slow.done();
+  await asked;
+  assert.equal(store.getState().auth.loggedIn, false);
+  assert.equal(await link.getSession(), null);
+});
+
+test("deleting the account: a wrong password changes nothing, the right one leaves nothing of it on the phone", async () => {
+  const people = { a: "a@x", b: "b@x", c: "c@x" };
+  server.handler = async (r) => {
+    if (r.url === "auth/login") {
+      const id = r.body.email[0];
+      return { data: { token: `token-${id}`, user: { id, email: people[id], name: id } } };
+    }
+    if (r.url === "auth/delete-account") return r.body.password === "12345678" ? { data: { deleted: true } } : { status: 403, data: { error: "the password is not right" } };
+    return { status: 404, data: {} };
+  };
+  const enter = async (id) => {
+    await session.signIn({ email: people[id], password: "12345678" });
+    await settle();
+  };
+  await enter("b");
+  store.dispatch(H.addTodo("B's to-do"));
+  await session.signOut();
+  await enter("a");
+  store.dispatch(N.addNote({ title: "A's note" }));
+  await phone.flush();
+  await settle();
+  const mine = () => [...kv].filter(([, text]) => /A's to-do/.test(text)).length + [...disk].filter(([, text]) => /A's note/.test(text)).length;
+  assert.equal(mine(), 2, "a to-do in the day, a note in its file");
+
+  await assert.rejects(session.deleteAccount({ password: "wrong" }), (e) => e.field === "password" && e.message === "The password is not right.");
+  assert.equal(store.getState().auth.loggedIn, true);
+  assert.equal(mine(), 2);
+
+  store.dispatch(H.addTodo("A's to-do, written just before"));
+  await session.deleteAccount({ password: "12345678" });
+  await settle();
+  assert.equal(store.getState().auth.loggedIn, false);
+  assert.equal(mine(), 0);
+  assert.equal(await link.getSession(link.apiHost), null);
+
+  await enter("c");
+  assert.deepEqual(store.getState().home.todos, [], "the next one starts empty");
+  await session.signOut();
+  await enter("b");
+  assert.deepEqual(store.getState().home.todos.map((x) => x.title), ["B's to-do"], "everyone else keeps theirs");
+
+  // B, too, but the phone's storage fails right then: the next start finishes it.
+  const { multiRemove } = AsyncStorage;
+  AsyncStorage.multiRemove = async () => {
+    throw new Error("database is locked");
+  };
+  await session.deleteAccount({ password: "12345678" });
+  AsyncStorage.multiRemove = multiRemove;
+  assert.equal(store.getState().auth.loggedIn, false);
+  assert.ok([...kv].some(([, text]) => /B's to-do/.test(text)));
+  const again = configureStore({ reducer: rootReducer, middleware: (g) => g({ immutableCheck: false, serializableCheck: false }) });
+  const next = createPersistence({ store: again, kv: AsyncStorage, files: fileStore });
+  await next.load();
+  assert.equal(next.who(), null);
+  assert.deepEqual(again.getState().home.todos, [], "it opens on nobody's things");
+  assert.ok(![...kv].some(([, text]) => /B's to-do/.test(text)));
 });
 
 test("what a refused sign-in says stands under the right field", async () => {

@@ -1,19 +1,17 @@
 import { Platform } from "react-native";
 
-// P8 — device-calendar events for reminders/anchors (expo-calendar, §12
-// approved). Complements (does not replace) the Google-Calendar template
-// link: this one writes to whatever calendar the PHONE syncs, offline, no
-// browser round-trip. Web has no calendar API — callers keep the Google
-// link there.
+// Puts a reminder or an anchor into the phone's own calendar, whichever one it
+// syncs, also without a connection. A browser has none: there the caller offers
+// a link to Google Calendar.
 
 export async function addToDeviceCalendar({ title, startMs, durationMin = 15, notes }) {
   if (Platform.OS === "web") {
-    throw new Error("Device calendars aren't reachable from the browser — use the Google Calendar link.");
+    throw new Error("A browser can’t reach your phone’s calendar.");
   }
   const Calendar = require("expo-calendar");
   const perm = await Calendar.requestCalendarPermissionsAsync();
   if (!perm.granted) {
-    throw new Error("Calendar permission was declined.");
+    throw new Error("NeuroPal may not use your calendar. You can allow it in Android’s settings.");
   }
   let calendarId = null;
   if (Platform.OS === "ios") {
@@ -25,7 +23,7 @@ export async function addToDeviceCalendar({ title, startMs, durationMin = 15, no
     // prefer the primary Google account calendar when present
     calendarId = (writable.find((c) => c.isPrimary) || writable[0])?.id;
   }
-  if (!calendarId) throw new Error("No writable calendar on this device.");
+  if (!calendarId) throw new Error("This phone has no calendar to write to.");
   return Calendar.createEventAsync(calendarId, {
     title,
     startDate: new Date(startMs),

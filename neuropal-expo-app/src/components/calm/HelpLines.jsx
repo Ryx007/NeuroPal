@@ -20,7 +20,8 @@ export function HelpLines() {
           key={line.tel}
           onPress={() => Linking.openURL(`tel:${line.tel}`).catch(() => setCantCall(line))}
           accessibilityRole="button"
-          accessibilityLabel={`Call ${line.name}, ${line.number}. ${line.note}`}
+          accessibilityLabel={`${line.number}, ${line.name}. ${line.note}`}
+          accessibilityHint="Calls this number"
           style={({ pressed }) => ({
             flexDirection: "row",
             alignItems: "center",

@@ -46,7 +46,18 @@ export function TalkPanel({ pal, state }) {
     },
     []
   );
-  const toEnd = () => list.current?.scrollToEnd?.({ animated: motionLevel !== "Still" });
+  // The newest message from its beginning: a long answer is read from the top.
+  const shown = chat.slice(-SHOWN);
+  const last = shown.at(-1);
+  const lastTop = useRef(0);
+  const toLast = () => list.current?.scrollTo?.({ y: Math.max(0, lastTop.current - 60), animated: motionLevel !== "Still" });
+  const place = (m) =>
+    m === last
+      ? (e) => {
+          lastTop.current = e.nativeEvent.layout.y;
+          toLast();
+        }
+      : undefined;
 
   const send = async () => {
     const text = draft.trim();
@@ -65,23 +76,25 @@ export function TalkPanel({ pal, state }) {
     setClearing(false);
     dispatch(clearChat());
     const everywhere = await clearPalChat();
-    Toast.show({ text1: everywhere ? "Chat cleared" : "Cleared on this phone", text2: everywhere ? undefined : "The server’s copy goes once it can be reached. Clear it again then." });
+    Toast.show({ text1: everywhere ? "Chat cleared" : "Cleared on this phone", text2: everywhere ? undefined : "Your server can’t be reached. Its copy stays until you clear the chat again." });
   };
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView ref={list} style={{ flex: 1, marginHorizontal: -edge }} contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled" onContentSizeChange={toEnd}>
-        {chat.slice(-SHOWN).map((m) =>
+      <ScrollView ref={list} style={{ flex: 1, marginHorizontal: -edge }} contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled" onContentSizeChange={toLast}>
+        {shown.map((m) =>
           m.role === "user" ? (
-            <View key={m.id} accessible accessibilityLabel={`You: ${m.text}`} style={{ alignSelf: "flex-end", maxWidth: "86%", paddingHorizontal: 16, paddingVertical: 10, borderRadius: palette.skin === "signal" ? palette.shape.radiusMedium : 20, backgroundColor: palette.selected }}>
+            <View key={m.id} onLayout={place(m)} accessible accessibilityLabel={`You: ${m.text}`} style={{ alignSelf: "flex-end", maxWidth: "86%", paddingHorizontal: 16, paddingVertical: 10, borderRadius: palette.skin === "signal" ? palette.shape.radiusMedium : 20, backgroundColor: palette.selected }}>
               <T as="body" tone="selected" selectable>
                 {m.text}
               </T>
             </View>
           ) : m.crisis ? (
-            <CrisisAnswer key={m.id} reply={m.text} />
+            <View key={m.id} onLayout={place(m)}>
+              <CrisisAnswer reply={m.text} />
+            </View>
           ) : (
-            <T key={m.id} as="body" selectable accessibilityLabel={`${pal.name}: ${m.text}`} style={{ maxWidth: "92%" }}>
+            <T key={m.id} onLayout={place(m)} as="body" selectable accessibilityLabel={`${pal.name}: ${m.text}`} style={{ maxWidth: "92%" }}>
               {m.text}
             </T>
           )
@@ -92,7 +105,7 @@ export function TalkPanel({ pal, state }) {
         </T>
         {chat.length ? <Button kind="plain" label="Clear the chat" onPress={() => setClearing(true)} /> : null}
       </ScrollView>
-      {state === "red" ? <Button tone="calm" kind="quiet" icon="spa" label="Open the calming steps" onPress={() => openCalm()} style={{ marginBottom: 12 }} /> : null}
+      {state === "red" && !last?.crisis ? <Button tone="calm" kind="quiet" icon="spa" label="Open the calming steps" onPress={() => openCalm()} style={{ marginBottom: 12 }} /> : null}
       <Field
         label={`Message to ${pal.name}`}
         hideLabel

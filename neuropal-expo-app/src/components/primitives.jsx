@@ -1,6 +1,6 @@
-import { MaterialIcons } from "@expo/vector-icons";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Children, forwardRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useLayout } from "../theme/layout";
 import { usePalette } from "../theme/ThemeProvider";
@@ -88,7 +88,7 @@ export const Button = forwardRef(function Button({ label, icon, kind = "main", t
       accessibilityLabel={accessibilityLabel || label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: off, busy }}
-      style={[{ alignSelf: wide ? "stretch" : "flex-start", maxWidth: "100%", opacity: off ? 0.5 : 1, marginRight: shadow, marginBottom: shadow }, focusRing, style]}
+      style={[{ alignSelf: wide ? "stretch" : "flex-start", maxWidth: "100%", opacity: off ? 0.5 : 1, marginRight: shadow, marginBottom: shadow, marginLeft: kind === "plain" ? -4 : 0 }, focusRing, style]}
     >
       {shadow ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateX: shadow }, { translateY: shadow }], borderRadius: radius, backgroundColor: palette.accentDeep }]} /> : null}
       <View
@@ -115,8 +115,8 @@ export const Button = forwardRef(function Button({ label, icon, kind = "main", t
   );
 });
 
-/** A 48 px button that is only a picture; `label` is what it is called. */
-export const IconButton = forwardRef(function IconButton({ icon, label, onPress, color, size = 24, disabled = false, selected, fill, style }, ref) {
+/** A 48 px button that is only a picture (an icon, or `children`); `label` is what it is called. */
+export const IconButton = forwardRef(function IconButton({ icon, label, onPress, color, size = 24, disabled = false, selected, fill, style, children }, ref) {
   const palette = usePalette();
   return (
     <Pressable
@@ -139,7 +139,7 @@ export const IconButton = forwardRef(function IconButton({ icon, label, onPress,
         style,
       ]}
     >
-      <Icon name={icon} size={size} color={color || (selected ? palette.selectedInk : palette.onSurface)} />
+      {children || <Icon name={icon} size={size} color={color || (selected ? palette.selectedInk : palette.onSurface)} />}
     </Pressable>
   );
 });
@@ -250,7 +250,8 @@ export function Row({ icon, left, title, note, value, right, onPress, selected =
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel || [title, note, value].filter(Boolean).join(", ")}
+      // A browser reads the row's own words; a phone would read the icon's letter too.
+      accessibilityLabel={accessibilityLabel || (Platform.OS === "web" ? undefined : [title, note, value].filter(Boolean).join(", "))}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected, disabled }}
       style={({ pressed }) => [
@@ -367,6 +368,7 @@ export function Choices({ label, value, options, onChange, hideLabel = false, st
 /** On or off: the whole row switches. */
 export function Toggle({ title, note, value, onChange }) {
   const palette = usePalette();
+  const round = (r) => (palette.skin === "signal" ? Math.min(r, palette.shape.radiusControl) : r);
   return (
     <Pressable
       onPress={() => onChange(!value)}
@@ -382,16 +384,21 @@ export function Toggle({ title, note, value, onChange }) {
         <Text style={{ color: palette.onSurface, fontFamily: palette.fonts.bodyMedium, fontSize: 16, lineHeight: 22 }}>{title}</Text>
         {note ? <T as="note">{note}</T> : null}
       </View>
-      {/* The row is the control; the switch only shows its state. */}
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" aria-hidden>
-        <Switch
-          value={value}
-          tabIndex={-1}
-          trackColor={{ false: withAlpha(palette.outline, 0.5), true: palette.selectedLine }}
-          thumbColor={value ? palette.surfaceLowest : palette.dark ? palette.onSurface : palette.surfaceLowest}
-          activeThumbColor={palette.surfaceLowest}
-          ios_backgroundColor={withAlpha(palette.outline, 0.4)}
-        />
+      {/* The row is the control; this only shows its state. */}
+      <View
+        pointerEvents="none"
+        style={{
+          width: 50,
+          height: 30,
+          padding: 4,
+          alignItems: value ? "flex-end" : "flex-start",
+          borderRadius: round(15),
+          borderWidth: 2,
+          borderColor: value ? palette.selectedLine : palette.control,
+          backgroundColor: value ? palette.selectedLine : "transparent",
+        }}
+      >
+        <View style={{ width: 18, height: 18, borderRadius: round(9), backgroundColor: value ? palette.surface : palette.control }} />
       </View>
     </Pressable>
   );
@@ -432,7 +439,7 @@ export const Field = forwardRef(function Field({ label, hideLabel = false, error
           placeholderTextColor={palette.onSurfaceVariant}
           {...input}
           style={[
-            { flex: 1, minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, color: palette.onSurface, fontFamily: palette.fonts.body, fontSize: 16, lineHeight: 22 },
+            { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, color: palette.onSurface, fontFamily: palette.fonts.body, fontSize: 16, lineHeight: 22 },
             Platform.OS === "web" ? { outlineStyle: "none" } : null,
             multiline ? { textAlignVertical: "top", minHeight: 96 } : null,
             inputStyle,
@@ -479,17 +486,4 @@ export function Empty({ children, action }) {
       {action ? <Button kind={action.kind || "main"} icon={action.icon} label={action.label} onPress={action.onPress} /> : null}
     </View>
   );
-}
-
-// ---- for the reader's screens ----------------------------------------------------
-
-/** The edge-to-edge bars of the reader: a plain surface with a line. */
-export function GlassPanel({ children, style, radius = 24 }) {
-  const palette = usePalette();
-  return <View style={[{ borderRadius: radius, overflow: "hidden", borderWidth: radius ? 1 : 0, borderColor: palette.line, backgroundColor: palette.surfaceContainer }, style]}>{children}</View>;
-}
-
-export function SignalLabel({ children, style, color }) {
-  const palette = usePalette();
-  return <Text style={[{ color: color || palette.onSurfaceVariant, fontFamily: palette.fonts.bodySemi, fontSize: 13, lineHeight: 18 }, style]}>{children}</Text>;
 }

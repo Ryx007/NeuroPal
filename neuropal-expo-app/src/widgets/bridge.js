@@ -15,13 +15,17 @@ let flushChain = Promise.resolve();
  * @param {object} p
  *   store       the Redux store (getState / dispatch)
  *   getPalette  () => the resolved palette (ThemeProvider), read at flush time
+ *   save        () => what the store holds goes to the phone now (store/phone.js)
  */
-export function createWidgetBridge({ store, getPalette }) {
+export function createWidgetBridge({ store, getPalette, save }) {
   let hint = null; // last widget check-in applied: {state, at}
   let lastKey = ""; // last snapshot written (minus updatedAt)
 
   async function flush({ forceRefresh = false } = {}) {
-    const { home, look } = store.getState();
+    const { home: all, look, onboarding, opening } = store.getState();
+    if (opening) return; // someone else's things are being read
+    // The anchors a new phone starts with are examples until the first steps are done.
+    const home = onboarding.completed ? all : { ...all, anchors: [] };
     const now = new Date();
     const state = home.nervousState;
     let stateAt = null;
@@ -61,6 +65,7 @@ export function createWidgetBridge({ store, getPalette }) {
   // the history, each at the time it was tapped. The newest becomes the state,
   // unless the app has a newer check-in of its own.
   async function consumeCheckins() {
+    if (store.getState().opening) return; // they wait for the next time
     const taps = [...(await takeCheckins())].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const latest = taps.at(-1);
     if (!latest) return;
@@ -68,12 +73,15 @@ export function createWidgetBridge({ store, getPalette }) {
     const last = history.length ? Date.parse(history[history.length - 1].at) : NaN;
     const newer = !Number.isFinite(last) || Date.parse(latest.at) > last;
     for (const tap of taps) store.dispatch(recordCheckin({ state: tap.state, level: middleOfState(tap.state), at: tap.at }));
-    if (!newer) return;
-    hint = latest;
-    store.dispatch(setNervousState(latest.state));
-    // Write straight away: the pending list is gone, so until the snapshot
-    // carries the new state the widget would show the old one.
-    await queueFlush();
+    if (newer) {
+      hint = latest;
+      store.dispatch(setNervousState(latest.state));
+    }
+    // The widget's list is gone, so this is the only copy, and in the background
+    // the app can be stopped at any moment and no timer runs.
+    await save();
+    // Until the snapshot carries the new state the widget would show the old one.
+    if (newer) await queueFlush();
   }
 
   return { queueFlush, consumeCheckins };
