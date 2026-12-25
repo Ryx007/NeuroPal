@@ -385,7 +385,7 @@ export const coverRequest = (id, width) => fileRequest(id, `cover?w=${width}`);
 export const bookFileRequest = (id, href) => fileRequest(id, `epub/${bookPath(href)}`);
 
 /** One path in a book, each part encoded ("OEBPS/Text/ch 1.xhtml"). */
-export const bookPath = (href) =>
+const bookPath = (href) =>
   href
     .split("/")
     .filter((s) => s && s !== "." && s !== "..")
@@ -396,7 +396,7 @@ export const bookPath = (href) =>
 export const whole = (url, here = globalThis.location?.href) => (here && !/^https?:/i.test(url) ? new URL(url, here).href : url);
 
 /** Where a book's files are; the ticket is in the path, so what they name inherits it. */
-export const bookUrl = (id, href, ticket) => whole(`${baseUrl}documents/${seg(id)}/epub/${ticket ? `t/${seg(ticket)}/` : ""}${bookPath(href)}`);
+const bookUrl = (id, href, ticket) => whole(`${baseUrl}documents/${seg(id)}/epub/${ticket ? `t/${seg(ticket)}/` : ""}${bookPath(href)}`);
 
 /** The folder a chapter's own addresses start from. */
 export function chapterBase(id, href, ticket) {

@@ -25,8 +25,8 @@ keeps its two skins, its own icons and its own words.
 |---|---|---|
 | tap the left or right 22 % | previous / next page | arrow buttons when a screen reader or keyboard is in use; ← → keys |
 | swipe | the page follows the finger | the same |
-| tap the middle | opens skim mode | a **Show controls** button for screen readers; Enter |
-| tap a word while listening | the voice goes on from there | selection → **Read from here** |
+| tap the middle | opens skim mode, also while listening | a **Show controls** button for screen readers; Enter |
+| tap a word twice while listening (a mouse: click it) | the voice goes on from there | selection → **Read from here** |
 | tap the top right corner | bookmark on / off | the bookmark button in skim mode; `B` |
 | press and hold a word | selects it (then drag the handles) | keyboard selection on the web |
 | pinch | type size | Display options |
@@ -62,6 +62,7 @@ colour alone. Tapping an existing highlight opens the same bar with its colour t
 
 **Listening.** Listen starts at the first word on the page (or the selected word, or where the voice was, if that is on this page).
 One slim bar at the bottom: play/pause, back and forward a sentence, speed (WPM), sleep timer, more (voice, pitch, close).
+Voice options say it in one line: "Tap a word twice to hear it from there."
 The page is laid out *above* the bar (`insets.bottom`): text is never covered. The page turns with the voice. If the person turns away,
 the voice goes on and a chip **Back to the voice** appears. Sleep timer: 5, 10, 15, 25 minutes, end of chapter.
 

@@ -12,7 +12,7 @@ import { createSlice, current } from "@reduxjs/toolkit";
 const initialState = { docs: [] };
 
 /** The server's document as the app keeps it. */
-export const documentFrom = (raw) => ({
+const documentFrom = (raw) => ({
   ...raw,
   id: String(raw.id || raw._id),
   type: raw.type || "pdf",

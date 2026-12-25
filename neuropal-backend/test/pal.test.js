@@ -132,6 +132,23 @@ test('a crisis-sounding task never reaches the model; whitespace variants includ
     assert.equal(called, 0);
 });
 
+test('what the words miss, the model may still recognise: the same careful reply, never its steps', async () => {
+    await messages().deleteMany({});
+    answer = async () => ({ data: { steps: ['Open the drawer', 'Take the box', 'Sit down'], crisis: true }, provider: 'stub' });
+    const r = await (await post('/api/pal/breakdown', { task: 'say goodbye to everyone for good' })).json();
+    assert.deepEqual([r.steps, r.crisis], [[], true]);
+    assert.match(r.reply, /emergency number/);
+    assert.match(calls[0].systemPrompt, /"crisis": true/);
+
+    answer = async () => ({ data: { reply: 'Its own words.', crisis: true }, provider: 'stub', model: 'stub-1' });
+    const c = await (await post('/api/pal/chat', { message: 'this is my last evening' })).json();
+    assert.equal(c.crisis, true);
+    assert.match(c.reply, /emergency number/);
+    const kept = await messages().find({ role: 'assistant' }).toArray();
+    assert.match(kept[0].content, /emergency number/);
+    assert.equal(kept[0].contextBundle.extras.crisis, true);
+});
+
 test('a failing model is a clean error, and an exposed one keeps its status', async () => {
     answer = async () => {
         throw new Error('GEMINI_API_KEY is not set');

@@ -46,7 +46,7 @@ function probes(excerpt) {
 
 // ---- text ------------------------------------------------------------------------
 
-export class TextBook {
+class TextBook {
   constructor(doc, data, equations) {
     const d = shapeText(data);
     this.kind = "text";
@@ -132,7 +132,7 @@ const MAX_WORDS = 400000;
 const ROOM_ONLINE = 1.5 * 1024 * 1024;
 const ROOM_ALONE = 24 * 1024 * 1024;
 
-export class EpubBook {
+class EpubBook {
   constructor(doc, id, manifest, equations) {
     this.kind = "epub";
     this.id = id;

@@ -24,7 +24,7 @@ const Speech = () => require("expo-speech");
 const web = Platform.OS === "web";
 
 /** Words a minute at rate 1, until a voice has been timed. */
-export const TYPICAL_WPM = 175;
+const TYPICAL_WPM = 175;
 const MIN_RATE = 0.3;
 const MAX_RATE = 3;
 /** Seconds of speech in one piece, at most. Chrome falls silent after about 15. */
@@ -48,7 +48,7 @@ function keepPaces() {
 }
 
 /** Words a minute this voice speaks at rate 1. The first sentences lean on the typical value. */
-export function paceOf(voice) {
+function paceOf(voice) {
   const [words, minutes] = paces[voice] ?? [0, 0];
   const lean = 30;
   return Math.min(400, Math.max(60, (words + lean) / (minutes + lean / TYPICAL_WPM)));
@@ -64,7 +64,7 @@ function learnPace(voice, words, ms, rate) {
 }
 
 /** The rate that makes a voice speak this many words a minute. */
-export const rateFor = (wpm, voice) => Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, wpm / paceOf(voice))) * 100) / 100;
+const rateFor = (wpm, voice) => Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, wpm / paceOf(voice))) * 100) / 100;
 
 // ---- the voice -------------------------------------------------------------------
 

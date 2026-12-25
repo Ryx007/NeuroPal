@@ -46,6 +46,11 @@ def shell(command, wait=60):
     return adb("shell", command, wait=wait)
 
 
+# What this script's own looking around and Android's window manager write.
+NOISE = re.compile(r"AccessibilityNodeInfoDumper|WindowManager|AndroidRuntime\(.*(START com|Shutting down VM|boot image|lock profiling|main entry)|mark compact GC|ApkAssets|RemoteTransition")
+OURS = re.compile(r"ReactNativeJS|flutter|AndroidRuntime|chromium|neuropal|DEBUG|ANR in|MediaSession|AudioService|ForegroundService", re.I)
+
+
 def screen():
     """What a screen reader sees: [(words, (x, y), clickable)]."""
     for _ in range(2):
@@ -73,6 +78,12 @@ def shot(name):
     return hashlib.sha256(data).hexdigest()
 
 
+def size_of(png):
+    with open(png, "rb") as f:
+        head = f.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
 def ok(what):
     say("✓", what)
 
@@ -85,16 +96,28 @@ def fault(what, seen=None):
     shot(f"fault-{len(faults):02d}")
 
 
+stalls = [0]
+
+
 def find(pattern, wait=12, need=True):
     end = time.time() + wait
     while True:
         seen = screen()
-        if any("isn't responding" in s[0] for s in seen):  # the emulator's own programs, while it wakes up
-            shell("input keyevent 4" if not any(s[0] == "Wait" for s in seen) else "input tap %d %d" % next(s[1] for s in seen if s[0] == "Wait"))
-            time.sleep(4)
-            start()
-            time.sleep(3)
-            continue
+        stuck = next((s[0] for s in seen if "isn't responding" in s[0]), None)
+        if stuck and stalls[0] < 12:
+            # Mostly the emulator's own programs while it wakes up; the app itself is a fault.
+            stalls[0] += 1
+            say(f"  ({stuck})")
+            if "NeuroPal" in stuck:
+                fault(stuck)
+            wait_button = next((s[1] for s in seen if s[0] == "Wait"), None)
+            shell(f"input tap {wait_button[0]} {wait_button[1]}" if wait_button else "input keyevent 4")
+            time.sleep(5)
+            if "NeuroPal" not in stuck:
+                start()
+                time.sleep(3)
+            if time.time() < end + 60:
+                continue
         hits = [s for s in seen if re.search(pattern, s[0], re.I)]
         if hits:
             best = [h for h in hits if re.fullmatch(pattern, h[0], re.I)] or hits
@@ -113,6 +136,33 @@ def tap(pattern, wait=12, need=True):
         shell(f"input tap {hit[1][0]} {hit[1][1]}")
         time.sleep(0.8)
     return hit
+
+
+def scroll_to(pattern, times=6):
+    """A card further down in a list."""
+    for i in range(times):
+        hit = find(pattern, 6 if i == 0 else 1.5, need=False)
+        if hit and H * 0.12 < hit[1][1] < H * 0.86:
+            return hit
+        shell(f"input swipe {W // 2} {int(H * 0.72)} {W // 2} {int(H * 0.38)} 350")
+        time.sleep(0.8)
+    return find(pattern, 1)
+
+
+def open_card(pattern):
+    hit = scroll_to(pattern)
+    if hit:
+        shell(f"input tap {hit[1][0]} {hit[1][1]}")
+        time.sleep(0.8)
+    return hit
+
+
+def turn_phone(quarter):
+    """0 upright, 1 lying. Says when the display doesn't follow."""
+    shell(f"settings put system user_rotation {quarter}; wm user-rotation lock {quarter}")
+    time.sleep(4)
+    m = re.search(r"SurfaceOrientation: (\d)|mCurrentOrientation=(\d)|orientation=(\d)", shell("dumpsys input"))
+    return int(next((g for g in m.groups() if g), -1)) if m else -1
 
 
 def type_in(pattern, words):
@@ -168,17 +218,21 @@ def step(name):
     return run
 
 
+# No dialogs about programs that don't respond: while the emulator wakes up they are
+# about its own ones, and they lie over the app. The log still has the app's.
+shell("settings put global hide_error_dialogs 1")
 # No animations: the apps take that as "less motion", and the dump waits for a still screen.
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0")
 shell("settings put system screen_off_timeout 1800000; settings put system accelerometer_rotation 0; settings put system user_rotation 0")
 say(adb("install", "-r", "-g", APK, wait=300).strip() or "the install gave no answer")
 time.sleep(25)  # the emulator is busy with itself after starting
 adb("logcat", "-c")
+raw_log = open(f"{OUT}/logcat.txt", "wb")
+logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=raw_log, stderr=subprocess.DEVNULL)
 start()
 
 
-@step("sign in")
-def _():
+def sign_in():
     first = find(r"sign in.*|skip the first steps", 60)
     if first and re.match("skip", first[0], re.I):
         shot("00-first-steps")
@@ -198,19 +252,25 @@ def _():
     shot("02-home")
 
 
+step("sign in")(sign_in)
+
+
 @step("library")
 def _():
+    if find(r".*\(field 2\)", 2, need=False):  # a slow start: once more
+        sign_in()
     if not find(r"library\b.*", 4, need=False):
         tap(r"open navigation", 3, need=False)
     tap(r"library\b.*")
-    find(r"twelve pages.*", 25)
+    find(r"(add|add a document)\b.*", 25)
     time.sleep(3)
     shot("03-library")
 
 
 @step("a paper: pages turn, the bars come and go")
 def _():
-    tap(r"twelve pages.*")
+    if not open_card(r"twelve pages.*"):
+        return
     time.sleep(7)
     first = shot("04-paper")
     swipe_next()
@@ -232,6 +292,11 @@ def _():
     time.sleep(5)
     shot("07-listening")
     play, service = playing()
+    for _ in range(5):  # the first voice of a phone takes its time
+        if play and service:
+            break
+        time.sleep(2)
+        play, service = playing()
     ok("it plays, as a service") if play and service else fault(f"playing: {play}, foreground service: {service}")
     shell("input keyevent 223")
     time.sleep(50)
@@ -266,21 +331,21 @@ def _():
 
 @step("the phone lying down")
 def _():
-    shell("settings put system user_rotation 1")
-    time.sleep(4)
+    now = turn_phone(1)
     shot("14-lying")
-    shell("settings put system user_rotation 0")
-    time.sleep(3)
+    seen = size_of(f"{OUT}/14-lying.png")
+    ok("the app turns with the phone") if seen[0] > seen[1] else fault(f"the app stays upright (the display says {now})")
+    turn_phone(0)
     shot("15-upright-again")
 
 
 @step("Back leads to the library, then a book")
 def _():
     for _ in range(4):
-        if find(r"the long crossing.*", 2, need=False):
+        if find(r"^(add|add a document)$|^search your library.*", 2, need=False):
             break
         back()
-    if tap(r"the long crossing.*", 8):
+    if open_card(r"the long crossing.*"):
         time.sleep(6)
         first = shot("16-book")
         swipe_next()
@@ -301,7 +366,7 @@ def _():
     time.sleep(3)
     shot("19-home-again")
     tap(r"library\b.*")
-    if tap(r"the long crossing.*", 15):
+    if open_card(r"the long crossing.*"):
         time.sleep(6)
         shot("20-book-place")
 
@@ -316,7 +381,7 @@ def _():
     tap(r"library\b.*", need=False)
     time.sleep(3)
     shot("21-library-offline")
-    if tap(r"the long crossing.*", 12):
+    if open_card(r"the long crossing.*"):
         time.sleep(6)
         shot("22-book-offline")
     shell("svc wifi enable; svc data enable")
@@ -333,11 +398,15 @@ def _():
             shot(name)
 
 
-log = adb("logcat", "-d", "-v", "brief", wait=90)
-ours = [line for line in log.splitlines() if re.search(r"ReactNativeJS|flutter|AndroidRuntime|chromium|neuropal|DEBUG", line, re.I)]
+logcat.terminate()
+raw_log.close()
+with open(f"{OUT}/logcat.txt", encoding="utf-8", errors="replace") as f:
+    ours = [line.rstrip() for line in f if OURS.search(line) and not NOISE.search(line)]
+os.remove(f"{OUT}/logcat.txt")
 with open(f"{OUT}/log.txt", "w", encoding="utf-8") as f:
-    f.write("\n".join(ours)[-400000:])
-for bad in re.findall(r"^E/AndroidRuntime.*FATAL EXCEPTION.*$|^E/ReactNativeJS.*$|^E/flutter.*$", log, re.M)[:12]:
+    f.write("\n".join(ours)[-3_000_000:])
+BAD = re.compile(rf"E/AndroidRuntime.*FATAL EXCEPTION|E/ReactNativeJS|E/flutter|ANR in {re.escape(APP)}")
+for bad in [line for line in ours if BAD.search(line)][:12]:
     faults.append(bad[:200])
     say("✗", bad[:300])
 

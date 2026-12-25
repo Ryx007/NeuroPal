@@ -34,6 +34,34 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("while the voice is open: one tap calls the controls, two on a word send the voice there", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20), textChapter(3)]);
+      const f = await inside(page, 0);
+      const twice = async () => {
+        await finger(f, [[W / 2, 300]]);
+        await page.waitForTimeout(90);
+        await finger(f, [[W / 2 + 4, 303]]);
+        await page.waitForTimeout(400);
+      };
+      await twice();
+      const plain = await eventsOf(page, "tap");
+      assert.deepEqual(plain.map((e) => Boolean(e.double)), [false, false], "no voice: two taps are two taps, at once");
+      const word = plain[0].word;
+      assert.ok(word >= 0);
+      await say(page, { type: "speak", chapter: 0, word: 0, playing: true, follow: false });
+      await twice();
+      assert.deepEqual((await eventsOf(page, "tap")).slice(2).map((e) => [e.word, Boolean(e.double)]), [[word, true]]);
+      await finger(f, [[W / 2, 300]]);
+      await page.waitForTimeout(420);
+      assert.deepEqual((await eventsOf(page, "tap")).slice(3).map((e) => [e.word, Boolean(e.double)]), [[word, false]], "one tap stays one tap");
+      await say(page, { type: "hush" });
+      await finger(f, [[W / 2, 300]]);
+      await page.waitForTimeout(60);
+      assert.equal((await eventsOf(page, "tap")).length, 5, "and without the voice nothing waits");
+      await page.context().close();
+    });
+
     test("the click a browser sends after a tap is not a second tap, whichever chapter it lands in", async () => {
       const page = await fresh();
       await read(page, [textChapter(5), textChapter(6)]);

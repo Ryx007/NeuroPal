@@ -10,7 +10,7 @@ import { DocCover } from "./DocCover";
 // shows what else can be done; while several are being chosen a tap ticks it.
 // Memoised: a list that is asked for again draws only what changed.
 
-function useParts({ doc, wpm, chosen, onOpen, onMenu, onChoose }) {
+function useParts({ doc, wpm, chosen, saved, onOpen, onMenu, onChoose }) {
   const facts = docFacts(doc, wpm);
   const choosing = chosen !== null;
   return {
@@ -22,14 +22,14 @@ function useParts({ doc, wpm, chosen, onOpen, onMenu, onChoose }) {
       accessibilityRole: choosing ? "checkbox" : "button",
       accessibilityState: choosing ? { checked: chosen } : undefined,
       "aria-checked": choosing ? chosen : undefined,
-      accessibilityLabel: [doc.title, facts.author, facts.failed || facts.line].filter(Boolean).join(", "),
+      accessibilityLabel: [doc.title, facts.author, facts.failed || facts.line, saved === "pinned" ? "kept on this device" : ""].filter(Boolean).join(", "),
     },
   };
 }
 
 export const CoverItem = memo(function CoverItem({ doc, wpm, width, chosen, saved, onOpen, onMenu, onChoose, onRetry }) {
   const palette = usePalette();
-  const { facts, choosing, press } = useParts({ doc, wpm, chosen, onOpen, onMenu, onChoose });
+  const { facts, choosing, press } = useParts({ doc, wpm, chosen, saved, onOpen, onMenu, onChoose });
   return (
     <View style={{ width }}>
       <Press {...press} style={({ pressed }) => ({ borderRadius: 10, opacity: pressed ? 0.85 : 1 })}>
@@ -49,20 +49,20 @@ export const CoverItem = memo(function CoverItem({ doc, wpm, width, chosen, save
       </Press>
       <View style={{ flexDirection: "row", alignItems: "center", marginRight: -12 }}>
         {facts.finished ? <Icon name="check" size={18} style={{ marginRight: 4 }} /> : null}
-        <T as="note" numberOfLines={facts.failed ? 4 : 1} style={{ flex: 1, color: palette.onSurface }}>
+        <T as="note" aria-hidden importantForAccessibility="no" numberOfLines={facts.failed ? 4 : 1} style={{ flex: 1, color: palette.onSurface }}>
           {facts.failed || facts.line}
         </T>
         {saved === "pinned" ? <Icon name="offline-pin" size={18} /> : null}
         {choosing ? <View style={{ width: 12, height: 48 }} /> : <IconButton icon="more-vert" size={20} label={`More: ${doc.title}`} onPress={() => onMenu(doc)} />}
       </View>
-      {facts.failed && !choosing ? <Button kind="quiet" icon="refresh" label="Try again" onPress={() => onRetry(doc)} /> : null}
+      {facts.failed && !choosing ? <Button kind="quiet" icon="refresh" label="Try again" accessibilityLabel={`Try again: ${doc.title}`} onPress={() => onRetry(doc)} /> : null}
     </View>
   );
 });
 
 export const RowItem = memo(function RowItem({ doc, wpm, chosen, saved, onOpen, onMenu, onChoose, onRetry }) {
   const palette = usePalette();
-  const { facts, choosing, press } = useParts({ doc, wpm, chosen, onOpen, onMenu, onChoose });
+  const { facts, choosing, press } = useParts({ doc, wpm, chosen, saved, onOpen, onMenu, onChoose });
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <Press
