@@ -24,7 +24,7 @@
 07-look          | iphone      | dark  | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane look -NPSkin signal -NPStill 1
 07-look-ask      | iphone      | light | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane look -NPSettingsAsk "calm it down" -NPSkin signal -NPBase Concrete
 07-set-pal       | iphone      | dark  | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane pal
-07-set-reading   | iphone      | light | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane reading -NPClassicTheme sepia
+07-set-reading   | iphone,ipad | light | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane reading -NPClassicTheme sepia
 07-set-day       | iphone      | dark  | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane day
 07-set-account   | iphone      | dark  | large | 4 | -NPMock 1 -NPScreen settings -NPSettingsPane account
 07-set-voices    | iphone      | light | large | 6 | -NPMock 1 -NPScreen settings -NPSettingsPane voices -NPClassicTheme light
@@ -52,3 +52,4 @@
 31-library-lying | ipad        | dark  | large | 6 | -NPMock 1 -NPScreen library -NPLandscape 1
 31-settings-lying | ipad       | light | large | 6 | -NPMock 1 -NPScreen settings -NPLandscape 1 -NPClassicTheme light
 32-home-turned   | ipad        | dark  | large | 9 | -NPMock 1 -NPScreen home -NPLandscape back
+32-settings-turned | ipad      | light | large | 9 | -NPMock 1 -NPScreen settings -NPLandscape back -NPClassicTheme light

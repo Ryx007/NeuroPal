@@ -464,6 +464,20 @@ public extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
+public extension View {
+    /// For a page that starts with its title: a narrow window on an iPad has its
+    /// own buttons there. (A navigation stack doesn't hand it on to its pages.)
+    func npClearOfWindowButtons() -> some View { modifier(NPWindowButtonsRoom()) }
+}
+
+private struct NPWindowButtonsRoom: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var width
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.top, UIDevice.current.userInterfaceIdiom == .pad && width == .compact ? 20 : 0)
+    }
+}
+
 public extension NPTheme {
     /// What an empty field asks for. (The system's own grey is too faint.)
     func prompt(_ text: String) -> Text { Text(text).foregroundStyle(onSurfaceVariant) }

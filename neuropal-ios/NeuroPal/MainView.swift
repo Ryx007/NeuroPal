@@ -17,6 +17,7 @@ struct MainView: View {
     @Environment(AppSession.self) private var session
     @Environment(ThemeStore.self) private var themeStore
     @Environment(\.npTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Room for a sidebar beside the content. (In less it would lie over it.)
     let wide: Bool
 
@@ -43,7 +44,8 @@ struct MainView: View {
         }
         .sheet(isPresented: $nav.palOpen) {
             ThemedRoot(store: themeStore) { PalAssistantView(initialTool: nav.palTool) }
-                .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
+                // Half a phone's screen is too little for very large text.
+                .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationSizing(.form)
                 .presentationDragIndicator(.visible)
         }
@@ -66,7 +68,6 @@ private extension View {
 private struct Shell: ViewModifier {
     let tab: NPTab
     @Environment(\.npTheme) private var theme
-    @Environment(\.horizontalSizeClass) private var width
     @Environment(AppNavigator.self) private var nav
     @Environment(AppSession.self) private var session
     @Environment(AppPreferences.self) private var prefs
@@ -75,8 +76,7 @@ private struct Shell: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) { if session.phase == .offline { OfflineNote() } }
-            // A narrow window on an iPad has its buttons where a page's title stands.
-            .safeAreaPadding(.top, UIDevice.current.userInterfaceIdiom == .pad && width == .compact ? 20 : 0)
+            .npClearOfWindowButtons()
             // The last row scrolls clear of the bubble. nil: the system's margin.
             .contentMargins(.bottom, showsBubble ? 72 : nil, for: .scrollContent)
             .overlay { if showsBubble { PalBubble() } }

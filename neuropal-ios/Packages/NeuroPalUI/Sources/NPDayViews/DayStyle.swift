@@ -21,20 +21,20 @@ public enum DayWords {
         DayData.date(of: a, on: day).formatted(date: .omitted, time: .shortened)
     }
 
+    /// "In 25 minutes", "In about 2 hours", "Now".
+    public static func when(_ a: DayAnchor, now: Date) -> String {
+        let m = DayData.minutesUntil(a, now: now)
+        if m <= 0 { return "Now" }
+        if m < 60 { return "In \(m) \(m == 1 ? "minute" : "minutes")" }
+        let h = Int((Double(m) / 60).rounded())
+        return "In about \(h) \(h == 1 ? "hour" : "hours")"
+    }
+
     /// "In 25 minutes, give or take 30." / "Now, give or take 30 minutes."
     public static func until(_ a: DayAnchor, now: Date) -> String {
+        guard a.flex > 0 else { return "\(when(a, now: now)), on time." }
         let m = DayData.minutesUntil(a, now: now)
-        let when: String
-        if m <= 0 {
-            when = "Now"
-        } else if m < 60 {
-            when = "In \(m) \(m == 1 ? "minute" : "minutes")"
-        } else {
-            let h = Int((Double(m) / 60).rounded())
-            when = "In about \(h) \(h == 1 ? "hour" : "hours")"
-        }
-        guard a.flex > 0 else { return "\(when), on time." }
-        return "\(when), give or take \(window(a.flex, unit: m <= 0 || m >= 60))."
+        return "\(when(a, now: now)), give or take \(window(a.flex, unit: m <= 0 || m >= 60))."
     }
 
     /// "30 minutes", "an hour"; without its unit where the sentence has it already.
