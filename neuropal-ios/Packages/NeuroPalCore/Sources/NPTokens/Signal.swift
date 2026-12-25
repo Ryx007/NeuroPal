@@ -89,6 +89,8 @@ public extension Tokens {
         let ratio = min(contrastRatio(ink, acc), contrastRatio(accText, container), contrastRatio(accText, surface))
         let border = t.signalBrutalityBorder.indices.contains(s.brutality) ? t.signalBrutalityBorder[s.brutality] : 2
         let shadow = t.signalBrutalityShadow.indices.contains(s.brutality) ? t.signalBrutalityShadow[s.brutality] : 5
+        let quiet = quietColours(container: container, surface: surface, onSurface: hexToRgb(v("onSurface")) ?? .white,
+                                 accentFill: acc, accentText: rgbToHex(accText), dark: base.dark)
         return Palette(
             surface: v("surface"), surfaceLowest: v("surfaceLowest"), surfaceLow: v("surfaceLow"),
             surfaceContainer: v("surfaceContainer"), surfaceHigh: v("surfaceHigh"), surfaceHighest: v("surfaceHighest"),
@@ -97,7 +99,8 @@ public extension Tokens {
             secondary: v("secondary"), tertiary: v("tertiary"), error: v("error"), warn: v("warn"),
             accent: rgbToHex(accText), accentGlow: withAlpha(s.acc, 0.3), skin: "signal", dark: base.dark,
             accentFill: s.acc, accentInk: rgbToHex(ink), accentDeep: rgbToHex(deep), accentText: rgbToHex(accText),
-            line: v("line"), control: v("control"), shadowColor: v("shadow"), panelColor: v("surfaceContainer"),
+            selected: quiet.selected, selectedInk: quiet.selectedInk, selectedLine: quiet.selectedLine, calm: quiet.calm,
+            calmInk: quiet.calmInk, line: v("line"), control: v("control"), shadowColor: v("shadow"), panelColor: v("surfaceContainer"),
             panelAlpha: base.panelAlpha, grid: v("grid"), gridAlpha: base.gridAlpha, palBody: v("palBody"),
             shape: Palette.Shape(radius: r, radiusMedium: JS.round(r * 0.72), radiusControl: JS.round(r * 0.72),
                                  border: border, shadow: shadow),

@@ -130,6 +130,9 @@ public final class AppSession {
     /// server refusing it, no session at boot): the app forgets what the
     /// account left on this device (`AccountTraces`, read-aloud, caches).
     @ObservationIgnored public var onSessionEnd: (() -> Void)?
+    /// The account is gone: called after `onSessionEnd`, for what stays on this
+    /// device when someone only signs out.
+    @ObservationIgnored public var onAccountDeleted: (() -> Void)?
     @ObservationIgnored private let makeAPI: (URL) -> any NeuroPalAPI
     /// Bumped by every change of session (sign-in, sign-out, a new server, a
     /// new check): an answer to an older check is ignored.
@@ -240,6 +243,24 @@ public final class AppSession {
         endSession()
     }
 
+    /// Deletes the account and everything in it on the server, then ends the
+    /// session like signing out, and lets the rest of the device follow
+    /// (`onAccountDeleted`). When the server says no, nothing has changed.
+    public func deleteAccount(password: String) async throws {
+        let api = self.api
+        let before = sessionEpoch
+        authenticating += 1
+        defer { authenticating -= 1 }
+        try await api.deleteAccount(password: password)
+        guard self.api === api else { return store.clear(host: api.host) }
+        if sessionEpoch == before {
+            endSession()
+        } else if phase != .signedOut {
+            return // someone else signed in meanwhile: what is here now is theirs
+        }
+        onAccountDeleted?()
+    }
+
     /// The server ends every other session and hands this one a new token.
     /// Throws `CancellationError` when the answer came too late to count
     /// (the server changed, or this session was signed out meanwhile).
@@ -295,24 +316,42 @@ public final class AppSession {
         await check(splash: !fromSignIn, keepSignIn: fromSignIn)
     }
 
-    /// Whether a NeuroPal server answers at `host` — asked before switching
-    /// to it (GET /api/auth/config; an older server without it, GET
-    /// /api/auth/me). Nothing of the current session is sent.
-    public func serverAnswers(at host: URL) async -> Bool {
+    /// Whether a NeuroPal server answers at `host`, asked before switching
+    /// to it. Nothing of the current session is sent.
+    ///
+    /// `patience`: how long to go on asking a server at home. The first
+    /// request to one makes iOS ask whether NeuroPal may use the local
+    /// network, and until that is answered every request fails (Apple's
+    /// TN3179): the first "Save and connect" would always say "no".
+    public func serverAnswers(at host: URL, patience: Duration = .zero, every pause: Duration = .seconds(1)) async -> Bool {
         let probe = makeAPI(host)
         probe.token = nil
+        let end = ContinuousClock.now + (ServerAddress.isOnLocalNetwork(host) ? patience : .zero)
+        while true {
+            if let answer = await Self.isNeuroPal(probe) { return answer }
+            guard ContinuousClock.now < end, (try? await Task.sleep(for: pause)) != nil else { return false }
+        }
+    }
+
+    /// GET /api/auth/config (an older server without it: /api/auth/me).
+    /// nil: nothing answered.
+    private static func isNeuroPal(_ api: any NeuroPalAPI) async -> Bool? {
         do {
-            _ = try await probe.authConfig()
+            _ = try await api.authConfig()
             return true
         } catch APIError.notFound, APIError.decoding {
             do {
-                _ = try await probe.me()
+                _ = try await api.me()
                 return true
             } catch APIError.unauthorized, APIError.server(status: 401, _) {
                 return true
+            } catch APIError.offline {
+                return nil
             } catch {
                 return false
             }
+        } catch APIError.offline {
+            return nil
         } catch {
             return false
         }

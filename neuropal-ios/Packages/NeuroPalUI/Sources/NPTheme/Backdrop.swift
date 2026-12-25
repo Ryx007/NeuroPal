@@ -2,74 +2,54 @@ import CoreGraphics
 import NPTokens
 import SwiftUI
 
-/// The screen background: the palette surface, edge to edge. In Signal it
-/// also carries the engineering grid and the texture (Grain / Scanlines),
-/// and — where `field` is on (Home, the studio preview) — the living
-/// background (Chladni sand or interference fringes), like the Expo app's
-/// SignalBackdrop. Classic stays a plain surface. Decorative: hidden from
-/// VoiceOver, never hit-testable, and completely still when the theme
-/// doesn't animate (Motion "Still" or the OS Reduce Motion setting).
+/// The screen background: the skin's surface, edge to edge, and nothing else.
+/// Nothing lies behind words (docs/DESIGN.md, rule 7); Signal's field has a
+/// place of its own, `NPFieldBand`.
 public struct NPBackground: View {
     @Environment(\.npTheme) private var theme
-    private let field: Bool
-    private let redState: Bool
 
-    public init() {
-        field = false
-        redState = false
-    }
-
-    /// - Parameters:
-    ///   - field: show the living field (Home and the studio preview only —
-    ///     never behind reading text).
-    ///   - redState: the user checked in as overwhelmed: the field slows
-    ///     and fades (RED_STATE_FIELD).
-    public init(field: Bool, redState: Bool = false) {
-        self.field = field
-        self.redState = redState
-    }
+    public init() {}
 
     public var body: some View {
-        ZStack {
-            theme.surface
-            if theme.isSignal { NPSignalBackdrop(field: field, redState: redState) }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        theme.surface
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
-/// Signal's grid + optional field + texture, drawn for the current theme.
-/// (Use NPBackground; this is public for custom containers such as cards.)
-public struct NPSignalBackdrop: View {
+/// Signal's field: a strip of Chladni sand, interference fringes or the
+/// engineering grid, with the chosen texture over it, that fades into the page
+/// below. Home wears it at the top, above the first words, and the studio
+/// shows it in its preview. Nothing at all in Classic, or when the person
+/// chose no field. Decorative. It moves only when motion is on, and rests
+/// while the person is overwhelmed.
+public struct NPFieldBand: View {
     @Environment(\.npTheme) private var theme
-    private let field: Bool
-    private let redState: Bool
+    private let resting: Bool
 
-    public init(field: Bool = false, redState: Bool = false) {
-        self.field = field
-        self.redState = redState
-    }
+    public init(resting: Bool = false) { self.resting = resting }
+
+    /// Whether there is one to show.
+    public static func shows(in theme: NPTheme) -> Bool { theme.isSignal && theme.palette.field != "None" }
 
     public var body: some View {
         let p = theme.palette
-        let showField = field && (p.field == "Chladni" || p.field == "Interference")
-        let red = Tokens.tables
-        let speed = theme.motionSpeed * (redState ? red.redStateFieldSpeed : 1)
-        let amplitude = (p.dark ? 0.62 : 0.42) * (redState ? red.redStateFieldAmplitude : 1)
-        let gridStrong = p.field == "Grid"
-        ZStack {
-            if showField {
-                NPFieldView(mode: p.field == "Interference" ? .interference : .chladni,
-                            accent: p.accentFill, base: p.surface, speed: speed, amplitude: amplitude)
+        if Self.shows(in: theme) {
+            ZStack {
+                if p.field == "Grid" {
+                    NPGridLayer(color: Color(token: p.grid).opacity(p.gridAlpha * 2.6))
+                } else {
+                    NPFieldView(mode: p.field == "Interference" ? .interference : .chladni, accent: p.accentFill, base: p.surface,
+                                speed: resting ? 0 : theme.motionSpeed, amplitude: p.dark ? 0.62 : 0.42)
+                }
+                if p.texture == "Scanlines" { NPScanlineLayer() }
+                if p.texture == "Grain" { NPGrainLayer(opacity: p.dark ? 0.5 : 0.7) }
             }
-            NPGridLayer(color: Color(token: p.grid).opacity(gridStrong ? p.gridAlpha * 2.6 : p.gridAlpha))
-            if p.texture == "Scanlines" { NPScanlineLayer() }
-            if p.texture == "Grain" { NPGrainLayer(opacity: p.dark ? 0.5 : 0.7) }
+            .mask { LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -164,7 +144,7 @@ enum GrainTile {
 // MARK: - The living field
 
 /// Signal's living background — a CPU port of the Expo/web fragment shader,
-/// drawn into a small bitmap (one sample per ~2 pt) and scaled up crisp.
+/// drawn into a small bitmap and scaled up crisp.
 ///   Chladni: sand gathers on a square plate's nodal lines, morphing between
 ///            (n, m) modes every 9 s of simulated time.
 ///   Interference: two in-phase sources; the fringes stay put, the grains on
@@ -182,7 +162,8 @@ struct NPFieldView: View {
     @State private var model = FieldModel()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: speed <= 0)) { context in
+        // Sand drifts slowly: 15 pictures a second are plenty, and the phone stays cool.
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: speed <= 0)) { context in
             Canvas(opaque: true) { gc, size in
                 let t = model.advance(to: context.date, speed: speed)
                 guard let image = model.renderer.image(mode: mode, size: size, time: t, accent: accent, base: base,
@@ -240,9 +221,9 @@ final class FieldRenderer {
     private var rowN1: [Float] = [], rowQ1: [Float] = [], rowN2: [Float] = [], rowQ2: [Float] = []
     private var pixels: [UInt8] = []
 
-    /// At most ~160 000 samples per frame (one per ~1.5 pt on a phone,
-    /// one per point on a small card).
-    private static let maxCells: CGFloat = 160_000
+    /// At most this many samples per frame: about one per 1.3 points of
+    /// Home's strip on a phone, one per point on a small card.
+    private static let maxCells: CGFloat = 32_000
 
     func image(mode: NPFieldView.Mode, size: CGSize, time: Double, accent: String, base: String, amplitude: Double) -> Frame? {
         guard size.width >= 1, size.height >= 1 else { return nil }

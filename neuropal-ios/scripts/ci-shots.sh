@@ -57,16 +57,19 @@ say "started"
 sim status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 >/dev/null
 LIMIT=180 sim install "$ID" "$APP" || { sleep 8; LIMIT=180 sim install "$ID" "$APP" || exit 1; }
 
-# Small files are the start screen or a spinner on an empty page.
+# Small files are the start screen or a spinner on an empty page: a slow
+# machine gets a minute to leave them, and one that stays empty is a failure.
 shoot() {
-  local file="$1" last="" now size try
-  for try in 1 2 3 4 5 6 7 8; do
+  local file="$1" last="" now size try drawn=0
+  for try in $(seq 1 24); do
     LIMIT=40 sim io "$ID" screenshot --type=png "$file" >/dev/null 2>&1
     size=$(stat -f%z "$file" 2>/dev/null || echo 0); now=$(md5 -q "$file" 2>/dev/null)
-    [ "$size" -gt 110000 ] && [ "$now" = "$last" ] && return 0
+    [ "$size" -gt 100000 ] && drawn=$((drawn + 1))
+    # The same twice, or something that keeps moving.
+    [ "$drawn" -gt 0 ] && { [ "$now" = "$last" ] || [ "$drawn" -ge 7 ]; } && return 0
     last="$now"; sleep 1.5
   done
-  [ "$size" -gt 0 ] || { say "NO PICTURE: $file"; touch "$OUT/failed"; }
+  say "$([ "$size" -gt 0 ] && echo "STILL EMPTY" || echo "NO PICTURE"): $file"; touch "$OUT/failed"
 }
 
 LAST_LOOK=""; LAST_SIZE=""
@@ -78,6 +81,13 @@ while IFS='|' read -r name devices looks size wait args; do
     [ "$look" = "$LAST_LOOK" ] || { sim ui "$ID" appearance "$look"; LAST_LOOK="$look"; }
     [ "$size" = "$LAST_SIZE" ] || { sim ui "$ID" content_size "$size"; LAST_SIZE="$size"; }
     limit 20 xcrun simctl terminate "$ID" "$BUNDLE" 2>/dev/null
+    # An app that can share an iPad's screen may not turn it (-NPLandscape), one that wants
+    # the whole screen may: for these pictures, the last ones, the same app says that.
+    if [ "$WHICH" = ipad ] && [ -z "${WHOLE:-}" ] && [[ "$args" == *NPLandscape* ]]; then
+      plutil -replace UIRequiresFullScreen -bool YES "$APP/Info.plist"
+      codesign --force --sign - --preserve-metadata=entitlements "$APP" 2>/dev/null
+      LIMIT=180 sim install "$ID" "$APP"; WHOLE=1
+    fi
     eval "set -- $args"
     # The first start after installing can take a while; one more try, then the next picture.
     LIMIT=120 sim launch "$ID" "$BUNDLE" "$@" >/dev/null || LIMIT=120 sim launch "$ID" "$BUNDLE" "$@" >/dev/null ||

@@ -44,6 +44,11 @@ extension HTTPNeuroPalAPI {
         return token
     }
 
+    /// POST /api/auth/delete-account. A wrong password is a 403, never a 401.
+    public func deleteAccount(password: String) async throws {
+        try await send("POST", "/auth/delete-account", body: ["password": password])
+    }
+
     /// GET /api/me/appearance → `{appearance}`; nil when never saved.
     public func appearance() async throws -> JSONValue? {
         let reply: AppearanceEnvelope = try await json("GET", "/me/appearance")

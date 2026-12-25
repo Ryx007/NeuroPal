@@ -122,7 +122,6 @@ public struct TokenTables: Sendable {
 
     public func signalBase(_ name: String) -> SignalBase? { signalBases.first { $0.name == name } }
     public func homeTile(_ id: String) -> HomeTileInfo? { homeTiles.first { $0.id == id } }
-    public func palColourHex(_ name: String) -> String? { palColours.first { $0.name == name }?.value }
     public func options(_ key: String) -> [String] { signalOptions[key] ?? [] }
 }
 

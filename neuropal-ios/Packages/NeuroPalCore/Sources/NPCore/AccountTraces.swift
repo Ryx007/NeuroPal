@@ -1,17 +1,16 @@
 import Foundation
 
 /// What one account leaves on this device, removed when its session ends
-/// (`AppSession.onSessionEnd`), so the next person to sign in on the phone
-/// doesn't see it: the reading snapshot behind "Continue reading" (and its
-/// widget), Pal's chat, downloaded original PDFs and staged uploads, and the
-/// app's URL cache (page images are fetched with ticket URLs).
+/// (`AppSession.onSessionEnd`), so the next person to sign in on it doesn't
+/// see it: the place behind "Continue reading" (and its widget), downloaded
+/// original PDFs and staged uploads, and the app's URL cache (page images are
+/// fetched with ticket URLs). Pal's chat goes with it: `DayStore.clearChat`.
 ///
-/// The day (check-ins, anchors, minimum day — day.json) stays: it belongs to
-/// the person holding the phone, not to an account (an owner decision).
+/// The day (day.json) stays: it belongs to the person holding the device.
+/// Another account that signs in never sees it (`DaySync`).
 public enum AccountTraces {
-    /// In the shared container: reading.json (NPReader writes it) and
-    /// pal-chat.json (NPPal writes it).
-    public static let sharedFiles = [ReadingSnapshot.fileName, "pal-chat.json"]
+    /// In the shared container: what is being read, and its cover.
+    static let sharedFiles = [ReadingSnapshot.fileName, ReadingSnapshot.coverName]
 
     /// Temporary files named after documents or carrying their content.
     static let temporaryPrefixes = ["np-original-", "np-download-", "np-upload-"]

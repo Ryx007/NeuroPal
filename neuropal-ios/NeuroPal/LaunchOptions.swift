@@ -1,5 +1,7 @@
 import Foundation
 import NPCore
+import NPTokens
+import UIKit
 
 /// Launch arguments for screenshots and UI checks. They exist only in
 /// DEBUG builds and are read from this launch's process arguments (never
@@ -14,8 +16,12 @@ import NPCore
 ///   -NPScreen <name>          start on: home | library | reader | ask | pal | calm | settings
 ///                             | widgets (every widget at its real sizes)
 ///   -NPDoc <id>               the document for reader/ask (default: the sample paper)
-///   -NPSkin classic|signal    the skin (with -NPMock)
+///   -NPThen <name>            a second after the start, open this place in the running app
+///   -NPLandscape 1|back       lying down, or that and then upright again (a simulator can't be
+///                             turned from the command line; on an iPad see scripts/ci-shots.sh)
+///   -NPSkin classic|signal    the skin (with -NPMock); -NPBase Concrete … a Signal base
 ///   -NPClassicTheme <name>    dark | sepia | light | contrast
+///   -NPStill 1                nothing moves, so that two pictures are the same
 ///   -NPPalTool <tool>         whatNow | breakdown | dump | sit | talk (with -NPScreen pal)
 ///   -NPHost <url>             a real server at this address, nothing saved (e.g. a backend
 ///                             running on the Mac: http://localhost:4100); checked like
@@ -25,15 +31,18 @@ import NPCore
 /// Read by the features themselves (mock mode only, for screenshots):
 ///   Home    -NPCheckIn green|yellow|red     today's check-in
 ///           -NPHomeSheet anchors|newAnchor|editAnchor|minimumDay   open that sheet
-///           -NPCalmStep <n>                 the calming steps on step n
+///           -NPCalmStep <n>|people|done     the calming steps on step n, the numbers, or the end
 ///   Pal     -NPSitMinutes <n>               "Sit with me" running for n minutes
 ///           -NPSitReminder off|scheduled    with -NPSitMinutes: the reminder at its end
 ///           -NPPalSay "<text>"              Talk sends this text at launch through the real path
-///           -NPPalChat 1|crisis             a chat already under way (or a crisis reply)
+///           -NPPalChat 1|crisis             a talk already under way (or a crisis reply)
 ///           -NPPalDump 1                    a brain dump with entries
 ///           -NPPalTask "<text>"             Break it down, already filled in
-///   Settings -NPSettingsPane <pane>         open that pane (look | reading | pal | accessibility | account | about)
-///           -NPSettingsAsk "<text>"         Make it yours with an Ask Pal proposal showing
+///   Settings -NPSettingsPane <page>         look | lookDetails | reading | voices | pal | palLook | day
+///                                           | account | advanced | about
+///           -NPSettingsAsk "<text>"         Look, with a proposal by Pal showing
+///           -NPAccountSheet password|delete with the account page: that sheet open
+///   Widgets -NPWidgetsEnd 1                 the lower half of -NPScreen widgets
 ///   Reader  -NPReadAloud 1                  start reading aloud on open
 ///           -NPReaderSheet chapters|options, -NPReaderMode pages, -NPLibrarySearch "<text>"
 struct LaunchOptions {
@@ -50,6 +59,10 @@ struct LaunchOptions {
     /// A session for `host`, for end-to-end screenshots.
     var token: String?
     var route: NPRoute?
+    /// Opened a moment after the start, in the running app.
+    var then: NPRoute?
+    /// The turns to ask for, one after the other.
+    var turns: [UIInterfaceOrientationMask] = []
     var appearance: Appearance?
 
     /// This launch's options: none at all in a Release build.
@@ -73,23 +86,38 @@ struct LaunchOptions {
             if form.contains(".") || form.contains(":") { serverText = form }
         }
         offline = DebugLaunch.bool("NPOffline")
-        let doc = DebugLaunch.string("NPDoc") ?? MockFixtures.paperID
-        switch DebugLaunch.string("NPScreen") {
-        case "home": route = .tab(.home)
-        case "library": route = .tab(.library)
-        case "reader": route = .reader(documentID: doc)
-        case "ask": route = .ask(documentID: doc)
-        case "pal": route = .pal(DebugLaunch.string("NPPalTool").flatMap(PalTool.init(rawValue:)))
-        case "calm": route = .calm
-        case "settings": route = .tab(.settings)
-        case "widgets": widgetGallery = true
-        default: route = nil
+        let screen = DebugLaunch.string("NPScreen")
+        widgetGallery = screen == "widgets"
+        route = Self.route(screen)
+        then = Self.route(DebugLaunch.string("NPThen"))
+        switch DebugLaunch.string("NPLandscape") {
+        case "1": turns = [.landscapeRight]
+        case "back": turns = [.landscapeRight, .portrait]
+        default: break
         }
         if mock {
             var a = Appearance()
             if DebugLaunch.string("NPSkin") == "signal" { a.skin = .signal }
+            if let base = DebugLaunch.string("NPBase") { a.signal.base = base }
             if let t = DebugLaunch.string("NPClassicTheme") { a.classic.theme = t }
+            if DebugLaunch.bool("NPStill") { a.signal.motion = "Still" }
             appearance = a
+        }
+    }
+
+    private static func route(_ screen: String?) -> NPRoute? {
+        let doc = DebugLaunch.string("NPDoc") ?? MockFixtures.paperID
+        switch screen {
+        case "home": return .tab(.home)
+        case "library": return .tab(.library)
+        case "reader": return .reader(documentID: doc)
+        case "ask": return .ask(documentID: doc)
+        case "pal":
+            let tool = DebugLaunch.string("NPPalTool").flatMap(PalTool.init(rawValue:))
+            return tool == nil && DebugLaunch.string("NPPalSay") == nil ? .tab(.pal) : .pal(tool)
+        case "calm": return .calm
+        case "settings": return .tab(.settings)
+        default: return nil
         }
     }
     #endif

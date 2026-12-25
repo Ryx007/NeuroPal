@@ -1,22 +1,24 @@
 import Foundation
 import NPCore
 
-// The day's rules as pure functions on DayData — a port of the Expo app's
-// homeSlice.js (check-ins, minimum day, anchors) and palSlice.js (brain dump,
-// "Sit with me"). DayStore (the app) and DayFile (the widgets) both use them,
-// so a check-in behaves the same wherever it's made.
+// The day's rules as pure functions on DayData. DayStore (the app) and DayFile
+// (the widgets) both use them, so a check-in behaves the same wherever it is
+// made. Every change carries the stamps docs/DAY-SYNC.md §8 asks for.
 
 public extension DayData {
-    /// CHECKIN_CAP: history entries kept (newest last).
+    /// History entries kept (the newest).
     static let checkinCap = 200
-    /// CHECKIN_MERGE_MS: adjustments within a minute of the last check-in
-    /// refine it instead of adding a new one (one check-in = one settled
-    /// feeling, not every slider movement).
+    /// A check-in within a minute of the last one refines it: one check-in is
+    /// one settled feeling, not every step of the slider.
     static let checkinMergeWindow: TimeInterval = 60
-    /// The minimum viable day holds 3–5 things; adding stops at 5.
+    /// The minimum day holds 3 to 5 things; adding stops at 5.
     static let taskCap = 5
-    /// Brain-dump lines kept.
+    /// Brain-dump lines kept (the newest), like the server.
     static let dumpCap = 1000
+    /// Deleted items remembered per section (the newest), like the server: a
+    /// device that keeps fewer than it can delete between two syncs brings
+    /// the rest back.
+    static let goneCap = 3000
     /// Sit notes kept.
     static let sitNotesCap = 30
     /// An unanswered "Want to note what you did?" goes away after this.
@@ -24,163 +26,230 @@ public extension DayData {
 
     // MARK: Check-ins
 
-    /// The slider position for the current state (exact level, or the
-    /// middle of the region; nil before the first check-in).
+    /// Where the slider rests (nil before the first check-in).
     var sliderLevel: Double? { NervousState.sliderLevel(state: state, level: level) }
 
-    /// recordCheckin: the state, its exact level and a history entry,
-    /// updated together so they never disagree.
-    /// - A check-in older than the newest one (a widget tap the app hears
-    ///   about later) joins the history in time order; the current state
-    ///   stays as it is.
+    /// A check-in: the state, its exact level and a history entry together.
+    /// - Older than the newest one (a widget tap the app hears about later):
+    ///   it joins the history in time order and the current state stays.
     /// - Within a minute of the newest one it replaces it.
-    /// - `at` is never in the future.
+    /// - Never in the future.
     @discardableResult
     mutating func recordCheckIn(_ mood: NervousState, level: Double? = nil, at: Date = Date(), now: Date = Date()) -> CheckIn {
-        record(CheckIn(state: mood, level: DayData.cleanLevel(level), at: min(at, now)))
-    }
-
-    /// The same rule for a check-in that already exists (one another process
-    /// wrote): it keeps its id.
-    @discardableResult
-    mutating func record(_ entry: CheckIn) -> CheckIn {
-        if let last = checkins.last, entry.at < last.at {
-            var i = checkins.count
-            while i > 0, checkins[i - 1].at > entry.at { i -= 1 }
-            checkins.insert(entry, at: i)
-        } else {
-            state = entry.state
-            level = entry.level
-            if let last = checkins.last, entry.at.timeIntervalSince(last.at) < DayData.checkinMergeWindow {
-                checkins[checkins.count - 1] = entry
-            } else {
-                checkins.append(entry)
-            }
-        }
-        if checkins.count > DayData.checkinCap { checkins.removeFirst(checkins.count - DayData.checkinCap) }
+        let entry = CheckIn(at: min(at, now), state: mood, level: level)
+        record(entry)
         return entry
     }
 
-    /// Check-ins in `other` (day.json as another process — a widget — left
-    /// it) that this copy has never seen: not here and not in `known`, the
-    /// ids this copy last read or wrote (so one it refined away or capped
-    /// stays gone). They join by id with the usual rule: time order, and a
-    /// newer one becomes the state. Returns how many joined.
+    internal mutating func record(_ entry: CheckIn) {
+        if let last = checkins.last, entry.stamp < last.stamp {
+            checkins.removeAll { $0.stamp == entry.stamp }
+            checkins.insert(entry, at: checkins.firstIndex { $0.stamp > entry.stamp } ?? checkins.count)
+        } else {
+            state = entry.state
+            level = entry.level
+            if let last = checkins.last, entry.at.timeIntervalSince(last.at) < DayData.checkinMergeWindow { checkins.removeLast() }
+            checkins.append(entry)
+        }
+        capCheckins()
+    }
+
+    /// Check-ins in `other` (day.json as a widget left it) that this copy has
+    /// never seen: not here, and not among `known`, the ones it read or wrote
+    /// before (so one it refined away stays gone). Returns how many joined.
     @discardableResult
-    mutating func mergeCheckins(from other: DayData, known: Set<UUID>) -> Int {
-        let mine = Set(checkins.map(\.id))
-        let theirs = other.checkins.filter { !known.contains($0.id) && !mine.contains($0.id) }
-        for c in theirs.sorted(by: { $0.at < $1.at }) { record(c) }
+    internal mutating func mergeCheckins(from other: DayData, known: Set<Stamp>) -> Int {
+        let mine = Set(checkins.map(\.stamp))
+        let theirs = other.checkins.filter { !known.contains($0.stamp) && !mine.contains($0.stamp) }
+        theirs.sorted { $0.stamp < $1.stamp }.forEach { record($0) }
         return theirs.count
     }
 
-    /// Today's check-ins (oldest first), for the history strip.
+    internal mutating func setCheckins(_ list: [CheckIn]) {
+        var seen = Set<Stamp>()
+        checkins = list.sorted { $0.stamp < $1.stamp }.filter { seen.insert($0.stamp).inserted }
+        capCheckins()
+    }
+
+    private mutating func capCheckins() {
+        if checkins.count > DayData.checkinCap { checkins.removeFirst(checkins.count - DayData.checkinCap) }
+    }
+
+    /// How the person is, as far as anyone knows: the last check-in, while it
+    /// still says something (from today, or a few hours old). Home asks again
+    /// after that, and yesterday evening doesn't colour this morning.
+    func currentCheckIn(now: Date = Date(), calendar: Calendar = .current) -> CheckIn? {
+        checkins.last.flatMap { calendar.isDate($0.at, inSameDayAs: now) || now.timeIntervalSince($0.at) < 6 * 3600 ? $0 : nil }
+    }
+
+    /// Since when it has been like that: the first check-in of the same state in a row.
+    func stateSince(now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard let last = currentCheckIn(now: now, calendar: calendar) else { return nil }
+        return checkins.reversed().prefix { $0.state == last.state && now.timeIntervalSince($0.at) < 24 * 3600 }.last?.at ?? last.at
+    }
+
+    /// One day's check-ins, oldest first.
     func checkins(on date: Date, calendar: Calendar = .current) -> [CheckIn] {
         checkins.filter { calendar.isDate($0.at, inSameDayAs: date) }
     }
 
-    // MARK: A new day
+    // MARK: The minimum day
 
-    /// New day → yesterday's checkmarks don't count any more: tasks are
-    /// unchecked and anchors are upcoming again. Returns true if it rolled.
-    @discardableResult
-    mutating func rollOver(now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        let today = DayData.stamp(now, calendar: calendar)
-        guard dayStamp != today else { return false }
-        dayStamp = today
-        for i in tasks.indices { tasks[i].done = false }
-        for i in anchors.indices { anchors[i].status = .upcoming }
-        return true
+    func isDone(_ task: DayTask, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        task.doneOn == DayName.of(now, zone: calendar.timeZone)
     }
 
-    // MARK: Minimum viable day
+    /// Today's things still open, in order.
+    func openTasks(now: Date = Date(), calendar: Calendar = .current) -> [DayTask] {
+        let today = DayName.of(now, zone: calendar.timeZone)
+        return tasks.filter { $0.doneOn != today }
+    }
 
-    var remainingTasks: Int { tasks.filter { !$0.done }.count }
     var canAddTask: Bool { tasks.count < DayData.taskCap }
 
-    /// Adds a task (trimmed). False when empty or the day already has five.
+    /// Adds a task at the end. nil when it is empty or the day has five.
     @discardableResult
-    mutating func addTask(_ title: String) -> Bool {
-        let t = DayData.clean(title, max: 200)
-        guard !t.isEmpty, canAddTask else { return false }
-        tasks.append(DayTask(title: t))
-        return true
+    mutating func addTask(_ title: String, now: Date = Date()) -> DayTask? {
+        let t = DayText.clean(title, max: DayTask.titleMax)
+        guard !t.isEmpty, canAddTask else { return nil }
+        // Tasks are in the order they were made: a new one goes last even
+        // when this phone's clock is behind the one another was made on.
+        let made = tasks.reduce(Stamp(now)) { Stamp.later($0.date, than: $1.createdAt) }
+        let task = DayTask(title: t, createdAt: made)
+        tasks.append(task)
+        return task
     }
 
-    mutating func removeTask(_ id: String) {
-        tasks.removeAll { $0.id == id }
-    }
-
-    mutating func renameTask(_ id: String, to title: String) {
-        let t = DayData.clean(title, max: 200)
-        guard !t.isEmpty, let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+    mutating func renameTask(_ id: String, to title: String, now: Date = Date()) {
+        let t = DayText.clean(title, max: DayTask.titleMax)
+        guard !t.isEmpty, let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].title != t else { return }
         tasks[i].title = t
+        tasks[i].updatedAt = .later(now, than: tasks[i].updatedAt)
     }
 
-    mutating func toggleTask(_ id: String) {
-        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[i].done.toggle()
+    /// Ticks for today, or takes the tick back.
+    mutating func setTask(_ id: String, done: Bool, now: Date = Date(), calendar: Calendar = .current) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }), isDone(tasks[i], now: now, calendar: calendar) != done else { return }
+        tasks[i].doneOn = done ? DayName.of(now, zone: calendar.timeZone) : nil
+        tasks[i].tickAt = .later(now, than: tasks[i].tickAt)
     }
 
-    mutating func setTask(_ id: String, done: Bool) {
-        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[i].done = done
+    mutating func toggleTask(_ id: String, now: Date = Date(), calendar: Calendar = .current) {
+        guard let t = tasks.first(where: { $0.id == id }) else { return }
+        setTask(id, done: !isDone(t, now: now, calendar: calendar), now: now, calendar: calendar)
+    }
+
+    /// Deletes a task and returns it as it was, for Undo.
+    @discardableResult
+    mutating func removeTask(_ id: String, now: Date = Date()) -> DayTask? {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return nil }
+        let t = tasks.remove(at: i)
+        gone.tasks.append(Tombstone(id: id, createdAt: t.createdAt, updatedAt: t.updatedAt, deletedAt: .later(now, than: t.updatedAt)))
+        DayData.cap(&gone.tasks)
+        return t
+    }
+
+    /// Undo: the task comes back as an edit made now, so it wins over its own
+    /// deletion on every device (§5).
+    mutating func restoreTask(_ task: DayTask, now: Date = Date()) {
+        guard !tasks.contains(where: { $0.id == task.id }) else { return }
+        var t = task
+        let tomb = gone.tasks.first { $0.id == t.id }
+        t.updatedAt = .later(now, than: t.updatedAt, tomb?.updatedAt, tomb?.deletedAt)
+        gone.tasks.removeAll { $0.id == t.id }
+        tasks.append(t)
+        sortTasks()
     }
 
     // MARK: Anchors
 
-    /// Adds or updates an anchor (matched by id). The title is trimmed and
-    /// required; time and window are clamped; the list stays sorted by time.
-    /// A new anchor starts as upcoming; an edit keeps its status.
-    mutating func saveAnchor(_ anchor: DayAnchor) {
-        var a = anchor
-        a.title = DayData.clean(a.title, max: 80)
-        guard !a.title.isEmpty else { return }
-        let sub = DayData.clean(a.subtitle ?? "", max: 200)
-        a.subtitle = sub.isEmpty ? nil : sub
-        a.hour = min(23, max(0, a.hour))
-        a.minute = min(59, max(0, a.minute))
-        a.flexMinutes = min(240, max(0, a.flexMinutes))
-        if let i = anchors.firstIndex(where: { $0.id == a.id }) {
-            a.status = anchors[i].status
-            anchors[i] = a
-        } else {
-            a.status = .upcoming
-            anchors.append(a)
+    /// How an anchor stands today. (Skipping stays on this device: the
+    /// contract has no field for it.)
+    func status(of a: DayAnchor, now: Date = Date(), calendar: Calendar = .current) -> DayAnchor.Status {
+        let today = DayName.of(now, zone: calendar.timeZone)
+        return a.doneOn == today ? .done : skips[a.id] == today ? .skipped : .upcoming
+    }
+
+    /// Adds an anchor (`id` nil) or changes one. nil when the title is empty.
+    /// A tick stays as it is; fields this app doesn't use stay too.
+    @discardableResult
+    mutating func saveAnchor(_ draft: AnchorDraft, id: String? = nil, now: Date = Date()) -> DayAnchor? {
+        let title = DayText.clean(draft.title, max: DayAnchor.titleMax)
+        guard !title.isEmpty else { return nil }
+        let i = id.flatMap { id in anchors.firstIndex { $0.id == id } }
+        if id != nil && i == nil { return nil } // deleted on another device meanwhile
+        var a = i.map { anchors[$0] } ?? DayAnchor(title: title, hour: 0, minute: 0, createdAt: Stamp(now))
+        let before = a
+        a.title = title
+        a.subtitle = DayText.clean(draft.subtitle, max: DayAnchor.subtitleMax)
+        a.hour = min(23, max(0, draft.hour))
+        a.minute = min(59, max(0, draft.minute))
+        a.flexMinutes = min(DayAnchor.flexMax, max(0, draft.flexMinutes))
+        if i == nil || draft.category != before.kind.id {
+            let kind = AnchorCategory.of(draft.category, icon: nil)
+            a.category = kind.id
+            a.extra["icon"] = .string(kind.icon)
         }
+        guard let i else {
+            anchors.append(a)
+            sortAnchors()
+            return a
+        }
+        guard a != before else { return a }
+        a.updatedAt = .later(now, than: before.updatedAt)
+        anchors[i] = a
+        sortAnchors()
+        return a
+    }
+
+    mutating func setAnchor(_ id: String, status: DayAnchor.Status, now: Date = Date(), calendar: Calendar = .current) {
+        guard let i = anchors.firstIndex(where: { $0.id == id }) else { return }
+        let today = DayName.of(now, zone: calendar.timeZone)
+        skips = skips.filter { $0.value == today && $0.key != id }
+        if status == .skipped { skips[id] = today }
+        guard (anchors[i].doneOn == today) != (status == .done) else { return }
+        anchors[i].doneOn = status == .done ? today : nil
+        anchors[i].tickAt = .later(now, than: anchors[i].tickAt)
+    }
+
+    @discardableResult
+    mutating func removeAnchor(_ id: String, now: Date = Date()) -> DayAnchor? {
+        guard let i = anchors.firstIndex(where: { $0.id == id }) else { return nil }
+        let a = anchors.remove(at: i)
+        gone.anchors.append(Tombstone(id: id, createdAt: a.createdAt, updatedAt: a.updatedAt, deletedAt: .later(now, than: a.updatedAt)))
+        DayData.cap(&gone.anchors)
+        return a
+    }
+
+    mutating func restoreAnchor(_ anchor: DayAnchor, now: Date = Date()) {
+        guard !anchors.contains(where: { $0.id == anchor.id }) else { return }
+        var a = anchor
+        let tomb = gone.anchors.first { $0.id == a.id }
+        a.updatedAt = .later(now, than: a.updatedAt, tomb?.updatedAt, tomb?.deletedAt)
+        gone.anchors.removeAll { $0.id == a.id }
+        anchors.append(a)
         sortAnchors()
     }
 
-    mutating func removeAnchor(_ id: String) {
-        anchors.removeAll { $0.id == id }
+    /// Whether an anchor rings on this device.
+    func rings(_ id: String) -> Bool { !silent.contains(id) }
+
+    mutating func setRings(_ id: String, _ on: Bool) {
+        if on { silent.remove(id) } else { silent.insert(id) }
     }
 
-    mutating func setAnchor(_ id: String, status: DayAnchor.Status) {
-        guard let i = anchors.firstIndex(where: { $0.id == id }) else { return }
-        anchors[i].status = status
-    }
-
-    private mutating func sortAnchors() {
-        // Stable: anchors at the same minute keep their order.
-        anchors = anchors.enumerated()
-            .sorted { ($0.element.minuteOfDay, $0.offset) < ($1.element.minuteOfDay, $1.offset) }
-            .map(\.element)
-    }
-
-    /// The next anchor still to come: the first upcoming one (not done or
-    /// skipped) whose window hasn't closed yet. A missed one just drops out —
-    /// no "overdue", no shame.
+    /// The next anchor still to come: not done, not skipped, and its window
+    /// hasn't closed. A missed one just drops out: no "overdue", no shame.
     func nextAnchor(now: Date = Date(), calendar: Calendar = .current) -> DayAnchor? {
-        let nowMin = DayData.minuteOfDay(now, calendar: calendar)
-        return anchors
-            .filter { $0.status == .upcoming && $0.minuteOfDay + $0.flexMinutes >= nowMin }
-            .min { $0.minuteOfDay < $1.minuteOfDay }
+        let minute = DayData.minuteOfDay(now, calendar: calendar)
+        return anchors.first { status(of: $0, now: now, calendar: calendar) == .upcoming && $0.minuteOfDay + $0.flex >= minute }
     }
 
-    /// The upcoming anchors after the next one (widgets' medium size).
+    /// The ones after it (the widget's medium size).
     func anchorsAfterNext(now: Date = Date(), calendar: Calendar = .current, limit: Int = 2) -> [DayAnchor] {
         guard let next = nextAnchor(now: now, calendar: calendar) else { return [] }
-        return Array(anchors.filter { $0.status == .upcoming && $0.minuteOfDay > next.minuteOfDay }.prefix(limit))
+        return Array(anchors.filter { status(of: $0, now: now, calendar: calendar) == .upcoming && $0.minuteOfDay > next.minuteOfDay }
+            .prefix(limit))
     }
 
     static func minuteOfDay(_ date: Date, calendar: Calendar = .current) -> Int {
@@ -200,28 +269,71 @@ public extension DayData {
 
     // MARK: Brain dump
 
-    /// Adds a line at the top (whitespace collapsed). Nil when empty.
+    /// Adds a line at the top. nil when it is empty.
     @discardableResult
     mutating func addDump(_ text: String, now: Date = Date()) -> DumpItem? {
-        let t = DayData.clean(text, max: 2000)
+        let t = DayText.clean(text, max: DumpItem.textMax)
         guard !t.isEmpty else { return nil }
         let item = DumpItem(text: t, at: now)
-        dump.insert(item, at: 0)
-        if dump.count > DayData.dumpCap { dump.removeLast(dump.count - DayData.dumpCap) }
+        dump.append(item)
+        sortDump()
         return item
     }
 
     @discardableResult
-    mutating func removeDump(_ id: String) -> DumpItem? {
+    mutating func removeDump(_ id: String, now: Date = Date()) -> DumpItem? {
         guard let i = dump.firstIndex(where: { $0.id == id }) else { return nil }
-        return dump.remove(at: i)
+        let item = dump.remove(at: i)
+        let t = Stamp(now)
+        gone.dump.append(Tombstone(id: id, createdAt: t, updatedAt: t, deletedAt: t))
+        DayData.cap(&gone.dump)
+        return item
     }
 
-    /// Undo of a delete: the line comes back at the top.
+    /// Undo: the text comes back where it was, under a new id (a dump line's
+    /// deletion is final, §5).
     mutating func restoreDump(_ item: DumpItem) {
-        guard !dump.contains(where: { $0.id == item.id }) else { return }
-        dump.insert(item, at: 0)
+        dump.append(DumpItem(id: DayText.freshID("d"), text: item.text, stamp: item.stamp))
+        sortDump()
+    }
+
+    enum DumpMove: Equatable, Sendable {
+        /// The line is a task now.
+        case moved
+        /// The start of it is a task; the line was too long to fit and stays.
+        case kept
+        /// The minimum day already holds five things.
+        case full
+    }
+
+    /// Moves a dump line to the minimum day. A line longer than a title
+    /// allows keeps its place in the dump, so its end is never lost.
+    mutating func moveDumpToTasks(_ id: String, now: Date = Date()) -> DumpMove {
+        guard let item = dump.first(where: { $0.id == id }) else { return .moved }
+        guard addTask(DayText.shortTitle(item.text, max: DayTask.titleMax), now: now) != nil else { return .full }
+        guard item.text.utf16.count <= DayTask.titleMax else { return .kept }
+        removeDump(id, now: now)
+        return .moved
+    }
+
+    // MARK: Order and caps (the server's, §5 and §6)
+
+    internal mutating func sortAnchors() {
+        anchors.sort { ($0.minuteOfDay, $0.id) < ($1.minuteOfDay, $1.id) }
+    }
+
+    internal mutating func sortTasks() {
+        tasks.sort { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    internal mutating func sortDump() {
+        dump.sort { $0.stamp != $1.stamp ? $0.stamp > $1.stamp : $0.id < $1.id }
         if dump.count > DayData.dumpCap { dump.removeLast(dump.count - DayData.dumpCap) }
+    }
+
+    internal static func cap(_ gone: inout [Tombstone]) {
+        guard gone.count > goneCap else { return }
+        gone = Array(gone.sorted { ($0.deletedAt, $0.id) > ($1.deletedAt, $1.id) }.prefix(goneCap))
     }
 
     // MARK: Sit with me
@@ -231,7 +343,7 @@ public extension DayData {
     mutating func startSit(minutes: Int, label: String = "", taskID: String? = nil, anchorID: String? = nil,
                            now: Date = Date()) -> SitSession {
         let m = max(1, min(240, minutes))
-        let s = SitSession(minutes: m, label: DayData.clean(label, max: 120), taskID: taskID, anchorID: anchorID,
+        let s = SitSession(minutes: m, label: DayText.clean(label, max: 120), taskID: taskID, anchorID: anchorID,
                            startedAt: now, endsAt: now.addingTimeInterval(TimeInterval(m * 60)))
         sit = s
         return s
@@ -259,7 +371,7 @@ public extension DayData {
     /// Saves a note about the finished block (an empty note just clears it).
     mutating func saveSitNote(_ note: String, now: Date = Date()) {
         guard let s = sit else { return }
-        let n = DayData.clean(note, max: 500)
+        let n = DayText.clean(note, max: 500)
         if !n.isEmpty {
             sitNotes.insert(SitNote(minutes: s.minutesSpent, label: s.label, note: n, at: now), at: 0)
             if sitNotes.count > DayData.sitNotesCap { sitNotes.removeLast(sitNotes.count - DayData.sitNotesCap) }
@@ -291,14 +403,6 @@ public extension DayData {
             return .checkInAsked
         }
         return nil
-    }
-
-    // MARK: -
-
-    /// Whitespace collapsed to single spaces, trimmed, at most `max` characters.
-    static func clean(_ text: String, max: Int) -> String {
-        let collapsed = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return String(collapsed.prefix(max))
     }
 }
 
