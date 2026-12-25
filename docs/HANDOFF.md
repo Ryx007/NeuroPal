@@ -12,12 +12,91 @@
 > §0 added 2026-10-23 for the v2 platform branch, round 2 on 2026-10-24,
 > round 3 (native iOS + iPadOS app, web app) on 2026-10-29; the owner's
 > priority (Android + web first, native iOS last) on 2026-10-31; round 4
-> (day sync, Flutter catches up, study tools) on 2026-11-19._
+> (day sync, Flutter catches up, study tools) on 2026-11-19; round 5 (a review
+> of everything, one new reader for every app, a calmer design) on 2026-12-25._
 > _Author: Claude (Opus/Sonnet/Fable across the session), owner "Ryx"._
 
 ---
 
-## 0. v2 PLATFORM BUILD-OUT (branches `v2-platform` → `v3-apple-web` → `v4-android-web`, 2026-10-23…11-19) — read first
+## 0. v2 PLATFORM BUILD-OUT (branches `v2-platform` → `v3-apple-web` → `v4-android-web` → `v5-reader`, 2026-10-23…12-25) — read first
+
+### Round 5 (2026-12-25): a review of everything, one reader for every app, a calmer design — branch `v5-reader`, PR #5
+
+The owner asked for a thorough review for bugs and vulnerabilities, then for
+better responsiveness and functionality, a reader that works like Google Play
+Books, iOS and web **urgently**, and a better design. Six independent
+reviewers read all code first (about 165 findings, 30 of them high); then one
+builder per app. Branch stacked on `v4-android-web` (draft PR #5).
+
+**Three documents rule this round; read them before touching an app:**
+`docs/READER-UX.md` (what the reader does, and every shared rule),
+`docs/DESIGN.md` (how everything looks: "quiet until you need it"), and the
+comment at the top of `packages/reader/page/host.js` (the reading page's
+commands and events). Play Books is the model for how the reader *works*,
+never for how it looks.
+
+**The reader is one page for all apps** (`packages/reader`):
+- `page/` is the reading surface: a host page with one sandboxed frame per
+  chapter, CSS columns for real pages, the CSS Highlight API, KaTeX. The web
+  app mounts `host.js`; the phones load `native.html` in a web view and speak
+  JSON with it. Books can't run code, call home or replace their page.
+- `src/` holds the rules without a page: `index.js` (positions, page numbers,
+  time left, marks, search), `text.js` (a text document's words, paragraphs,
+  sentences, equations, parts), `place.js` (who owns the reading place),
+  `epub-words.js` (a chapter's words when there is no web view: with the
+  screen off Android gives a web view neither timers nor commands).
+- Ports: Dart (`neuropal-flutter/lib/reader/core/`), Swift (`NPReading`). They
+  are proven against `fixtures/*.json`. After any change:
+  `node packages/reader/scripts/sync.js`, then the ports' tests.
+- **One word is one number everywhere**: in text documents an equation is one
+  word; in EPUBs `chapter × 1 000 000 + word`, and a picture, drawing or
+  equation is one word. Places, marks, search hits and the voice all use it.
+- **The place has one owner per app** and `place.js` decides: a failed request,
+  another device, a look at an original page or a search never lose it. The
+  server keeps the newest (`at`), not the last one to arrive.
+- Tests in real browsers: `packages/reader/e2e` (Chrome, WebKit, Firefox).
+
+**Crisis check:** `packages/care` holds the patterns, the answer and the help
+lines for the server and all apps (sync script, 300+ sentences as tests).
+
+**Server** (details: BRAIN §4): marks that sync, covers, search in EPUBs,
+"Catch me up" made only from the text before the page, deleting an account.
+One ingest per document at a time; cutting and anchoring run in the child
+process; deleted things are really gone after 30 days (`services/purge.js`).
+
+**Built on GitHub, no machine needed:** `.github/workflows/ios-native.yml`
+(simulator build, tests, pictures of every screen on an iPhone and an iPad,
+an unsigned `.ipa`) and `.github/workflows/android.yml` (both APKs, signed
+with the test keys). Find them under Actions → the run → Artifacts.
+
+**Hosting:** the web app is a static site with its own small server
+(`neuropal-platform/scripts/serve.mjs`, content policy in `csp.mjs`), run by
+the compose service `web` and published as `app.ryx007.work` by the same
+tunnel. `deploy/vps/update-web.sh` builds it on the server in a container that
+can use at most 900 MB, keeps the last versions and can go back (`--back`).
+
+**Traps from round 5 (don't re-derive):**
+- The Next.js build takes 1.1 GB with Turbopack and 0.6 GB with webpack; the
+  web app builds with `next build --webpack` everywhere because of the VPS.
+- WebKit (iPhone, iPad, Safari): in columns it only repaints behind a range
+  that is taken out of a `Highlight`, not behind one that is replaced or
+  deleted (`paint()` keeps one per name). And a style sheet's `@font-face`
+  that is loading while any style changes is dropped for good: type is added
+  as `FontFace` objects (`facesIn()`).
+- Chrome and WebKit write `<svg:svg>` with its prefix into HTML, where it is an
+  unknown element; `cleanBook()` takes the prefix off.
+- KaTeX may reach the page at any moment, also before the first frame is
+  loaded.
+- `swift test` on Linux: tests that open a `URLSession` never finish; they run
+  only on the Mac. `timeout` doesn't stop swift's test runner.
+- GitHub's Macs: two simulators on one machine hang; one per job, every
+  `simctl` call with a time limit (`neuropal-ios/scripts/ci-shots.sh`).
+- A wrong password when deleting an account is a 403 on purpose: the apps read
+  a 401 as "signed out".
+- Android test builds are signed with keys in the repository (Expo: React
+  Native's template key; Flutter: `android/app/debug.keystore` since this
+  round, so NeuroPal F has to be uninstalled once). A store version needs its
+  own keys.
 
 ### Round 4 (2026-11-19): day sync everywhere, the Flutter app catches up, study tools — branch `v4-android-web`, PR #4
 
@@ -105,11 +184,6 @@ reviews (server, Expo + web, Flutter) and fix passes for every finding.
 - CI's Expo job sets `EXPO_PUBLIC_USE_MOCK=true` for the whole job (for the
   bundles), so `npm test` sees it too: tests of the real-server path must
   set the flag themselves before importing `network.js`.
-- The two Android apps have different debug signing keys (Expo: the React
-  Native template's `android/app/debug.keystore`; Flutter:
-  `~/.android/debug.keystore` of the build machine). Each stays the same
-  across builds, so updates install in place; a new build machine for
-  Flutter means uninstalling first.
 
 ### Round 3 (2026-10-29): native iPhone + iPad app and the web app — branch `v3-apple-web`, PR #3
 
@@ -569,8 +643,8 @@ parity table, milestones). What exists on the branch:
   landing (WebGL hero), `/learn` + the two-source interference lesson,
   `/appearance` (Make it yours on the web, saves to the server), `/sign-in`,
   `/privacy`. Typed token layer: `src/lib/appearance.ts`. QA: `npm run
-  serve`, then `npm run qa:shots` / `qa:axe` (needs `npx playwright install
-  chromium` once).
+  serve`, then the checks in `scripts/qa/` (since round 5 `web-shell.mjs`'s
+  "fit" part takes the pictures and runs axe; see the folder's README).
 - **iOS extras:** WidgetKit extension in `neuropal-flutter/ios/NeuroPalWidget/`
   (check-in widget with App Intents, resume-reading widget, focus Live
   Activity), wired by `ios/scripts/add_widget_target.rb`; the app side is
