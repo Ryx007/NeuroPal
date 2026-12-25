@@ -753,6 +753,21 @@ test("in a browser on the server's own address a book's address is still a whole
   assert.equal(net.whole("http://np.test/api/x", undefined), "http://np.test/api/x");
 });
 
+test("a note that is being typed is written down when the app goes to the background", async () => {
+  const { s } = await openAs("text");
+  select(s, 3, 5);
+  s.editNote();
+  const { mark } = s.state.selection;
+  const end = s.typing(() => s.saveNote(mark, "half a tho"));
+  AppState.emit("background");
+  await settle();
+  assert.equal(s.marks.all.find((a) => a.id === mark).note, "half a tho");
+  assert.ok(server.requests.some((r) => r.url.endsWith("annotations/sync") && JSON.stringify(r.body).includes("half a tho")), "and sent");
+  AppState.emit("active");
+  end();
+  s.stop();
+});
+
 test("a book's style sheet from anywhere costs nothing, and its files are found", async () => {
   const { filesIn } = await import("../src/reader/bookFiles.js");
   for (const css of [`@import x${" ".repeat(200000)}`, "@import x ".repeat(20000), `url(${" ".repeat(200000)}`, "url( ".repeat(40000)]) {

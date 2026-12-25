@@ -500,6 +500,23 @@ void main() {
       expect(d.session.phase.value, ReadingPhase.open);
     });
 
+    test('read on elsewhere meanwhile: this phone\'s place waits until it is opened', () async {
+      final d = await read(textId);
+      library.online = false;
+      d.page.turn(1);
+      d.session.close();
+      await settle();
+      library.online = true;
+      stoodAt(textId, {'progress': 0.8, 'lastWordIndex': 500}, '2026-01-01T10:00:00.000Z');
+      final later = await library.services();
+      await Outbox(later, isOpen: (_) => false).send();
+      expect(library.sent, isEmpty);
+      final again = await read(textId, on: later);
+      await settle();
+      expect(again.session.position.value, 40);
+      expect(again.session.back.value, 500);
+    });
+
     test('a place from then is sent when the server is back', () async {
       final d = await read(textId);
       library.online = false;

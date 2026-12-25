@@ -137,6 +137,32 @@ void main() {
     });
   });
 
+  test('the connection comes back: the server is asked before anything is written over', () {
+    fakeAsync((async) {
+      final desk = Desk(async);
+      final place = desk.open();
+      place.move(100);
+      async.elapse(const Duration(seconds: 3));
+      expect(desk.server.sent, hasLength(1));
+      desk.server.reachable = false;
+      place.move(200);
+      async.elapse(const Duration(seconds: 3));
+      // Read on on the laptop meanwhile, before this phone's last page.
+      desk.server.session = {
+        'progress': 0.5,
+        'lastWordIndex': 5000,
+        'positionAt': readerStamp(desk.start.add(const Duration(seconds: 2))),
+        'lastOpenedAt': readerStamp(desk.start.add(const Duration(seconds: 2))),
+      };
+      desk.server.reachable = true;
+      async.elapse(const Duration(seconds: 30));
+      expect(place.state.position, 200);
+      expect(place.state.back, 5000, reason: 'the other place is a tap away');
+      expect(desk.server.sent.last['lastWordIndex'], 200);
+      place.close();
+    });
+  });
+
   test('what was only loaded is never sent', () {
     fakeAsync((async) {
       final desk = Desk(async);

@@ -29,6 +29,8 @@ class SavedPlace {
     required this.position,
     required this.at,
     required this.unsent,
+    this.heard,
+    this.epub = false,
     this.chapter = '',
     this.body = const {},
   });
@@ -43,6 +45,8 @@ class SavedPlace {
       position: position,
       at: at,
       unsent: json['unsent'] == true,
+      heard: json['heard'] is String ? json['heard']! as String : null,
+      epub: json['epub'] == true,
       chapter: json['chapter'] is String ? json['chapter']! as String : '',
       body: body is Map ? body.cast<String, Object?>() : const {},
     );
@@ -54,6 +58,12 @@ class SavedPlace {
   /// The server hasn't heard of it yet.
   final bool unsent;
 
+  /// The stamp of the server's place this phone had last heard of then.
+  final String? heard;
+
+  /// The position is a chapter and a word in it.
+  final bool epub;
+
   /// The chapter it is in, for "Continue reading".
   final String chapter;
 
@@ -64,6 +74,8 @@ class SavedPlace {
     position: position,
     at: at,
     unsent: false,
+    heard: at,
+    epub: epub,
     chapter: chapter,
     body: body,
   );
@@ -72,6 +84,8 @@ class SavedPlace {
     'position': position,
     'at': at,
     'unsent': unsent,
+    if (heard != null) 'heard': heard,
+    if (epub) 'epub': true,
     'chapter': chapter,
     'body': body,
   };

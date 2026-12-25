@@ -8,6 +8,7 @@ import '../data/backend.dart';
 import '../data/shelf.dart';
 import '../services.dart';
 import 'core/reader_core.dart';
+import 'core/reader_place.dart';
 import 'marks.dart';
 
 class Outbox {
@@ -47,8 +48,15 @@ class Outbox {
       for (final id in waiting.places) {
         final place = await shelf.place(id);
         if (place == null || isOpen(id)) continue;
-        // `at` says when: a newer place from another device stays.
         await _unlessGone(shelf, id, () async {
+          // Read on elsewhere while this phone was offline: it waits until the
+          // document is opened, where the person sees both places.
+          final there = placeFromSession(
+            await source.getProgress(id),
+            epub: place.epub,
+          );
+          final mine = ReaderPlace(place.position, place.at);
+          if (!placeMayGo(mine, place.heard, there)) return;
           await source.saveProgress(id, {...place.body, 'at': place.at});
           await shelf.savePlace(id, place.asSent());
         });
@@ -74,7 +82,8 @@ class Outbox {
     }
   }
 
-  /// A document that was deleted elsewhere has nobody to tell.
+  /// A document that was deleted elsewhere has nobody to tell, and one that the
+  /// server doesn't take doesn't hold up the others.
   Future<void> _unlessGone(
     Shelf shelf,
     String id,
@@ -83,8 +92,8 @@ class Outbox {
     try {
       await send();
     } on ApiException catch (e) {
-      if (e.status != 404) rethrow;
-      await shelf.forget(id);
+      if (e.status == 404) return shelf.forget(id);
+      if (e.unreachable || e.status == 401) rethrow;
     }
   }
 }

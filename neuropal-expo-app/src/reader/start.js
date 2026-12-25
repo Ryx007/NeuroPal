@@ -26,25 +26,33 @@ async function sendAll(same) {
   const gone = (error) => {
     if (error.status !== 404) throw error;
   };
-  for (const p of places) {
-    if (openNow()?.id === p.id) continue;
+  // What the server doesn't take doesn't hold up the others; without an answer
+  // none of them can go.
+  const each = async (list, send) => {
+    for (const one of list) {
+      if (openNow()?.id === one.id) continue;
+      try {
+        await send(one);
+      } catch (error) {
+        if (error.offline || error.status === 401 || !(error.status > 0)) throw error;
+      }
+      if (!same()) return;
+    }
+  };
+  await each(places, async (p) => {
     if (p.body) {
       // Read on elsewhere while this phone was offline: it waits until the
       // document is opened, where the person sees both places.
       const there = await getProgress(p.id).catch(gone);
-      if (!same()) return;
-      if (there && !placeMayGo(p, placeFromSession(there, p.kind, packPosition))) continue;
+      if (!same() || (there && !placeMayGo(p, placeFromSession(there, p.kind, packPosition)))) return;
       if (there !== undefined) await saveProgress(p.id, { ...p.body, at: p.at }).catch(gone);
     }
-    if (!same()) return;
-    await savePlace({ ...p, unsent: false, heard: p.at });
-  }
-  for (const m of marks) {
-    if (openNow()?.id === m.id) continue;
+    if (same()) await savePlace({ ...p, unsent: false, heard: p.at });
+  });
+  await each(marks, async (m) => {
     const r = await exchange(m.id, m.items, new Set(m.dirty)).catch(gone);
-    if (!same()) return;
-    await saveMarks({ id: m.id, items: r ? mergeAnnotations(m.items, r.answer) : m.items, dirty: [] });
-  }
+    if (same()) await saveMarks({ id: m.id, items: r ? mergeAnnotations(m.items, r.answer) : m.items, dirty: [] });
+  });
 }
 
 export const sendUnsent = oneAtATime((same) => sendAll(same).catch(() => {})); // no connection still: the next time

@@ -437,9 +437,28 @@ class _NotePanelState extends State<NotePanel> {
     text: _mark?.note ?? '',
   );
   bool _removed = false;
+  Timer? _soon;
+
+  // Kept while typing, and at once when the app goes to the background.
+  void _save() {
+    _soon?.cancel();
+    if (!_removed) widget.session.saveNote(widget.mark, _note.text);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.draft = _save;
+    _note.addListener(() {
+      _soon?.cancel();
+      _soon = Timer(const Duration(milliseconds: 800), _save);
+    });
+  }
 
   @override
   void dispose() {
+    _soon?.cancel();
+    if (widget.session.draft == _save) widget.session.draft = null;
     // Closed with Back or beside it: what was written stays all the same.
     if (!_removed) {
       final note = _note.text;

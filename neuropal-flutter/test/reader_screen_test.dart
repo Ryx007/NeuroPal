@@ -123,7 +123,14 @@ void main() {
     d.page.emit('mark', {'id': a.id, 'box': {'left': 40, 'top': 300, 'right': 200, 'bottom': 330}});
     await d.settle();
     await d.tap(find.text('Note'));
+    await tester.enterText(find.byType(TextField), 'Compare w');
+    // The app goes to the background in the middle of it, or nobody types on.
+    d.r.hidden();
+    expect(d.r.markList.value.single.note, 'Compare w');
+    d.r.returned();
     await tester.enterText(find.byType(TextField), 'Compare with 2013');
+    await tester.pump(const Duration(seconds: 1));
+    expect(d.r.markList.value.single.note, 'Compare with 2013');
     // Closed with Back: what was written stays.
     await d.back();
     expect(d.r.markList.value.single.note, 'Compare with 2013');

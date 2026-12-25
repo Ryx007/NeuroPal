@@ -21,6 +21,7 @@ void main() {
     'position': s.position,
     'at': s.at,
     'known': s.known,
+    'heard': s.heard,
     'unsent': s.unsent,
     'moved': s.moved,
     'go': s.go,
@@ -36,7 +37,11 @@ void main() {
       for (final e in run.cast<Json>()) {
         final sent = e['sent'] as Json?;
         s = switch (e['do']) {
-          'open' => PlaceState.open(place(e['device'])),
+          'open' => PlaceState.open(
+            place(e['device']),
+            heard: (e['device'] as Json?)?['heard'] as String?,
+            unsent: (e['device'] as Json?)?['unsent'] == true,
+          ),
           'known' => s.learned(place(e['server'])),
           'moved' => s.movedTo(
             e['position'] as int,
@@ -74,6 +79,18 @@ void main() {
   });
 
   test("the server's numbers", () {
+    for (final c in (cases['mayGo'] as List).cast<Json>()) {
+      final kept = c['kept'] as Json;
+      expect(
+        placeMayGo(
+          place(kept)!,
+          kept['heard'] as String?,
+          (c['server'] as Json?)?['at'] == null ? null : place(c['server']),
+        ),
+        c['out'],
+        reason: '$c',
+      );
+    }
     for (final c in (cases['sessions'] as List).cast<Json>()) {
       final p = placeFromSession(c['session'], epub: c['kind'] == 'epub');
       expect(

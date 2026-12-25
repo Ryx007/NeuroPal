@@ -30,6 +30,7 @@ class PlaceState {
     required this.position,
     required this.at,
     required this.known,
+    this.heard,
     this.unsent = false,
     this.moved = false,
     this.go = false,
@@ -38,11 +39,18 @@ class PlaceState {
     this.seconds = 0,
   });
 
-  /// The document is being opened. [device]: the place kept on this phone.
-  factory PlaceState.open(ReaderPlace? device) => PlaceState(
+  /// The document is being opened. [device]: the place kept on this phone,
+  /// with what this phone had [heard] of then, and whether it is [unsent].
+  factory PlaceState.open(
+    ReaderPlace? device, {
+    String? heard,
+    bool unsent = false,
+  }) => PlaceState(
     position: device?.position ?? 0,
     at: device?.at,
     known: device != null,
+    heard: heard,
+    unsent: unsent,
   );
 
   final int position;
@@ -50,6 +58,9 @@ class PlaceState {
 
   /// Does anybody (this phone, the server) know where the person was?
   final bool known;
+
+  /// The stamp of the server's place this phone last heard of.
+  final String? heard;
 
   /// The place still has to go to the server.
   final bool unsent;
@@ -74,6 +85,7 @@ class PlaceState {
     int? position,
     String? at,
     bool? known,
+    String? heard,
     bool? unsent,
     bool? moved,
     bool? go,
@@ -84,6 +96,7 @@ class PlaceState {
     position: position ?? this.position,
     at: at ?? this.at,
     known: known ?? this.known,
+    heard: heard ?? this.heard,
     unsent: unsent ?? this.unsent,
     moved: moved ?? this.moved,
     go: go ?? this.go,
@@ -102,6 +115,7 @@ class PlaceState {
     if (mine == null) {
       return _with(
         known: true,
+        heard: server.at,
         position: server.position,
         at: server.at,
         go: server.position != position,
@@ -109,14 +123,20 @@ class PlaceState {
     }
     final newer = newerPlace(ReaderPlace(position, mine), server)!;
     if (newer.at == mine && newer.position == position) {
+      // Read somewhere else since this phone last heard of it: this place
+      // stands, that one is a tap away.
+      final missed = _missed(position, mine, heard, server);
       return _with(
         known: true,
+        heard: server.at,
         unsent: unsent || server.at != mine || server.position != position,
+        back: missed ? (to: server.position) : null,
       );
     }
     final elsewhere = server.position != position;
     return _with(
       known: true,
+      heard: server.at,
       position: server.position,
       at: server.at,
       unsent: false,
@@ -155,10 +175,7 @@ class PlaceState {
 
   /// The way back was used, or closed.
   PlaceState backDone() => _with(back: (to: null), settled: 3);
-  PlaceState backTo(int position) => _with(back: (to: position));
-
-  /// This phone's place never reached the server the last time.
-  PlaceState stillUnsent() => _with(unsent: true);
+  PlaceState withoutBack() => _with(back: (to: null));
 
   /// What the server should be told, or null when there is nothing: never a
   /// place nobody knows, never one that only was loaded.
@@ -177,6 +194,7 @@ class PlaceState {
     final same = body.at != null && at == body.at && position == body.position;
     final left = _with(
       seconds: math.max(0, seconds - body.seconds),
+      heard: answer?.at ?? body.at,
       unsent: same ? false : null,
     );
     final mine = at;
@@ -185,6 +203,18 @@ class PlaceState {
         : left;
   }
 }
+
+/// Read somewhere else since this phone last heard of it, without a word about
+/// it here.
+bool _missed(int position, String at, String? heard, ReaderPlace server) =>
+    server.position != position &&
+    server.at != at &&
+    (heard == null || server.at.compareTo(heard) > 0);
+
+/// May a place that was kept here go to the server while its document is
+/// closed? Not over one from another device that the person hasn't seen here.
+bool placeMayGo(ReaderPlace kept, String? heard, ReaderPlace? server) =>
+    server == null || !_missed(kept.position, kept.at, heard, server);
 
 /// `GET`/`PATCH …/progress` → a place, or null when it was never opened. An
 /// EPUB's is a chapter and a word in it.

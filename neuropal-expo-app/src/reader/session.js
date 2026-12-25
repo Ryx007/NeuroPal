@@ -823,6 +823,7 @@ class ReaderSession {
 
   /** To the background, or closing. */
   leaving() {
+    this.draft?.();
     if (!this.state.book) return;
     this.keepPlace();
     this.sendPlace();
@@ -984,6 +985,14 @@ class ReaderSession {
   openNote(id) {
     const a = this.state.marks.find((x) => x.id === id);
     if (a) this.set({ selection: { start: a.wordStart, end: a.wordEnd, text: a.excerpt, box: null, mark: id }, panel: "note" });
+  }
+  /** A note is being typed: `save` writes it down before the app goes to the background. Answers the end of it, which saves too. */
+  typing(save) {
+    this.draft = save;
+    return () => {
+      save();
+      if (this.draft === save) this.draft = null;
+    };
   }
   saveNote(id, note) {
     const a = this.marks.all.find((x) => x.id === id);

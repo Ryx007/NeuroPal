@@ -85,6 +85,7 @@ class ReaderSession implements SpokenDocument {
       epub: document.isEpub,
       describe: _facts,
       onServerPlace: _adopt,
+      near: (a, b) => a == b || (book.value?.apart(a, b) ?? 301) <= 300,
       clock: services.clock,
     );
     _player = TtsPlayer(services.engine, pace: services.voicePace)
@@ -215,6 +216,7 @@ class ReaderSession implements SpokenDocument {
   /// The document is closed: its place and marks go, the voice stops.
   void close() {
     if (_closed) return;
+    draft?.call();
     _read(sign: false);
     if (voice.value.on) stopVoice();
     _closed = true;
@@ -240,6 +242,7 @@ class ReaderSession implements SpokenDocument {
 
   /// The app goes to the background: a phone may stop it any moment.
   void hidden() {
+    draft?.call();
     _hidden = true;
     _read(sign: false);
     place.leave();
@@ -504,8 +507,9 @@ class ReaderSession implements SpokenDocument {
     _shown = null;
     position.value = at;
     page.value = (first: at, last: at, atStart: false, atEnd: false);
-    back.value = place.state.back;
     book.value = found;
+    place.dropNearBack();
+    back.value = place.state.back;
     problem.value = null;
     phase.value = ReadingPhase.open;
     _repair();
@@ -1243,6 +1247,10 @@ class ReaderSession implements SpokenDocument {
   }
 
   Annotation? markOf(String id) => _mark(id);
+
+  /// Writes down a note that is being typed, before the app goes to the
+  /// background or the document closes (NotePanel sets it).
+  VoidCallback? draft;
 
   void saveNote(String id, String note) {
     final a = _mark(id);

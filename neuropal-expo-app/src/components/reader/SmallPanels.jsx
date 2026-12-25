@@ -162,10 +162,14 @@ export function NotePanel() {
   // One highlight until it closes, also while the sheet slides away.
   const [{ mark, text: quote }] = useState(r.state.selection);
   const [note, setNote] = useState(() => r.state.marks.find((a) => a.id === mark)?.note ?? "");
-  // Closing keeps what was typed, whichever way it closes.
+  // Kept while typing, and at once when this closes or the app goes to the background.
   const latest = useRef(note);
   latest.current = note;
-  useEffect(() => () => r.saveNote(mark, latest.current), [r, mark]);
+  useEffect(() => {
+    const t = setTimeout(() => r.saveNote(mark, note), 800);
+    return () => clearTimeout(t);
+  }, [r, mark, note]);
+  useEffect(() => r.typing(() => r.saveNote(mark, latest.current)), [r, mark]);
   return (
     <View style={{ gap: 16 }}>
       <T as="note" numberOfLines={4} style={{ paddingLeft: 12, borderLeftWidth: 3, borderLeftColor: palette.control }}>

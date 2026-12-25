@@ -32,6 +32,7 @@ class PlaceKeeper {
     required this.epub,
     required this.describe,
     required this.onServerPlace,
+    this.near = _same,
     DateTime Function()? clock,
   }) : _now = clock ?? DateTime.now;
 
@@ -48,6 +49,10 @@ class PlaceKeeper {
 
   /// The server has answered: `state.go` when another device read on.
   final void Function() onServerPlace;
+
+  /// A few lines apart is no other place to go back to.
+  final bool Function(int a, int b) near;
+  static bool _same(int a, int b) => a == b;
   final DateTime Function() _now;
 
   PlaceState state = PlaceState.open(null);
@@ -71,8 +76,11 @@ class PlaceKeeper {
   Future<void> load() async {
     final saved = await shelf?.place(id);
     if (saved == null || state.moved) return;
-    state = PlaceState.open(ReaderPlace(saved.position, saved.at));
-    if (saved.unsent) state = state.stillUnsent();
+    state = PlaceState.open(
+      ReaderPlace(saved.position, saved.at),
+      heard: saved.heard,
+      unsent: saved.unsent,
+    );
   }
 
   /// Where does the server think the person is? On opening and on every
@@ -101,18 +109,20 @@ class PlaceKeeper {
     if (session is Map && session['lastOpenedAt'] is String) {
       lastReadAt ??= session['lastOpenedAt'] as String;
     }
-    final server = placeFromSession(session, epub: epub);
-    final before = state;
-    final late = !answered && before.moved;
     answered = true;
-    state = before.learned(server);
-    // It came late and the person has moved on: their place stands, and the
-    // one the server had is a tap away.
-    if (late && !state.go && server != null && server.position != before.position) {
-      state = state.backTo(server.position);
-    }
+    state = state.learned(placeFromSession(session, epub: epub));
+    dropNearBack();
     onServerPlace();
     if (state.unsent) unawaited(send());
+  }
+
+  /// (Again when the document's text is here: before, nobody can say what is
+  /// near.)
+  void dropNearBack() {
+    final back = state.back;
+    if (back != null && !state.go && near(back, state.position)) {
+      state = state.withoutBack();
+    }
   }
 
   /// The person or the voice is somewhere else now.
@@ -156,6 +166,8 @@ class PlaceKeeper {
           position: state.position,
           at: at,
           unsent: source != null && state.unsent,
+          heard: state.heard,
+          epub: epub,
           chapter: facts.chapter,
           body: _body(facts),
         ),
@@ -187,11 +199,14 @@ class PlaceKeeper {
       keep();
       if (!_closed && state.go) onServerPlace();
     } on ApiException {
-      // It is kept on this phone; again when there is quiet.
+      // It is kept on this phone. When the server is there again it is asked
+      // first: somebody may have read on elsewhere meanwhile. ask() sends then.
       if (_closed) return;
-      _soon = Timer(
+      answered = false;
+      _askAgain?.cancel();
+      _askAgain = Timer(
         Duration(seconds: math.min(120, 5 << math.min(_fails++, 5))),
-        () => unawaited(send()),
+        () => unawaited(ask()),
       );
     }
   }
