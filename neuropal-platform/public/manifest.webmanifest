@@ -1,0 +1,21 @@
+{
+  "name": "NeuroPal",
+  "short_name": "NeuroPal",
+  "description": "Read papers and books aloud with the spoken word marked, ask about them, and get help with the day.",
+  "id": "app/",
+  "start_url": "app/",
+  "scope": "app/",
+  "display": "standalone",
+  "background_color": "#141416",
+  "theme_color": "#141416",
+  "categories": ["education", "books", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Library", "url": "app/library/" },
+    { "name": "Calming steps", "url": "app/calm/" }
+  ]
+}

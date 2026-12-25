@@ -164,7 +164,7 @@ struct ServerAddressTests {
         ("http://100.128.0.1", .insecure),
         ("http://100.63.255.255", .insecure),
         ("http://192.169.0.1", .insecure),
-        ("http://ryx-mac-mini.tail73ed8.ts.net", .insecure),
+        ("http://mac-mini.tail1.ts.net", .insecure),
         ("ftp://api.ryx007.work", .unsupportedScheme("ftp")),
         ("https://", .invalid),
         ("https://exa mple.org", .invalid),
@@ -210,12 +210,11 @@ struct ServerAddressTests {
     func escapedServerPathsBuildRequests(_ address: String) throws {
         guard let host = try? ServerAddress.parse(address) else { return } // refused: never saved, never used
         let api = HTTPNeuroPalAPI(host: host, token: "t")
-        let page = api.pageImageURL(documentID: "a b/c", page: 2, ticket: "x y")
-        #expect(page.absoluteString.hasPrefix(host.absoluteString + "/api/documents/a%20b%2Fc/page/2"), "\(page)")
-        #expect(URLComponents(url: page, resolvingAgainstBaseURL: false)?.percentEncodedQuery == "t=x%20y")
+        let page = try api.request("GET", "/documents/\(HTTPNeuroPalAPI.segment("a b/c"))/page/2", query: [URLQueryItem(name: "t", value: "x y")]).url
+        #expect(page?.absoluteString == host.absoluteString + "/api/documents/a%20b%2Fc/page/2?t=x%20y")
         let r = try api.request("GET", "/documents")
         #expect(r.url?.absoluteString == host.absoluteString + "/api/documents")
-        #expect(api.epubBaseURL(documentID: "d", ticket: nil).absoluteString == host.absoluteString + "/api/documents/d/epub/")
+        #expect(api.epubFolder(documentID: "d", of: "ch1.xhtml", ticket: nil).absoluteString == host.absoluteString + "/api/documents/d/epub/")
     }
 
     @Test func pathsAreAlwaysValidlyEncoded() {
@@ -308,9 +307,32 @@ struct DeepLinkTests {
         nav.open(.pal(.sit))
         #expect(nav.palOpen && nav.palTool == .sit)
         nav.open(.calm)
-        #expect(nav.calmOpen && !nav.palOpen)
+        #expect(nav.calmOpen && nav.palOpen, "over what is open, which stays underneath")
         nav.open(.tab(.settings))
         #expect(nav.tab == .settings)
+    }
+
+    @MainActor
+    @Test func calmInTheBarOpensTheStepsAndLeavesYouWhereYouWere() async {
+        let nav = AppNavigator()
+        nav.tab = .library
+        nav.tab = .calm
+        #expect(nav.calmOpen)
+        while nav.tab == .calm { await Task.yield() }
+        #expect(nav.tab == .library)
+        #expect(NPTab.allCases.last == .calm, "always the last one")
+    }
+
+    @MainActor
+    @Test func listenStartsOnceAndOnlyWhenAsked() {
+        let nav = AppNavigator()
+        nav.open(.listen(documentID: "d"))
+        #expect(nav.tab == .library && nav.openDocumentID == "d")
+        let (first, second) = (nav.takeListen(), nav.takeListen())
+        #expect(first && !second)
+        nav.open(.listen(documentID: "d"))
+        nav.open(.reader(documentID: "e"))
+        #expect(!nav.takeListen())
     }
 }
 
@@ -333,10 +355,36 @@ struct AccountTracesTests {
         #expect(left == Set(others))
     }
 
-    @Test func theSharedFilesAreTheReadingPositionAndPalsChat() {
-        #expect(AccountTraces.sharedFiles.contains(ReadingSnapshot.fileName))
-        #expect(AccountTraces.sharedFiles.contains("pal-chat.json"))
-        // The day stays: it's the person's, not the account's.
-        #expect(!AccountTraces.sharedFiles.contains("day.json"))
+    /// (Pal's chat goes with DayStore.clearChat, tested on its real file in NPDayTests.)
+    @Test func theReadingPositionGoesTheDayStays() throws {
+        let (reading, day) = (SharedContainer.url(ReadingSnapshot.fileName), SharedContainer.url("day.json"))
+        // On a Mac an App Group's folder is only there once something made it.
+        try FileManager.default.createDirectory(at: SharedContainer.directory, withIntermediateDirectories: true)
+        let hadDay = FileManager.default.fileExists(atPath: day.path)
+        ReadingSnapshot(documentID: "d", title: "A private title", progress: 0.4).save()
+        if !hadDay { try Data("{}".utf8).write(to: day) }
+        defer { if !hadDay { try? FileManager.default.removeItem(at: day) } }
+
+        #expect(FileManager.default.fileExists(atPath: reading.path))
+
+        AccountTraces.remove()
+
+        #expect(!FileManager.default.fileExists(atPath: reading.path))
+        #expect(FileManager.default.fileExists(atPath: day.path), "it's the person's, not the account's")
     }
+}
+
+@Test func returnAfterTheLastWordIsNotALineBreak() {
+    #expect(ReturnKey.pressed("call the lab", "call the lab\n") == "call the lab")
+    #expect(ReturnKey.pressed("", "\n") == "")
+    // The keyboard's correction comes with it.
+    #expect(ReturnKey.pressed("call the lsb", "call the lab\n") == "call the lab")
+    #expect(ReturnKey.pressed("I think alot", "I think a lot\n") == "I think a lot")
+    #expect(ReturnKey.pressed("one\ntwo", "one\ntwo\n") == "one\ntwo")
+    // Something typed, a line break in the middle, one that a deletion laid bare, a paste.
+    #expect(ReturnKey.pressed("call", "calls") == nil)
+    #expect(ReturnKey.pressed("call the lab", "call\n the lab") == nil)
+    #expect(ReturnKey.pressed("one\nt", "one\n") == nil)
+    #expect(ReturnKey.pressed("", "a whole pasted line\n") == nil)
+    #expect(ReturnKey.pressed("see", "see this pasted line\n") == nil)
 }

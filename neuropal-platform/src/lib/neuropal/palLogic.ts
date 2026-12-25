@@ -46,20 +46,11 @@ export function upcomingAnchor(anchors: Anchor[], now: Date, windowMin = ANCHOR_
 export function unfinishedReading(docs: NPDocument[]): NPDocument | null {
   const list = docs.filter((d) => {
     const p = Number(d.readingProgress ?? 0);
-    return docId(d) && p > 0 && p < 1;
+    return docId(d) && p > 0 && p < 0.995; // (as docFacts counts "Finished")
   });
   if (!list.length) return null;
   const at = (d: NPDocument) => Date.parse(d.lastReadAt || "") || 0;
   return list.reduce((a, b) => (at(b) > at(a) ? b : a));
-}
-
-/** The document to resume on Home: the most recently read one (unfinished first). */
-export function resumeDocument(docs: NPDocument[]): NPDocument | null {
-  const unfinished = unfinishedReading(docs);
-  if (unfinished) return unfinished;
-  const read = docs.filter((d) => d.lastReadAt && docId(d));
-  if (!read.length) return null;
-  return read.reduce((a, b) => ((Date.parse(b.lastReadAt || "") || 0) > (Date.parse(a.lastReadAt || "") || 0) ? b : a));
 }
 
 // Long titles are cut at a word, never mid-word.
@@ -76,7 +67,6 @@ const quoted = (s: string) => `“${shorten(s)}”`;
 // ---- "What now?" ------------------------------------------------------------------
 
 export type SuggestionAction =
-  | { type: "calm" }
   | { type: "open"; tool: "dump" | "breakdown" }
   | { type: "ack" }
   | { type: "sit"; minutes: number; label: string; taskId?: string; anchorId?: string }
@@ -130,12 +120,7 @@ export function suggestionsFor({ state, now, anchors, tasks, reading, pal }: Sug
   });
 
   if (state === "red") {
-    add({
-      id: "calm",
-      title: "Take a 2-minute reset",
-      why: "You said you’re overwhelmed. Body first; everything else can wait.",
-      action: { type: "calm" },
-    });
+    // (the calming steps stand right above, with the check-in)
     add(water);
     add({ id: "sit-quiet", title: "Sit with me for 10 minutes", why: "No task. Just quiet company.", action: { type: "sit", minutes: 10, label: "" } });
     return out;

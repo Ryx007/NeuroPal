@@ -1,5 +1,4 @@
-// Home's words and choices as pure functions (ports of the web app's
-// HomeView.tsx and palLogic.ts), so they can be tested without a screen.
+// Home's words and choices as pure functions.
 
 import '../data/models.dart';
 import '../day/day_models.dart';
@@ -7,26 +6,74 @@ import '../day/day_rules.dart';
 import '../pal/pal_avatar.dart';
 import '../theme/pal.dart';
 
-/// The check-in tile's live message line.
-String stateMessage({
-  required NervousState? state,
-  required DayAnchor? next,
-  required PalSettings pal,
-  required bool signal,
-}) {
-  switch (state) {
-    case NervousState.green:
-      return next == null
-          ? 'Good window for focus.'
-          : 'Good window for focus. ${next.title} starts at '
-                '${anchorClock(next, signal: signal)}.';
-    case NervousState.yellow:
-      return 'A gentler day. Two minutes on something counts.';
-    case NervousState.red:
-      return 'Everything else can wait. The calming steps are one tap away.';
-    case null:
-      return 'Check in when you like. ${pal.name}’s note follows how you feel.';
+/// Today's check-in and since when it holds; null when there was none today
+/// (yesterday's says nothing about now).
+({NervousState state, DateTime since})? checkinToday(
+  List<Checkin> all,
+  DateTime now,
+) {
+  DateTime at(Checkin c) =>
+      DateTime.fromMillisecondsSinceEpoch(c.atMs).toLocal();
+  final today = [
+    for (final c in all)
+      if (sameDay(at(c), now.toLocal())) c,
+  ];
+  if (today.isEmpty) return null;
+  final state = today.last.state;
+  var i = today.length - 1;
+  while (i > 0 && today[i - 1].state == state) {
+    i -= 1;
   }
+  return (state: state, since: at(today[i]));
+}
+
+String clockAt(DateTime at, {required bool signal}) =>
+    clockText(at.hour, at.minute, signal: signal);
+
+/// An anchor is "now" for this many minutes after its time.
+const int kNowMinutes = 15;
+
+/// The anchor that is now or comes next (null: none is left today), and the
+/// ones that passed without a tick, the latest first.
+({DayAnchor? next, List<DayAnchor> missed}) anchorsNow(
+  List<DayAnchor> open,
+  DateTime now,
+) {
+  final byTime = [...open]
+    ..sort((a, b) => a.minutesOfDay - b.minutesOfDay);
+  DayAnchor? next;
+  final missed = <DayAnchor>[];
+  for (final a in byTime) {
+    if (minutesUntil(a, now) > -kNowMinutes) {
+      next ??= a;
+    } else {
+      missed.insert(0, a);
+    }
+  }
+  return (next: next, missed: missed);
+}
+
+/// "now", "in 35 min", "in 2 h 10 min", "2 h ago".
+String whenAnchor(int minutes) {
+  String span(int m) => m < 60
+      ? '$m min'
+      : m % 60 == 0
+      ? '${m ~/ 60} h'
+      : '${m ~/ 60} h ${m % 60} min';
+  if (minutes > 0) return 'in ${span(minutes)}';
+  return minutes > -kNowMinutes ? 'now' : '${span(-minutes)} ago';
+}
+
+/// "Good evening, Ryx"
+String greeting(DateTime now, String? name) {
+  final hello = switch (now.hour) {
+    < 5 => 'Good night',
+    < 12 => 'Good morning',
+    < 18 => 'Good afternoon',
+    _ => 'Good evening',
+  };
+  final first = (name ?? '').trim().split(RegExp(r'\s+')).first;
+  return first.isEmpty ? hello : '$hello, $first';
 }
 
 /// Long titles are cut at a word, never mid-word.
@@ -39,7 +86,7 @@ String shorten(String s, [int n = 42]) {
   return '${head.replaceAll(RegExp(r'[\s,;:–—-]+$'), '')}…';
 }
 
-/// The greeting under Pal's name.
+/// What Pal says, in the way of talking that was chosen for him.
 String helloFor(PalSettings pal, NervousState? state) => palSay(
   pal,
   switch (state) {
@@ -50,14 +97,6 @@ String helloFor(PalSettings pal, NervousState? state) => palSay(
   },
 );
 
-/// Pal's line on Home: nothing asked of you while overwhelmed; otherwise
-/// two minutes on the first open task, or a hello.
-String palNote(PalSettings pal, NervousState? state, DayTask? firstOpen) {
-  if (state == NervousState.red) return palSay(pal, 'helloOver');
-  if (firstOpen != null) return palLine(pal, '“${shorten(firstOpen.title)}”');
-  return helloFor(pal, state);
-}
-
 /// The check-in → Pal's face.
 PalMood moodFor(NervousState? state) => switch (state) {
   NervousState.red => PalMood.over,
@@ -65,27 +104,15 @@ PalMood moodFor(NervousState? state) => switch (state) {
   _ => PalMood.okay,
 };
 
-/// The document to resume on Home: the most recently read unfinished one,
-/// else the most recently read one; null when nothing was read yet.
+/// The document to go on with: the last read of those not finished; null
+/// when nothing was begun.
 DocumentSummary? resumeDocument(List<DocumentSummary> docs) {
-  int at(DocumentSummary d) => d.lastReadAt?.millisecondsSinceEpoch ?? 0;
-  DocumentSummary? newest(Iterable<DocumentSummary> list) {
-    DocumentSummary? best;
-    for (final d in list) {
-      if (best == null || at(d) > at(best)) best = d;
-    }
-    return best;
+  DocumentSummary? best;
+  for (final d in docs) {
+    if (d.id.isEmpty || d.isFinished || d.isFailed) continue;
+    if (d.readingProgress <= 0 && d.lastReadAt == null) continue;
+    final newer = (d.lastReadAt ?? '').compareTo(best?.lastReadAt ?? '');
+    if (best == null || newer > 0) best = d;
   }
-
-  final unfinished = docs.where(
-    (d) => d.id.isNotEmpty && d.readingProgress > 0 && d.readingProgress < 1,
-  );
-  return newest(unfinished) ??
-      newest(docs.where((d) => d.id.isNotEmpty && d.lastReadAt != null));
-}
-
-/// "Hello, Ryx" from the account's name (its first word), or "Hello".
-String helloLine(String? name, {required bool signal}) {
-  final first = (name ?? '').trim().split(RegExp(r'\s+')).first;
-  return '${first.isEmpty ? 'Hello' : 'Hello, $first'}${signal ? '.' : ''}';
+  return best;
 }

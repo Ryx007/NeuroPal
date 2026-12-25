@@ -1,4 +1,5 @@
 import Foundation
+import NPReading
 
 /// Everything the app asks the NeuroPal server. Two implementations:
 /// `HTTPNeuroPalAPI` (the real server) and `MockNeuroPalAPI` (offline
@@ -22,6 +23,9 @@ public protocol NeuroPalAPI: AnyObject, Sendable {
     func logoutEverywhere() async throws
     /// Returns the new session token (every other session ends).
     func changePassword(current: String, new: String) async throws -> String
+    /// The account and everything in it goes, at once and for good. A wrong
+    /// password is `.forbidden`.
+    func deleteAccount(password: String) async throws
     /// nil = never saved on the server.
     func appearance() async throws -> JSONValue?
     /// Throws `APIError.staleAppearance(stored)` when the server holds a newer copy.
@@ -31,51 +35,69 @@ public protocol NeuroPalAPI: AnyObject, Sendable {
     func documents(query: String?) async throws -> [NPDocument]
     func document(id: String) async throws -> NPDocument
     func upload(fileURL: URL, title: String?) async throws -> NPDocument
+    /// The same upload as a request and a file with its body (the caller
+    /// deletes it), for a transfer that goes on while the app is asleep.
+    /// Nil: only `upload` works here.
+    func uploadParts(fileURL: URL, title: String?) throws -> (request: URLRequest, body: URL)?
     func renameDocument(id: String, title: String, subtitle: String?) async throws -> NPDocument
     func deleteDocument(id: String) async throws
     /// POST /api/documents/:id/reingest — read a document again (a failed
     /// one resumes where it stopped). It goes back to `pending`.
     func reingestDocument(id: String) async throws
+    /// Throws `.server(status: 409, …)` while there is no text yet.
     func documentText(id: String) async throws -> DocumentText
     func readingProgress(id: String) async throws -> ReadingProgress
-    func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws
+    /// The answer is what the server holds now (a newer place of another device wins).
+    @discardableResult
+    func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws -> ReadingProgress
+    /// Sends changed marks, gets the whole list (at most `MarksState.batch` at a time).
+    func syncAnnotations(documentID: String, _ items: [ReadingAnnotation]) async throws -> [ReadingAnnotation]
     func ask(documentID: String, question: String, threadID: String?) async throws -> QueryAnswer
     func chat(documentID: String, threadID: String?) async throws -> [ChatMessage]
-    func ticket(documentID: String) async throws -> DocTicket
+    func study(documentID: String, _ request: StudyRequest) async throws -> QueryAnswer
+    func flashcards(documentID: String, count: Int) async throws -> [StudyDeck.Card]
+    /// What came before this place. `chapter`: EPUB only.
+    func recap(documentID: String, chapter: Int?, word: Int) async throws -> Recap
+    /// A page of a pdf/arxiv document as a picture (JPEG).
+    func pageImage(documentID: String, page: Int) async throws -> Data
+    /// The document's cover (JPEG, PNG …); not found when it has none.
+    func cover(documentID: String, width: Int) async throws -> Data
     func epubManifest(documentID: String) async throws -> EpubManifest
-    /// A rendered page image (JPEG) of a pdf/arxiv document; `ticket` when
-    /// the load can't send the session header.
-    func pageImageURL(documentID: String, page: Int, ticket: String?) -> URL
-    /// Base URL for the files of an EPUB (chapter XHTML, css, images); the
-    /// ticket sits in the path so every relative href inherits it.
-    func epubBaseURL(documentID: String, ticket: String?) -> URL
-    /// The original PDF of a pdf/arxiv document (GET /api/documents/:id/file),
-    /// downloaded with the session to a temporary file the caller owns —
-    /// for PDFKit. 400 for other types.
-    func downloadOriginalFile(documentID: String) async throws -> URL
-    /// The original PDF's address, for loads that can't send the session
-    /// header (`ticket` from `ticket(documentID:)`).
-    func originalFileURL(documentID: String, ticket: String?) -> URL
+    /// A file of an EPUB, by its name in the book.
+    func epubFile(documentID: String, path: String) async throws -> Data
+    func epubSearch(documentID: String, query: String) async throws -> BookSearch
+    func ticket(documentID: String) async throws -> DocTicket
+    /// The address of the folder a file of an EPUB is in, for the pictures the
+    /// page loads by itself (it can't send the session): the ticket sits in
+    /// the path, so every relative address inherits it.
+    func epubFolder(documentID: String, of path: String, ticket: String?) -> URL
 
     // MARK: Pal (HTTP/HTTPNeuroPalAPI+Pal.swift)
     func palBreakdown(task: String) async throws -> PalBreakdown
     func palChat(message: String, context: PalChatContext?) async throws -> PalChatReply
     func clearPalChat() async throws
+
+    // MARK: Day (HTTP/HTTPNeuroPalAPI+Day.swift)
+    /// Sends this device's day and returns the merged one (docs/DAY-SYNC.md
+    /// §3). A 401 is thrown as `.server(status: 401)` and never ends the
+    /// session: this runs in the background.
+    func syncDay(_ day: JSONValue) async throws -> JSONValue
 }
 
 public extension NeuroPalAPI {
-    /// Default (the fixtures have no PDF files): not found.
-    func downloadOriginalFile(documentID: String) async throws -> URL { throw APIError.notFound }
-
-    /// Default: a server without the route.
+    // A server without these routes (and the tests' stand-ins).
+    func uploadParts(fileURL: URL, title: String?) throws -> (request: URLRequest, body: URL)? { nil }
     func reingestDocument(id: String) async throws { throw APIError.notFound }
-
-    func originalFileURL(documentID: String, ticket: String?) -> URL {
-        var c = URLComponents(url: host, resolvingAgainstBaseURL: false)!
-        c.path = "/api/documents/\(documentID)/file"
-        if let ticket { c.queryItems = [URLQueryItem(name: "t", value: ticket)] }
-        return c.url ?? host
-    }
+    func deleteAccount(password: String) async throws { throw APIError.notFound }
+    func syncAnnotations(documentID: String, _ items: [ReadingAnnotation]) async throws -> [ReadingAnnotation] { throw APIError.notFound }
+    func study(documentID: String, _ request: StudyRequest) async throws -> QueryAnswer { throw APIError.notFound }
+    func flashcards(documentID: String, count: Int) async throws -> [StudyDeck.Card] { throw APIError.notFound }
+    func recap(documentID: String, chapter: Int?, word: Int) async throws -> Recap { throw APIError.notFound }
+    func pageImage(documentID: String, page: Int) async throws -> Data { throw APIError.notFound }
+    func cover(documentID: String, width: Int) async throws -> Data { throw APIError.notFound }
+    func epubFile(documentID: String, path: String) async throws -> Data { throw APIError.notFound }
+    func epubSearch(documentID: String, query: String) async throws -> BookSearch { throw APIError.notFound }
+    func epubFolder(documentID: String, of path: String, ticket: String?) -> URL { host }
 }
 
 public enum APIError: Error, Equatable, Sendable, LocalizedError {
@@ -102,7 +124,7 @@ public enum APIError: Error, Equatable, Sendable, LocalizedError {
         case .forbidden(let m): return m.isEmpty ? "That isn't allowed." : m
         case .notFound: return "Not found."
         case .staleAppearance: return "Your look changed on another device."
-        case .rateLimited(let s): return s.map { "Too many tries — wait \($0) s." } ?? "Too many tries — wait a moment."
+        case .rateLimited(let s): return s.map { "Too many tries. Wait \($0) seconds." } ?? "Too many tries. Wait a moment."
         case .server(_, let m): return m.isEmpty ? "Something went wrong on the server." : m
         case .decoding: return "The server sent something unexpected."
         }
@@ -149,4 +171,9 @@ public enum NPDateFormat {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: date)
     }
+}
+
+public extension NeuroPalAPI {
+    /// Default: a server without day sync.
+    func syncDay(_ day: JSONValue) async throws -> JSONValue { throw APIError.notFound }
 }

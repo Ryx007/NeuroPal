@@ -1,151 +1,106 @@
 "use client";
-// The library: every document, searchable, sortable, filterable; uploads
-// with progress (button, or drop files anywhere on the page); live status
-// while the server processes something (checked every few seconds, never
-// while the tab is hidden). Opening a card goes to the reader.
-import Link from "next/link";
+// The library: going on where you stopped, then every document as a cover or
+// a row. Searching, sorting and filtering happen here, on the list that is
+// already on the screen, so they work without a connection too. While
+// something is being prepared the list is asked for again, one request after
+// the other, and only while someone is looking.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { announce } from "@/components/app/common/announce";
-import { CloseIcon, PlusIcon, RefreshIcon } from "@/components/app/common/icons";
-import { useNow } from "@/components/app/common/useNow";
+import { CheckIcon, CloseIcon, PlusIcon, RefreshIcon, TrashIcon } from "@/components/app/common/icons";
 import { errorText } from "@/lib/neuropal/client";
-import { listDocuments, reingestDocument } from "@/lib/neuropal/documents";
+import { reingestDocument, saveProgress } from "@/lib/neuropal/documents";
+import { addDocument, ensureLibrary, isProcessing, patchDocument, refreshLibrary, useLibrary } from "@/lib/neuropal/library";
+import { removeSaved, savedIds } from "@/lib/neuropal/offline";
+import { unfinishedReading } from "@/lib/neuropal/palLogic";
 import { setPrefs, usePrefs, type LibrarySort } from "@/lib/neuropal/prefs";
-import { docId, PROCESSING, type DocumentStatus, type NPDocument } from "@/lib/neuropal/types";
-import { DocIcon, SearchIcon, UploadIcon } from "../reader/icons";
-import { DocCard, readHref } from "./DocCard";
-import { DeleteDialog, RenameDialog } from "./DocDialogs";
-import {
-  ACCEPT_ATTR,
-  ACCEPTED_WORDS,
-  addFiles,
-  cancelUpload,
-  clearFinished,
-  dismissUpload,
-  onUploadDone,
-  onUploadFailed,
-  retryUpload,
-  sizeLabel,
-  useUploads,
-  type UploadItem,
-} from "./uploads";
+import { searchQuery, searchWord } from "@/lib/neuropal/reader/core";
+import { keepNow } from "@/lib/neuropal/reader/keep";
+import { docId, type NPDocument } from "@/lib/neuropal/types";
+import { useMedia } from "@/lib/store";
+import { usePopover } from "../common/usePopover";
+import { CoversIcon, ListIcon, MoreIcon, SearchIcon } from "../reader/icons";
+import { ContinueCard } from "./ContinueCard";
+import { DeleteDialog, DetailsDialog, RenameDialog } from "./DocDialogs";
+import { DocItem } from "./DocItem";
+import type { DocAction } from "./DocMenu";
+import { ACCEPT_ATTR, ACCEPTED_WORDS, addFiles, onUploadDone, onUploadFailed, useUploads } from "./uploads";
+import { UploadsPanel } from "./UploadsPanel";
 import styles from "./library.module.css";
 
-type Filter = "all" | "progress" | "unread" | "pdf" | "epub" | "other";
+type Filter = "all" | "unread" | "reading" | "finished" | "pdf" | "epub" | "notes";
 
+const read = (d: NPDocument) => d.readingProgress ?? 0;
 const FILTERS: { key: Filter; label: string; match: (d: NPDocument) => boolean }[] = [
   { key: "all", label: "All", match: () => true },
-  { key: "progress", label: "In progress", match: (d) => (d.readingProgress ?? 0) > 0 && (d.readingProgress ?? 0) < 0.995 },
-  { key: "unread", label: "Not started", match: (d) => !(d.readingProgress ?? 0) },
-  { key: "pdf", label: "PDF", match: (d) => d.type === "pdf" || d.type === "arxiv" },
+  { key: "reading", label: "Reading", match: (d) => read(d) > 0 && read(d) < 0.995 },
+  { key: "unread", label: "Unread", match: (d) => read(d) === 0 },
+  { key: "finished", label: "Finished", match: (d) => read(d) >= 0.995 },
+  { key: "pdf", label: "PDF", match: (d) => d.type === "pdf" || d.type === "arxiv" || d.type === "djvu" },
   { key: "epub", label: "EPUB", match: (d) => d.type === "epub" },
-  { key: "other", label: "Other", match: (d) => !["pdf", "arxiv", "epub"].includes(String(d.type)) },
+  { key: "notes", label: "Notes", match: (d) => d.type === "md" || d.type === "txt" },
+];
+const SORTS: { key: LibrarySort; label: string }[] = [
+  { key: "recent", label: "Last read" },
+  { key: "added", label: "Last added" },
+  { key: "title", label: "Title" },
+  { key: "author", label: "Author" },
 ];
 
 const POLL_MS = 3000;
-const isProcessing = (d: NPDocument) => PROCESSING.includes(d.status as DocumentStatus);
 const time = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
+const compare = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+const authorOf = (d: NPDocument) => d.meta?.authors?.[0] ?? "";
+
+const ORDER: Record<LibrarySort, (a: NPDocument, b: NPDocument) => number> = {
+  recent: (a, b) => time(b.lastReadAt) - time(a.lastReadAt) || time(b.createdAt) - time(a.createdAt),
+  added: (a, b) => time(b.createdAt) - time(a.createdAt),
+  title: (a, b) => compare(a.title, b.title),
+  // Without an author: after the others.
+  author: (a, b) => Number(!authorOf(a)) - Number(!authorOf(b)) || compare(authorOf(a), authorOf(b)) || compare(a.title, b.title),
+};
+
+/** Every word that was typed is in the title, the subtitle or an author, accents aside. */
+function matches(d: NPDocument, words: string[]): boolean {
+  if (!words.length) return true;
+  const hay = [d.title, d.subtitle ?? "", ...(d.meta?.authors ?? [])].join(" ").split(/\s+/).map(searchWord).join(" ");
+  return words.every((w) => hay.includes(w));
+}
 
 export function LibraryView() {
   const ids = useId();
+  const { docs, error } = useLibrary();
   const prefs = usePrefs();
-  const now = useNow(60_000);
-  const sort = prefs.librarySort;
   const uploads = useUploads();
-  const [docs, setDocs] = useState<NPDocument[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const phone = !useMedia("(min-width: 700px)");
   const [query, setQuery] = useState("");
-  const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [refreshTick, setRefreshTick] = useState(0);
-  /** The search the list on screen answers (null before the first answer). */
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<{ kind: "rename" | "details" | "delete"; docs: NPDocument[] } | null>(null);
+  /** Choosing several: the ids ticked so far. */
+  const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [renaming, setRenaming] = useState<NPDocument | null>(null);
-  const [deleting, setDeleting] = useState<NPDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const statuses = useRef(new Map<string, string>());
-  const inFlight = useRef<AbortController | null>(null);
-
-  // Search on the server, a moment after typing stops.
-  useEffect(() => {
-    const t = window.setTimeout(() => setQ(query.trim()), 300);
-    return () => window.clearTimeout(t);
-  }, [query]);
-
-  const load = useCallback(
-    async (search: string) => {
-      inFlight.current?.abort();
-      const ctrl = new AbortController();
-      inFlight.current = ctrl;
-      try {
-        const list = await listDocuments(search || undefined, ctrl.signal);
-        if (ctrl.signal.aborted) return;
-        const arr = Array.isArray(list) ? list : [];
-        // Say when something finishes processing (not on every refresh).
-        for (const d of arr) {
-          const before = statuses.current.get(docId(d));
-          if (before && PROCESSING.includes(before as DocumentStatus) && d.status === "ready") announce(`“${d.title}” is ready to read.`);
-          if (before && PROCESSING.includes(before as DocumentStatus) && d.status === "failed") announce(`“${d.title}” couldn’t be processed.`);
-          statuses.current.set(docId(d), String(d.status));
-        }
-        setDocs(arr);
-        setLoadedFor(search);
-        setError(null);
-      } catch (e) {
-        if (ctrl.signal.aborted) return;
-        setError(errorText(e));
-      } finally {
-        if (inFlight.current === ctrl) inFlight.current = null;
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
-    // From a task, not the effect itself: the list arrives asynchronously anyway.
-    const t = window.setTimeout(() => void load(q), 0);
-    return () => window.clearTimeout(t);
-  }, [q, refreshTick, load]);
-  const searching = query.trim() !== q || (loadedFor !== null && loadedFor !== q);
-
-  // While anything is processing, check again every few seconds (not while hidden).
-  const anyProcessing = !!docs?.some(isProcessing);
-  useEffect(() => {
-    if (!anyProcessing) return;
-    let timer = 0;
-    const tick = () => {
-      if (document.visibilityState === "visible") void load(q);
-      timer = window.setTimeout(tick, POLL_MS);
-    };
-    timer = window.setTimeout(tick, POLL_MS);
-    const onVis = () => {
-      if (document.visibilityState === "visible") void load(q);
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [anyProcessing, q, load]);
-
-  useEffect(() => () => inFlight.current?.abort(), []);
+    void ensureLibrary(2000);
+    void savedIds().then(setSaved);
+  }, []);
+  usePreparing(docs);
 
   // Finished uploads join the list at once.
   useEffect(() => {
     const offDone = onUploadDone((doc, item) => {
-      statuses.current.set(docId(doc), String(doc.status));
-      setDocs((list) => [doc, ...(list ?? []).filter((d) => docId(d) !== docId(doc))]);
-      announce(`“${item.name}” added. It’s being processed.`);
+      addDocument(doc);
+      announce(`“${item.name}” added.`);
     });
-    const offFail = onUploadFailed((item) => announce(`“${item.name}” wasn’t uploaded. ${item.error ?? ""}`));
+    const offFail = onUploadFailed((item) => announce(`“${item.name}” wasn’t added. ${item.error ?? ""}`));
     return () => {
       offDone();
       offFail();
     };
   }, []);
 
-  const queueFiles = useCallback((files: FileList | File[] | null) => {
+  const add = useCallback((files: FileList | null) => {
     const list = files ? Array.from(files) : [];
     if (!list.length) return;
     const { accepted, rejected } = addFiles(list);
@@ -153,354 +108,315 @@ export function LibraryView() {
       setQuery("");
       setFilter("all");
     }
-    announce(
-      [accepted ? `Uploading ${accepted} ${accepted === 1 ? "file" : "files"}.` : "", rejected ? `${rejected} can’t be read by NeuroPal.` : ""].filter(Boolean).join(" "),
-    );
+    announce([accepted ? `Adding ${accepted} ${accepted === 1 ? "file" : "files"}.` : "", rejected ? `${rejected} can’t be read by NeuroPal.` : ""].filter(Boolean).join(" "));
   }, []);
-
-  // Drop files anywhere on the page.
-  useEffect(() => {
-    let depth = 0;
-    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-    const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth += 1;
-      setDragging(true);
-    };
-    const onOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    };
-    const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth = 0;
-      setDragging(false);
-      queueFiles(e.dataTransfer?.files ?? null);
-    };
-    window.addEventListener("dragenter", onEnter);
-    window.addEventListener("dragover", onOver);
-    window.addEventListener("dragleave", onLeave);
-    window.addEventListener("drop", onDrop);
-    return () => {
-      window.removeEventListener("dragenter", onEnter);
-      window.removeEventListener("dragover", onOver);
-      window.removeEventListener("dragleave", onLeave);
-      window.removeEventListener("drop", onDrop);
-    };
-  }, [queueFiles]);
+  useFileDrop(add, setDragging);
 
   const visible = useMemo(() => {
+    const words = searchQuery(query);
     const f = FILTERS.find((x) => x.key === filter) ?? FILTERS[0];
-    const list = (docs ?? []).filter(f.match);
-    const byTitle = (a: NPDocument, b: NPDocument) => (a.title || "").localeCompare(b.title || "", undefined, { numeric: true, sensitivity: "base" });
-    if (sort === "title") return [...list].sort(byTitle);
-    if (sort === "newest") return [...list].sort((a, b) => time(b.createdAt) - time(a.createdAt));
-    return [...list].sort((a, b) => time(b.lastReadAt) - time(a.lastReadAt) || time(b.createdAt) - time(a.createdAt));
-  }, [docs, filter, sort]);
+    return (docs ?? []).filter((d) => f.match(d) && matches(d, words)).sort(ORDER[prefs.librarySort]);
+  }, [docs, query, filter, prefs.librarySort]);
 
-  const pickFiles = () => fileInput.current?.click();
-  const total = docs?.length ?? 0;
-  const searchActive = q.length > 0 || filter !== "all";
-  const filterLabel = FILTERS.find((x) => x.key === filter)?.label ?? "All";
+  const act = useCallback(
+    (doc: NPDocument, action: DocAction | "retry") => {
+      const id = docId(doc);
+      const say = (e: unknown) => announce(errorText(e), { assertive: true });
+      if (action === "rename" || action === "details" || action === "delete") setDialog({ kind: action, docs: [doc] });
+      else if (action === "retry") {
+        patchDocument(id, { status: "pending", progress: 0, ingestError: undefined });
+        reingestDocument(id).then(
+          () => announce(`Preparing “${doc.title}” again.`),
+          (e) => {
+            say(e);
+            void refreshLibrary();
+          },
+        );
+      } else if (action === "finished") {
+        const to = read(doc) >= 0.995 ? 0 : 1;
+        patchDocument(id, { readingProgress: to });
+        saveProgress(id, { progress: to, ...(to ? {} : { lastWordIndex: 0, lastPage: 0 }), at: new Date().toISOString() }).then(
+          () => announce(to ? "Marked as finished." : "Marked as unread."),
+          (e) => {
+            patchDocument(id, { readingProgress: read(doc) });
+            say(e);
+          },
+        );
+      } else {
+        const have = saved.has(id);
+        (have ? removeSaved(id) : keepNow(doc)).then(
+          () => {
+            announce(have ? "Removed from this device." : "Saved. It opens without a connection now.");
+            void savedIds().then(setSaved);
+          },
+          say,
+        );
+      }
+    },
+    [saved],
+  );
+  const choose = useCallback((id: string) => setChosen((was) => new Set(was?.has(id) ? [...was].filter((x) => x !== id) : [...(was ?? []), id])), []);
 
-  let countText = "";
-  if (docs) {
-    if (q) countText = `${visible.length} ${visible.length === 1 ? "match" : "matches"} for “${q}”${filter !== "all" ? ` in ${filterLabel}` : ""}`;
-    else if (filter !== "all") countText = `${visible.length} of ${total} in ${filterLabel}`;
-    else countText = `${total} ${total === 1 ? "document" : "documents"}`;
-  }
+  const plain = !query.trim() && filter === "all" && !chosen;
+  const going = plain && docs ? unfinishedReading(docs) : null;
+  const picked = visible.filter((d) => chosen?.has(docId(d)));
+  const empty = docs !== null && docs.length === 0;
 
   return (
-    <section className={styles.page} aria-labelledby={`${ids}-title`}>
+    <div className={styles.page}>
       <header className={styles.head}>
-        <div className={styles.headText}>
-          <h1 id={`${ids}-title`} className={`np-display ${styles.title}`}>
-            Library
-          </h1>
-          <p className={styles.lead}>Your papers and books. Open one to read it, listen to it, or ask about it.</p>
-        </div>
-        <div className={styles.headActions}>
-          <span className={styles.dropHint}>or drop files anywhere here</span>
-          <button type="button" className="np-btn" onClick={pickFiles}>
-            <UploadIcon />
-            Add documents
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            accept={ACCEPT_ATTR}
-            onChange={(e) => {
-              queueFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </div>
+        <h1 className="np-title">Library</h1>
+        <button type="button" className={empty ? "np-btn" : "np-btn np-btn--ghost"} onClick={() => fileInput.current?.click()}>
+          <PlusIcon />
+          Add
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          aria-label="Files to add"
+          accept={ACCEPT_ATTR}
+          onChange={(e) => {
+            add(e.target.files);
+            e.target.value = "";
+          }}
+        />
       </header>
 
-      <div className={styles.toolbar}>
-        <div className={styles.search}>
-          <label htmlFor={`${ids}-q`} className="np-sr-only">
-            Search your library
-          </label>
-          <span className={styles.searchIcon} aria-hidden="true">
+      {empty ? null : (
+        <div className={styles.tools}>
+          <div className={styles.search} role="search">
             <SearchIcon />
-          </span>
-          <input
-            id={`${ids}-q`}
-            type="search"
-            className={`np-input ${styles.searchInput}`}
-            placeholder="Search titles"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query) {
-                e.preventDefault();
-                setQuery("");
-              }
-            }}
-            autoComplete="off"
-          />
-        </div>
-        <div className={styles.sort}>
-          <label htmlFor={`${ids}-sort`} className={styles.sortLabel}>
-            Sort
+            <input
+              type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              aria-label="Search your library"
+              placeholder="Title or author"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && query && (e.preventDefault(), setQuery(""))}
+            />
+            {query ? (
+              <button type="button" className="np-icon-btn" aria-label="Clear the search" onClick={() => setQuery("")}>
+                <CloseIcon />
+              </button>
+            ) : null}
+          </div>
+          <label className={styles.pick}>
+            <span className="np-sr-only">Show</span>
+            <select className="np-input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+              {FILTERS.map((f) => (
+                <option key={f.key} value={f.key}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
           </label>
-          <select id={`${ids}-sort`} className={styles.select} value={sort} onChange={(e) => setPrefs({ librarySort: e.target.value as LibrarySort })}>
-            <option value="recent">Recently read</option>
-            <option value="newest">Newest first</option>
-            <option value="title">Title A–Z</option>
-          </select>
-        </div>
-        <div className={styles.filters} role="group" aria-label="Show">
-          {FILTERS.map((f) => (
-            <button key={f.key} type="button" className="np-chip" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
-              {f.label}
+          <label className={styles.pick}>
+            <span className="np-sr-only">Order</span>
+            <select className="np-input" value={prefs.librarySort} onChange={(e) => setPrefs({ librarySort: e.target.value as LibrarySort })}>
+              {SORTS.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className={styles.toolsEnd}>
+            <button
+              type="button"
+              className="np-icon-btn"
+              aria-label={prefs.libraryView === "covers" ? "Show as a list" : "Show as covers"}
+              title={prefs.libraryView === "covers" ? "Show as a list" : "Show as covers"}
+              onClick={() => setPrefs({ libraryView: prefs.libraryView === "covers" ? "list" : "covers" })}
+            >
+              {prefs.libraryView === "covers" ? <ListIcon /> : <CoversIcon />}
             </button>
-          ))}
+            {phone && !chosen ? (
+              <MoreTools onSelect={() => setChosen(new Set())} />
+            ) : (
+              <button type="button" className="np-btn np-btn--quiet np-btn--small" aria-pressed={chosen !== null} onClick={() => setChosen(chosen ? null : new Set())}>
+                {chosen ? "Done" : "Select"}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {chosen ? (
+        <div className={styles.several} role="group" aria-label="With the chosen documents">
+          <p role="status">
+            {picked.length} chosen
+          </p>
+          <button type="button" className="np-btn np-btn--ghost np-btn--small" aria-disabled={!picked.length || undefined} onClick={() => (picked.filter((d) => read(d) < 0.995).forEach((d) => act(d, "finished")), setChosen(null))}>
+            <CheckIcon />
+            Mark as finished
+          </button>
+          <button type="button" className="np-btn np-btn--ghost np-btn--small" aria-disabled={!picked.length || undefined} onClick={() => picked.length > 0 && setDialog({ kind: "delete", docs: picked })}>
+            <TrashIcon />
+            Delete
+          </button>
+        </div>
+      ) : null}
 
       <UploadsPanel items={uploads} />
+      {going ? <ContinueCard doc={going} wpm={prefs.wordsPerMinute} /> : null}
 
-      <p className={styles.count} role="status">
-        {searching && query.trim() ? "Searching…" : countText}
-      </p>
-
-      {error && !docs ? (
-        <div className={`np-panel ${styles.empty}`} role="alert">
-          <h2 className={`np-display ${styles.emptyTitle}`}>The library couldn’t be loaded</h2>
-          <p className={styles.emptyText}>{error}</p>
-          <button type="button" className="np-btn" onClick={() => setRefreshTick((t) => t + 1)}>
+      {!docs && error ? (
+        <div className={styles.message} role="alert">
+          <p>{errorText(error)}</p>
+          <button type="button" className="np-btn" onClick={() => void refreshLibrary()}>
             <RefreshIcon />
             Try again
           </button>
         </div>
       ) : null}
-
-      {error && docs ? (
-        <p className="np-hazard" role="alert">
-          <span>
-            <b>Problem: </b>Couldn’t refresh the library. {error}{" "}
-            <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => setRefreshTick((t) => t + 1)}>
-              Try again
-            </button>
-          </span>
-        </p>
-      ) : null}
-
       {!docs && !error ? (
-        <ul className={styles.grid} aria-hidden="true">
-          {[0, 1, 2].map((k) => (
-            <li key={k} className={styles.skeletonCard} />
+        <ul className={styles.docs} data-view="covers" aria-hidden="true">
+          {Array.from({ length: 6 }, (_, i) => (
+            <li key={i} className={styles.grey} />
           ))}
         </ul>
       ) : null}
-
-      {docs && total === 0 && !q ? (
-        <div className={`np-panel ${styles.empty}`}>
-          <h2 className={`np-display ${styles.emptyTitle}`}>Your library is empty</h2>
-          <p className={styles.emptyText}>
-            Add a paper or a book — {ACCEPTED_WORDS}. NeuroPal reads it aloud with each word highlighted, and answers questions from it. You can also drop
-            files anywhere on this page.
-          </p>
-          <button type="button" className="np-btn" onClick={pickFiles}>
-            <UploadIcon />
-            Add documents
+      {empty ? (
+        <div className={styles.message}>
+          <p>Add a paper or a book, and read it or have it read to you. Files can be {ACCEPTED_WORDS}.</p>
+        </div>
+      ) : null}
+      {docs && !empty && !visible.length ? (
+        <div className={styles.message} role="status">
+          <p>Nothing here fits that.</p>
+          <button type="button" className="np-btn np-btn--ghost" onClick={() => (setQuery(""), setFilter("all"))}>
+            Show everything
           </button>
         </div>
       ) : null}
-
-      {docs && visible.length === 0 && (total > 0 || q) && searchActive ? (
-        <div className={`np-panel ${styles.empty}`}>
-          <h2 className={`np-display ${styles.emptyTitle}`}>Nothing matches</h2>
-          <p className={styles.emptyText}>
-            Nothing{q ? ` called “${q}”` : ""} in {filterLabel}.
-          </p>
-          <button
-            type="button"
-            className="np-btn np-btn--ghost"
-            onClick={() => {
-              setQuery("");
-              setFilter("all");
-            }}
-          >
-            <CloseIcon />
-            Clear search and filters
-          </button>
-        </div>
-      ) : null}
-
-      {docs && visible.length > 0 ? (
-        <ul className={styles.grid}>
-          {visible.map((d) => (
-            <DocCard
-              key={docId(d)}
-              doc={d}
-              wpm={prefs.wordsPerMinute}
-              now={now}
-              onRename={() => setRenaming(d)}
-              onDelete={() => setDeleting(d)}
-              onRetry={async () => {
-                try {
-                  await reingestDocument(docId(d));
-                  statuses.current.set(docId(d), "pending");
-                  setDocs((list) => (list ?? []).map((x) => (docId(x) === docId(d) ? { ...x, status: "pending", progress: 0, ingestError: undefined } : x)));
-                  announce(`Processing “${d.title}” again.`);
-                } catch (e) {
-                  announce(`Couldn’t start processing again. ${errorText(e)}`);
-                }
-              }}
-            />
-          ))}
-          {!searchActive ? (
-            <li>
-              <button type="button" className={styles.addCard} onClick={pickFiles}>
-                <span className={styles.addIcon} aria-hidden="true">
-                  <PlusIcon />
-                </span>
-                <span className={styles.addTitle}>Add documents</span>
-                <span className={styles.addHelp}>Or drop files anywhere on this page. EPUB keeps a book’s own layout and equations best.</span>
-              </button>
-            </li>
-          ) : null}
-        </ul>
+      {visible.length ? (
+        <>
+          <h2 id={`${ids}-all`} className="np-sr-only">
+            {plain ? "All documents" : visible.length === 1 ? "1 document" : `${visible.length} documents`}
+          </h2>
+          <ul className={styles.docs} data-view={prefs.libraryView} aria-labelledby={`${ids}-all`}>
+            {visible.map((d) => (
+              <DocItem key={docId(d)} doc={d} wpm={prefs.wordsPerMinute} view={prefs.libraryView} saved={saved.has(docId(d))} chosen={chosen ? chosen.has(docId(d)) : null} onChoose={choose} onAction={act} />
+            ))}
+          </ul>
+        </>
       ) : null}
 
       {dragging ? (
         <div className={styles.drop} aria-hidden="true">
-          <span className={styles.dropIcon}>
-            <UploadIcon />
-          </span>
-          <p className={`np-display ${styles.dropTitle}`}>Drop to add to your library</p>
-          <p className={styles.dropText}>{ACCEPTED_WORDS}</p>
+          <p className="np-title">Drop to add</p>
         </div>
       ) : null}
 
-      <RenameDialog
-        doc={renaming}
-        onClose={() => setRenaming(null)}
-        onDone={(updated) => {
-          setDocs((list) => (list ?? []).map((x) => (docId(x) === docId(updated) ? { ...x, title: updated.title, subtitle: updated.subtitle } : x)));
-          setRenaming(null);
-          announce(`Renamed to “${updated.title}”.`);
-        }}
-      />
+      <RenameDialog doc={dialog?.kind === "rename" ? dialog.docs[0] : null} onClose={() => setDialog(null)} />
+      <DetailsDialog doc={dialog?.kind === "details" ? dialog.docs[0] : null} saved={dialog?.kind === "details" && saved.has(docId(dialog.docs[0]))} onClose={() => setDialog(null)} />
       <DeleteDialog
-        doc={deleting}
-        onClose={() => setDeleting(null)}
-        onDone={(gone) => {
-          const title = deleting?.title ?? "The document";
-          setDocs((list) => (list ?? []).filter((x) => docId(x) !== gone));
-          setDeleting(null);
-          announce(`“${title}” deleted.`);
+        docs={dialog?.kind === "delete" ? dialog.docs : null}
+        onClose={() => setDialog(null)}
+        onDone={() => {
+          setDialog(null);
+          setChosen(null);
         }}
       />
-    </section>
+    </div>
   );
 }
 
-function UploadsPanel({ items }: { items: UploadItem[] }) {
-  const ids = useId();
-  if (!items.length) return null;
-  const active = items.filter((u) => u.status === "uploading" || u.status === "waiting").length;
+/** What has no room in the row on a phone. */
+function MoreTools({ onSelect }: { onSelect: () => void }) {
+  const panel = useRef<HTMLUListElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = usePopover(panel, trigger);
+  useEffect(() => {
+    if (open) panel.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [open]);
   return (
-    <section className={`np-panel ${styles.uploads}`} aria-labelledby={`${ids}-up`}>
-      <div className={styles.uploadsHead}>
-        <h2 id={`${ids}-up`} className={styles.uploadsTitle}>
-          Uploads{active ? ` · ${active} in progress` : ""}
-        </h2>
-        {items.length > active ? (
-          <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={clearFinished}>
-            Clear finished
-          </button>
-        ) : null}
-      </div>
-      <ul className={styles.uploadList}>
-        {items.map((u) => {
-          const pct = u.total ? Math.round((u.loaded / u.total) * 100) : 0;
-          const tone = u.status === "error" || u.status === "rejected" ? "error" : undefined;
-          const state =
-            u.status === "waiting"
-              ? "Waiting to upload"
-              : u.status === "uploading"
-                ? `Uploading · ${pct}% of ${sizeLabel(u.total)}`
-                : u.status === "done"
-                  ? "Added. Processing has started."
-                  : u.status === "cancelled"
-                    ? "Cancelled"
-                    : (u.error ?? "Not uploaded");
-          return (
-            <li key={u.key} className={styles.upload}>
-              <span className={styles.upIcon} aria-hidden="true">
-                <DocIcon />
-              </span>
-              <div className={styles.upMain}>
-                <span id={`${ids}-${u.key}`} className={styles.upName} title={u.name}>
-                  {u.name}
-                </span>
-                {u.status === "uploading" || u.status === "waiting" ? (
-                  <progress className={styles.progress} max={100} value={u.status === "waiting" ? 0 : pct} aria-labelledby={`${ids}-${u.key}`} />
-                ) : null}
-                <span className={styles.upState} data-tone={tone}>
-                  {state}
-                </span>
-              </div>
-              <div className={styles.upActions}>
-                {u.status === "uploading" || u.status === "waiting" ? (
-                  <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => cancelUpload(u.key)} aria-label={`Cancel uploading ${u.name}`}>
-                    Cancel
-                  </button>
-                ) : null}
-                {u.status === "done" && u.docId ? (
-                  <Link href={readHref({ _id: u.docId, title: u.name, type: "", status: "pending" })} className="np-btn np-btn--ghost np-btn--small" aria-label={`Open ${u.name}`}>
-                    Open
-                  </Link>
-                ) : null}
-                {u.status === "error" || u.status === "cancelled" ? (
-                  <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => retryUpload(u.key)} aria-describedby={`${ids}-${u.key}`}>
-                    Try again
-                  </button>
-                ) : null}
-                {u.status !== "uploading" && u.status !== "waiting" ? (
-                  <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => dismissUpload(u.key)} aria-label={`Remove ${u.name} from this list`}>
-                    <CloseIcon />
-                  </button>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <div className={styles.toolsMore}>
+      <button ref={trigger} type="button" className="np-icon-btn" aria-haspopup="true" aria-expanded={open} aria-label="More" onClick={() => setOpen(!open)}>
+        <MoreIcon />
+      </button>
+      {open ? (
+        <ul ref={panel} className={styles.menu}>
+          <li>
+            <button type="button" onClick={onSelect}>
+              <CheckIcon />
+              Select several
+            </button>
+          </li>
+        </ul>
+      ) : null}
+    </div>
   );
+}
+
+/** Ask again while something is being prepared, and say when it is done. */
+function usePreparing(docs: NPDocument[] | null) {
+  const busy = docs?.some(isProcessing) ?? false;
+  const before = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const d of docs ?? []) {
+      const was = before.current.get(docId(d));
+      if (was === "busy" && d.status === "ready") announce(`“${d.title}” is ready.`);
+      if (was === "busy" && d.status === "failed") announce(`“${d.title}” couldn’t be prepared.`);
+      before.current.set(docId(d), isProcessing(d) ? "busy" : String(d.status));
+    }
+  }, [docs]);
+  useEffect(() => {
+    if (!busy) return;
+    let alive = true;
+    let timer = 0;
+    const again = () => {
+      timer = window.setTimeout(async () => {
+        // The next question waits for the last answer, however slow it is.
+        if (!document.hidden) await refreshLibrary();
+        if (alive) again();
+      }, POLL_MS);
+    };
+    again();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [busy]);
+}
+
+/** Files can be dropped anywhere on the page. */
+function useFileDrop(add: (files: FileList | null) => void, setDragging: (on: boolean) => void) {
+  useEffect(() => {
+    let depth = 0;
+    const files = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const on = (name: "dragenter" | "dragover" | "dragleave" | "drop", fn: (e: DragEvent) => void) => {
+      const listener = (e: DragEvent) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        fn(e);
+      };
+      window.addEventListener(name, listener);
+      return () => window.removeEventListener(name, listener);
+    };
+    const offs = [
+      on("dragenter", () => {
+        depth += 1;
+        setDragging(true);
+      }),
+      on("dragover", (e) => {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      }),
+      on("dragleave", () => {
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) setDragging(false);
+      }),
+      on("drop", (e) => {
+        depth = 0;
+        setDragging(false);
+        add(e.dataTransfer?.files ?? null);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [add, setDragging]);
 }

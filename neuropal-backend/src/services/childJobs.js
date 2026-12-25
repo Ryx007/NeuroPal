@@ -22,14 +22,28 @@ function concurrencyFor(kind) {
     return 1;
 }
 
-function runChildJob(job, { timeoutMs = 10 * 60 * 1000, onProgress } = {}) {
+// signal: an AbortSignal. Aborting kills the child, or takes a job that is
+// still waiting out of the queue.
+function runChildJob(job, { timeoutMs = 10 * 60 * 1000, onProgress, signal } = {}) {
     const kind = job.kind;
     if (!queues.has(kind)) queues.set(kind, { active: 0, waiting: [] });
     const q = queues.get(kind);
     return new Promise((resolve, reject) => {
+        const stopped = () => new Error('stopped');
+        if (signal?.aborted) {
+            reject(stopped());
+            return;
+        }
+        const leave = () => {
+            const i = q.waiting.indexOf(start);
+            if (i >= 0) q.waiting.splice(i, 1);
+            reject(stopped());
+        };
+        signal?.addEventListener('abort', leave, { once: true });
         const start = () => {
+            signal?.removeEventListener('abort', leave);
             q.active += 1;
-            launch(job, { timeoutMs, onProgress })
+            launch(job, { timeoutMs, onProgress, signal })
                 .then(resolve, reject)
                 .finally(() => {
                     q.active -= 1;
@@ -42,7 +56,7 @@ function runChildJob(job, { timeoutMs = 10 * 60 * 1000, onProgress } = {}) {
     });
 }
 
-function launch(job, { timeoutMs, onProgress }) {
+function launch(job, { timeoutMs, onProgress, signal }) {
     const heapMb = Number(process.env.CHILD_HEAP_MB || 512);
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -50,6 +64,7 @@ function launch(job, { timeoutMs, onProgress }) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            signal?.removeEventListener('abort', stop);
             fn(value);
         };
         const child = fork(path.join(__dirname, 'childWorker.js'), [], {
@@ -61,6 +76,12 @@ function launch(job, { timeoutMs, onProgress }) {
             child.kill('SIGKILL');
             finish(reject, new Error('reading this file took too long and was stopped'));
         }, timeoutMs);
+
+        const stop = () => {
+            child.kill('SIGKILL');
+            finish(reject, new Error('stopped'));
+        };
+        signal?.addEventListener('abort', stop, { once: true });
 
         child.on('message', (msg) => {
             if (!msg || typeof msg !== 'object') return;

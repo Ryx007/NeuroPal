@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neuropal/data/backend.dart';
 import 'package:neuropal/day/day_store.dart';
@@ -30,6 +31,9 @@ class _NoTimer implements Timer {
 late DateTime now;
 late SharedPreferences prefs;
 
+/// What a screen reader is told.
+final List<Object?> said = [];
+
 /// A fresh controller on the same saved data: an app restart.
 PalController boot() {
   final day = DayStore(prefs: prefs, clock: () => now);
@@ -47,7 +51,18 @@ PalController boot() {
 final gentle = kPalLines['Gentle']!;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockDecodedMessageHandler<Object?>(SystemChannels.accessibility, (
+        message,
+      ) async {
+        final data = (message as Map?)?['data'];
+        if (data is Map) said.add(data['message']);
+        return null;
+      });
+
   setUp(() async {
+    said.clear();
     now = DateTime(2026, 11, 19, 10, 0);
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
@@ -66,7 +81,7 @@ void main() {
     now = now.add(const Duration(seconds: 1));
     expect(pal.tick(), SitTick.asked);
     expect(pal.sit!.checkIn, SitCheck.asked);
-    expect(pal.news!.text, 'Pal: ${gentle['sitCheck']}');
+    expect(said, ['Pal: ${gentle['sitCheck']}']);
     expect(pal.tick(), isNull, reason: 'asked once');
     pal.answerSitCheck(SitCheck.yes);
     expect(pal.sit!.checkIn, SitCheck.yes);
@@ -75,7 +90,7 @@ void main() {
     expect(pal.tick(), SitTick.ended);
     expect(pal.sit!.endReason, SitEnd.time);
     expect(pal.sit!.endedAt, pal.sit!.endsAt);
-    expect(pal.news!.text, 'Pal: ${gentle['sitEnd']}');
+    expect(said.last, 'Pal: ${gentle['sitEnd']}');
 
     // A restart now: the ended session is still there, waiting for its note.
     final again = boot();
@@ -94,14 +109,14 @@ void main() {
     expect(mid.sit!.label, 'Thesis intro');
     expect(mid.sit!.ended, isFalse);
     expect(mid.sit!.checkIn, SitCheck.asked, reason: 'past halfway, more than a minute left');
-    expect(mid.news, isNull, reason: 'nothing is read out at start-up');
+    expect(said, isEmpty, reason: 'nothing is read out at start-up');
     expect(mid.tick(), isNull);
 
     now = now.add(const Duration(minutes: 10));
     final after = boot();
     expect(after.sit!.ended, isTrue);
     expect(after.sit!.endReason, SitEnd.time);
-    expect(after.news, isNull);
+    expect(said, isEmpty);
   });
 
   test('no halfway question with under a minute left', () {

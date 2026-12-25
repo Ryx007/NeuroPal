@@ -1,37 +1,47 @@
-// People to call, now. Shown on the calming steps and wherever Pal answers
-// a message that sounds like a crisis. No network, nothing sent anywhere:
-// Call opens the phone app on the number (a tel: link, via url_launcher);
-// when the device can't call, it says so in plain words, and Copy puts the
-// number on the clipboard for whatever phone is at hand.
+// People to call. No connection needed: the phone's own dialler opens with
+// the number in it. Shown in the calming steps and with every answer to a
+// message that sounds like a crisis.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/np_style.dart';
-import '../widgets/np_buttons.dart';
+import '../widgets/announce.dart';
+import '../widgets/np_pressable.dart';
 
 class HelpLine {
-  const HelpLine({required this.number, required this.dial, required this.what});
+  const HelpLine({
+    required this.number,
+    required this.dial,
+    required this.name,
+    required this.note,
+  });
 
   /// As written ("02 2327 2327").
   final String number;
 
   /// What to dial from anywhere ("+390223272327").
   final String dial;
-  final String what;
+  final String name;
+  final String note;
 }
 
+/// As in packages/care.
 const List<HelpLine> kHelpLines = [
-  HelpLine(number: '112', dial: '112', what: 'Emergency, in Italy and across the EU'),
+  HelpLine(
+    number: '112',
+    dial: '112',
+    name: 'Emergency',
+    note: 'All of the EU, day and night',
+  ),
   HelpLine(
     number: '02 2327 2327',
     dial: '+390223272327',
-    what: 'Telefono Amico Italia, someone to talk to',
+    name: 'Telefono Amico Italia',
+    note: 'Someone to listen, every day',
   ),
 ];
 
@@ -67,161 +77,90 @@ class SystemPhoneDialer extends PhoneDialer {
 }
 
 class HelpLines extends StatefulWidget {
-  const HelpLines({super.key, this.title = 'Talk to someone now', this.compact = false});
-
-  final String title;
-
-  /// Inside a card (Pal's careful reply): a smaller heading.
-  final bool compact;
+  const HelpLines({super.key});
 
   @override
   State<HelpLines> createState() => _HelpLinesState();
 }
 
 class _HelpLinesState extends State<HelpLines> {
-  String? _note;
-
-  void _tell(String message) {
-    setState(() => _note = message);
-    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          message,
-          Directionality.of(context),
-        ),
-      );
-    }
-  }
+  /// The number this device couldn't call.
+  HelpLine? _stuck;
 
   Future<void> _call(HelpLine line) async {
-    final dialer = PhoneDialer.of(context);
-    final opened = await dialer.dial(line.dial);
+    final opened = await PhoneDialer.of(context).dial(line.dial);
     if (!mounted || opened) return;
-    _tell(
-      'This device can’t start a call. Dial ${line.number} on a phone, or '
-      'copy the number.',
-    );
+    setState(() => _stuck = line);
+    announce(_words(line), now: true);
   }
 
-  Future<void> _copy(HelpLine line) async {
-    await Clipboard.setData(ClipboardData(text: line.dial));
-    if (!mounted) return;
-    _tell('${line.number} copied. Paste it in your phone app to call.');
-  }
+  static String _words(HelpLine line) =>
+      'This device can’t make calls. Dial ${line.number} on another phone.';
 
   @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
-    final compact = widget.compact;
+    final radius = s.isSignal ? s.radiusMedium : 20.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            widget.title,
-            style: compact
-                ? s.fonts.displaySemi(18, s.text)
-                : (s.isSignal ? s.fonts.display(24, s.text) : s.fonts.display(22, s.text)),
-          ),
-        ),
-        const SizedBox(height: 8),
         Text(
           'If you’re in danger, or you might act on thoughts of hurting '
           'yourself, call now or go to someone you trust.',
-          style: s.fonts.body(compact ? 14.5 : 15.5, s.textMuted, height: 1.5),
+          style: s.bodyText,
         ),
-        const SizedBox(height: 14),
-        for (final line in kHelpLines) ...[
-          _LineRow(line: line, onCall: () => _call(line), onCopy: () => _copy(line)),
-          const SizedBox(height: 12),
-        ],
-        Text(
-          'Somewhere else? Call your local emergency number.',
-          style: s.fonts.body(compact ? 14.5 : 15.5, s.text, weight: FontWeight.w700),
-        ),
-        Semantics(
-          liveRegion: true,
-          container: true,
-          child: _note == null
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(_note!, style: s.fonts.body(14.5, s.textMuted)),
+        for (final line in kHelpLines)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: NpPressable(
+              onTap: () => unawaited(_call(line)),
+              semanticLabel: 'Call ${line.number}, ${line.name}. ${line.note}',
+              focusRadius: radius,
+              stretch: true,
+              builder: (context, pressed, focused) => Container(
+                constraints: const BoxConstraints(minHeight: 72),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
                 ),
-        ),
-      ],
-    );
-  }
-}
-
-class _LineRow extends StatelessWidget {
-  const _LineRow({required this.line, required this.onCall, required this.onCopy});
-
-  final HelpLine line;
-  final VoidCallback onCall;
-  final VoidCallback onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(s.radiusMedium),
-        border: Border.all(color: s.control, width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MergeSemantics(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+                decoration: BoxDecoration(
+                  color: pressed ? s.calm.withValues(alpha: 0.2) : null,
+                  borderRadius: BorderRadius.circular(radius),
+                  border: Border.all(color: s.calm, width: 1.5),
+                ),
+                child: Row(
                   children: [
-                    ExcludeSemantics(
-                      child: Icon(Icons.phone_rounded, size: 20, color: s.accentText),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: SelectableText(
-                        line.number,
-                        style: s.fonts.mono(20, s.text, weight: FontWeight.w700),
+                    Icon(Icons.call_rounded, size: 26, color: s.calm),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            line.number,
+                            style: s.fonts.title(22, 28, s.calm),
+                          ),
+                          Text(line.name, style: s.bodyStrong),
+                          Text(line.note, style: s.second),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(line.what, style: s.fonts.body(14.5, s.textMuted)),
-              ],
+              ),
             ),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              NpButton(
-                label: 'Call',
-                icon: Icons.call_rounded,
-                minHeight: 48,
-                semanticLabel: 'Call ${line.number}, ${line.what}',
-                onPressed: onCall,
-              ),
-              NpButton(
-                label: 'Copy',
-                icon: Icons.copy_rounded,
-                kind: NpButtonKind.ghost,
-                minHeight: 48,
-                semanticLabel: 'Copy the number ${line.number}',
-                onPressed: onCopy,
-              ),
-            ],
+        if (_stuck != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(_words(_stuck!), style: s.bodyText),
           ),
-        ],
-      ),
+        const SizedBox(height: 12),
+        Text(
+          'Somewhere else? Call your local emergency number.',
+          style: s.second,
+        ),
+      ],
     );
   }
 }

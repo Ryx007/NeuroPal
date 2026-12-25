@@ -64,13 +64,6 @@ export const LeafIcon = (p: IconProps) => (
   </Icon>
 );
 
-export const KeyboardIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <rect x="3" y="6.5" width="18" height="11" rx="2" />
-    <path d="M7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17 10.5h.01M8 14h8" />
-  </Icon>
-);
-
 export const PlusIcon = (p: IconProps) => (
   <Icon {...p} strokeWidth={2.4}>
     <path d="M12 5v14M5 12h14" />
@@ -127,13 +120,6 @@ export const SendIcon = (p: IconProps) => (
   </Icon>
 );
 
-export const ClockIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="8" />
-    <path d="M12 7.5V12l3 2" />
-  </Icon>
-);
-
 export const CloudOffIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M7.5 18H17a4 4 0 0 0 1.4-7.7A6 6 0 0 0 8 8.2" />
@@ -158,30 +144,6 @@ export const UndoIcon = (p: IconProps) => (
   </Icon>
 );
 
-/** What now? */
-export const CompassIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="m15.5 8.5-2 5-5 2 2-5z" />
-  </Icon>
-);
-
-/** Break it down */
-export const SplitIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M12 20v-6l-6-6M12 14l6-6" />
-    <path d="M4 8V4h4M20 8V4h-4" />
-  </Icon>
-);
-
-/** Brain dump */
-export const InboxIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M4 13.5 6.5 6h11l2.5 7.5V18H4z" />
-    <path d="M4 13.5h4.5l1 2h5l1-2H20" />
-  </Icon>
-);
-
 /** Sit with me */
 export const SitIcon = (p: IconProps) => (
   <Icon {...p}>
@@ -202,13 +164,6 @@ export const ChatIcon = (p: IconProps) => (
 export const PhoneIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M6.5 4h3l1.5 4-2 1.5a10 10 0 0 0 5.5 5.5L16 13l4 1.5v3a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z" />
-  </Icon>
-);
-
-export const VolumeIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M4 10v4h4l5 4V6L8 10z" />
-    <path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" />
   </Icon>
 );
 
@@ -236,21 +191,6 @@ export const ListCheckIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 7l1.5 1.5L8 6M4 13l1.5 1.5L8 12" />
     <path d="M11 7.5h9M11 13.5h9M5 18.5h15" />
-  </Icon>
-);
-
-export const AnchorIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="5.5" r="2" />
-    <path d="M12 7.5V20M8 11h8" />
-    <path d="M4.5 13.5a7.5 7.5 0 0 0 15 0" />
-  </Icon>
-);
-
-export const TimerIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="13" r="7.5" />
-    <path d="M12 13V9.5M10 3.5h4" />
   </Icon>
 );
 
@@ -284,15 +224,15 @@ export const FlagIcon = (p: IconProps) => (
   </Icon>
 );
 
-export const LogOutIcon = (p: IconProps) => (
+export const EyeIcon = (p: IconProps) => (
   <Icon {...p}>
-    <path d="M10 5H5v14h5" />
-    <path d="M14 8l4 4-4 4M18 12H9" />
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
   </Icon>
 );
 
-export const ShieldIcon = (p: IconProps) => (
+export const EyeOffIcon = (p: IconProps) => (
   <Icon {...p}>
-    <path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z" />
+    <path d="M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.1 3.9M6.4 7.3A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.6-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17" />
   </Icon>
 );

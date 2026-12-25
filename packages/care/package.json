@@ -1,0 +1,13 @@
+{
+  "name": "@neuropal/care",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pal's safety net: how a message that sounds like a crisis is recognised, what the app answers, and the help lines it offers. One source for all five copies.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "sync": "node scripts/sync.js",
+    "check": "node scripts/sync.js --check"
+  }
+}

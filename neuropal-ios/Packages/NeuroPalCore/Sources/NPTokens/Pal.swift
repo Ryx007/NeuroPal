@@ -107,11 +107,6 @@ public extension Tokens {
         return "\(p.name): \(p.shape.lowercased()) shape, \(p.colour.lowercased()) body, \(p.eyes.lowercased()) eyes, \(mouth), \(extra)"
     }
 
-    /// The body hex of a Pal colour name (PAL_OPTIONS.colour), default Chalk.
-    static func palBodyHex(_ colour: String) -> String {
-        tables.palColourHex(colour) ?? tables.palColourHex("Chalk") ?? "#E4E4E8"
-    }
-
     /// [rate, pitch] of a Pal voice (PAL_OPTIONS.voice), default Soft.
     static func palVoice(_ name: String) -> TokenTables.PalVoice {
         tables.palVoices.first { $0.name == name } ?? tables.palVoices.first ?? TokenTables.PalVoice(name: "Soft", rate: 0.95, pitch: 1.1)

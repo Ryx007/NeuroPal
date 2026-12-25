@@ -1,4 +1,5 @@
 import Foundation
+import NPReading
 import Testing
 @testable import NPCore
 
@@ -79,9 +80,9 @@ struct RealServerTests {
         let text = try await session.api.documentText(id: doc.id)
         #expect(text.text.contains("Photons arrive in pairs"))
         #expect(try await session.api.ticket(documentID: doc.id).ticket?.isEmpty == false)
-        await #expect(throws: APIError.server(status: 400, message: "the original file is only available for PDF documents")) {
-            _ = try await session.api.downloadOriginalFile(documentID: doc.id)
-        }
+        let highlight = try #require(ReadingAnnotation(id: "e2e-1", kind: "highlight", wordStart: 1, wordEnd: 3, color: "blue", excerpt: "arrive in pairs",
+                                                       createdAt: ReadingStamp.string(Date())))
+        #expect(try await session.api.syncAnnotations(documentID: doc.id, [highlight]) == [highlight])
         await #expect(throws: APIError.notFound) { _ = try await session.api.document(id: "64f0c0ffee00000000000000") }
 
         // Sessions: a wrong current password keeps the session; a change

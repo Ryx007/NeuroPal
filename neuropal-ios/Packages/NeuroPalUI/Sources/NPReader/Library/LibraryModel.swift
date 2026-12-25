@@ -1,251 +1,199 @@
 import Foundation
 import NPCore
+import NPReading
 import Observation
-import UniformTypeIdentifiers
 
-/// Library filters (the Expo app's chips).
-enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all, inProgress, unread, pdf, epub, arxiv, other
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .all: return "All"
-        case .inProgress: return "In progress"
-        case .unread: return "Unread"
-        case .pdf: return "PDF"
-        case .epub: return "EPUB"
-        case .arxiv: return "arXiv"
-        case .other: return "Other"
-        }
-    }
-
-    func matches(_ d: NPDocument) -> Bool {
-        switch self {
-        case .all: return true
-        case .inProgress: return d.readFraction > 0 && d.readFraction < 1
-        case .unread: return d.readFraction == 0
-        case .pdf: return d.type == .pdf
-        case .epub: return d.type == .epub
-        case .arxiv: return d.type == .arxiv
-        case .other: return ![.pdf, .epub, .arxiv].contains(d.type)
-        }
-    }
-}
-
-/// A file on its way into the library.
-struct UploadJob: Identifiable, Equatable {
-    enum State: Equatable {
-        case preparing
-        case uploading
-        case failed(String)
-    }
-
-    let id = UUID()
-    let name: String
-    /// The picked file (security-scoped) or an already staged copy.
-    let source: URL
-    var staged: URL?
-    var state: State = .preparing
-}
-
-/// The document list: server search, polling while anything is being
-/// processed, uploads, rename and delete.
+/// The library: what this device knew last at once, then what the server
+/// says. Searching, sorting and filtering happen here, without asking anyone.
 @MainActor
 @Observable
 final class LibraryModel {
-    private(set) var documents: [NPDocument] = []
-    var query = ""
-    var filter: LibraryFilter = .all
+    private(set) var documents: [NPDocument] = [] { didSet { if documents != oldValue { arrange() } } }
+    /// Searched, filtered, sorted.
+    private(set) var shown: [NPDocument] = []
+    /// The one to go on with.
+    private(set) var going: NPDocument?
+    /// Where in it, when it was read on this device.
+    private(set) var goingChapter: String?
+    /// Something is known: from this device or from the server.
     private(set) var loaded = false
     private(set) var problem: String?
-    private(set) var uploads: [UploadJob] = []
-    /// A transient message (delete/rename trouble).
-    var notice: String?
-    @ObservationIgnored private var request = 0
+    var toast: Toast?
 
-    /// Recently read first, then newest.
-    var visible: [NPDocument] {
-        documents.filter(filter.matches).sorted { a, b in
-            switch (a.lastReadAt, b.lastReadAt) {
-            case let (x?, y?): return x > y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            case (nil, nil): return (a.createdAt ?? .distantPast) > (b.createdAt ?? .distantPast)
-            }
+    var query = "" { didSet { if query != oldValue { arrange() } } }
+    var look: Look { didSet { if look != oldValue { lookChanged(from: oldValue) } } }
+    /// Choosing several; nil when not.
+    var chosen: Set<String>?
+
+    struct Look: Codable, Equatable {
+        var filter = LibraryFilter.all
+        var sort = LibrarySort.lastRead
+        var asList = false
+    }
+
+    private static let lookKey = "np.library.look"
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var gone: Set<String> = []
+    @ObservationIgnored private var trimmedCovers = false
+
+    init() {
+        look = DebugLaunch.mock ? Look() : UserDefaults.standard.data(forKey: Self.lookKey).flatMap { try? JSONDecoder().decode(Look.self, from: $0) } ?? Look()
+        // A filter is for now: next time everything is there again.
+        look.filter = .all
+        if ReaderLaunch.libraryView == "list" { look.asList = true }
+        if let query = ReaderLaunch.search { self.query = query }
+    }
+
+    var isNarrowed: Bool { look.filter != .all || !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    var isPreparing: Bool { documents.contains { $0.status.isProcessing } }
+    func document(_ id: String) -> NPDocument? { documents.first { $0.id == id } }
+
+    private func lookChanged(from old: Look) {
+        if !DebugLaunch.mock { UserDefaults.standard.set(try? JSONEncoder().encode(look), forKey: Self.lookKey) }
+        if look.filter != old.filter || look.sort != old.sort { arrange() }
+    }
+
+    private func arrange() {
+        shown = LibraryRules.arrange(documents, filter: look.filter, sort: look.sort, query: query)
+        let next = LibraryRules.continueReading(documents)
+        if next != going {
+            going = next
+            let last = ReadingSnapshot.load()
+            goingChapter = last?.documentID == next?.id ? last?.chapter : nil
         }
     }
 
-    var hasProcessing: Bool { documents.contains { $0.status.isProcessing } }
-    var isFiltered: Bool { filter != .all || !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    // MARK: Asking
+
+    func start(_ api: any NeuroPalAPI) async {
+        if !loaded {
+            let shelf = ReaderStores.shelf
+            let kept = await Task.detached { ReaderStores.library(on: shelf) }.value
+            if !loaded, let kept, !kept.isEmpty {
+                documents = kept
+                loaded = true
+            }
+        }
+        await refresh(api)
+    }
 
     func refresh(_ api: any NeuroPalAPI) async {
-        request += 1
-        let id = request
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        asked += 1
+        let mine = asked
         do {
-            let docs = try await api.documents(query: q.isEmpty ? nil : q)
-            guard id == request else { return }
-            documents = docs
-            problem = nil
+            let list = try await api.documents(query: nil).filter { !gone.contains($0.id) }
+            guard mine == asked else { return }
+            if problem != nil { problem = nil }
             loaded = true
+            guard list != documents else { return }
+            documents = list
+            let shelf = ReaderStores.shelf
+            ReaderStores.save(list, on: shelf)
+            if !trimmedCovers {
+                trimmedCovers = true
+                let ids = Set(list.map(\.id))
+                ReaderStores.disk.async { shelf.trimCovers(keeping: ids) }
+            }
         } catch is CancellationError {
         } catch {
-            guard id == request else { return }
+            guard mine == asked else { return }
             problem = ReaderCopy.problem(error)
             loaded = true
         }
     }
 
-    // MARK: Uploads
+    // MARK: Changing
 
-    static let kinds = ["pdf", "epub", "docx", "pptx", "md", "markdown", "txt", "djvu"]
-
-    static var contentTypes: [UTType] {
-        var types: [UTType] = [.pdf, .epub, .plainText]
-        for id in ["org.openxmlformats.wordprocessingml.document", "org.openxmlformats.presentationml.presentation",
-                   "net.daringfireball.markdown"] {
-            if let t = UTType(id) { types.append(t) }
-        }
-        for ext in ["docx", "pptx", "md", "djvu"] {
-            if let t = UTType(filenameExtension: ext), !types.contains(t) { types.append(t) }
-        }
-        return types
+    private func change(_ id: String, _ body: (inout NPDocument) -> Void) {
+        guard let i = documents.firstIndex(where: { $0.id == id }) else { return }
+        body(&documents[i])
     }
 
-    func upload(_ urls: [URL], staged: Bool, api: any NeuroPalAPI) {
-        for url in urls {
-            var job = UploadJob(name: url.lastPathComponent, source: url, staged: staged ? url : nil)
-            guard Self.kinds.contains(url.pathExtension.lowercased()) else {
-                job.state = .failed("NeuroPal can't read .\(url.pathExtension.lowercased()) files yet. PDF, EPUB, Word, PowerPoint, Markdown, text and DjVu all work.")
-                uploads.append(job)
-                continue
+    /// A book was closed: its new place shows at once.
+    func wasRead(_ id: String, to fraction: Double) {
+        change(id) {
+            $0.readingProgress = fraction
+            $0.lastReadAt = Date()
+        }
+    }
+
+    func setFinished(_ list: [NPDocument], _ finished: Bool, _ api: any NeuroPalAPI) {
+        chosen = nil
+        let update = finished ? ReadingProgressUpdate(progress: 1) : ReadingProgressUpdate(progress: 0, lastWordIndex: 0, lastPage: 0)
+        for d in list { place(d.id, update, api) }
+        let what = list.count == 1 ? "“\(list[0].title)”" : "\(list.count) documents"
+        guard finished else {
+            toast = Toast(text: "\(what) marked as unread.")
+            return
+        }
+        toast = Toast(text: "\(what) marked as finished.") { [weak self] in
+            for d in list { self?.place(d.id, ReadingProgressUpdate(progress: d.readingProgress ?? 0), api) }
+        }
+    }
+
+    private func place(_ id: String, _ update: ReadingProgressUpdate, _ api: any NeuroPalAPI) {
+        let old = document(id)?.readingProgress
+        change(id) { $0.readingProgress = update.progress }
+        Task {
+            do { try await api.saveReadingProgress(id: id, update) } catch {
+                change(id) { $0.readingProgress = old }
+                toast = Toast(text: ReaderCopy.problem(error))
             }
-            uploads.append(job)
-            let id = job.id
-            Task { await run(id, api: api) }
         }
     }
 
-    func retry(_ job: UploadJob, api: any NeuroPalAPI) {
-        guard let i = uploads.firstIndex(where: { $0.id == job.id }) else { return }
-        uploads[i].state = .preparing
-        Task { await run(job.id, api: api) }
-    }
-
-    func dismiss(_ job: UploadJob) {
-        uploads.removeAll { $0.id == job.id }
-        if let staged = job.staged { UploadStaging.discard(staged) }
-    }
-
-    private func set(_ id: UUID, _ change: (inout UploadJob) -> Void) {
-        guard let i = uploads.firstIndex(where: { $0.id == id }) else { return }
-        change(&uploads[i])
-    }
-
-    private func run(_ id: UUID, api: any NeuroPalAPI) async {
-        guard let job = uploads.first(where: { $0.id == id }) else { return }
+    /// A failed file, read again by the server.
+    func processAgain(_ d: NPDocument, _ api: any NeuroPalAPI) async {
         do {
-            var file = job.staged
-            if file == nil {
-                let source = job.source
-                file = try await Task.detached(priority: .userInitiated) { try UploadStaging.stage(source) }.value
-                set(id) { $0.staged = file }
-            }
-            guard let file else { return }
-            set(id) { $0.state = .uploading }
-            let doc = try await api.upload(fileURL: file, title: nil)
-            uploads.removeAll { $0.id == id }
-            UploadStaging.discard(file)
-            documents.removeAll { $0.id == doc.id }
-            documents.insert(doc, at: 0)
-            await refresh(api)
-        } catch {
-            set(id) { $0.state = .failed(ReaderCopy.problem(error)) }
-        }
-    }
-
-    // MARK: Reading a failed file again
-
-    /// Documents being sent back to the server for another read.
-    private(set) var retrying: Set<String> = []
-
-    /// POST /reingest: the document goes back to the stages (the list polls
-    /// while it's processing). True when the server took it.
-    func reingest(_ doc: NPDocument, api: any NeuroPalAPI) async -> Bool {
-        guard !retrying.contains(doc.id) else { return false }
-        retrying.insert(doc.id)
-        defer { retrying.remove(doc.id) }
-        do {
-            try await api.reingestDocument(id: doc.id)
-            if let i = documents.firstIndex(where: { $0.id == doc.id }) {
-                documents[i].status = .pending
-                documents[i].progress = 0
-                documents[i].ingestError = nil
+            try await api.reingestDocument(id: d.id)
+            change(d.id) {
+                $0.status = .pending
+                $0.progress = 0
+                $0.ingestError = nil
             }
             await refresh(api)
-            return true
-        } catch is CancellationError {
-            return false
         } catch {
-            notice = "Couldn't start reading “\(doc.title)” again. \(ReaderCopy.problem(error))"
-            return false
+            toast = Toast(text: ReaderCopy.problem(error))
         }
     }
 
-    // MARK: Rename and delete
-
-    func rename(_ doc: NPDocument, title: String, subtitle: String?, api: any NeuroPalAPI) async -> Bool {
+    /// Why it didn't work, or nil.
+    func rename(_ d: NPDocument, title: String, subtitle: String?, _ api: any NeuroPalAPI) async -> String? {
         do {
-            let updated = try await api.renameDocument(id: doc.id, title: title, subtitle: subtitle)
-            if let i = documents.firstIndex(where: { $0.id == doc.id }) { documents[i] = updated }
-            ContinueReading.renamed(documentID: doc.id, title: updated.title)
-            return true
+            let new = try await api.renameDocument(id: d.id, title: title, subtitle: subtitle)
+            change(d.id) {
+                $0.title = new.title
+                $0.subtitle = new.subtitle
+            }
+            ContinueReading.renamed(documentID: d.id, title: new.title)
+            return nil
         } catch {
-            notice = "Couldn't rename it. \(ReaderCopy.problem(error))"
-            return false
+            return ReaderCopy.problem(error)
         }
     }
 
-    func delete(_ doc: NPDocument, api: any NeuroPalAPI) async {
-        do {
-            try await api.deleteDocument(id: doc.id)
-            documents.removeAll { $0.id == doc.id }
-            ReadAloudPlayer.shared.stopIfReading(doc.id)
-            ContinueReading.forget(documentID: doc.id)
-        } catch {
-            notice = "Couldn't delete “\(doc.title)”. \(ReaderCopy.problem(error))"
-        }
-    }
-}
-
-/// Picked files are copied into the app's temporary folder before upload
-/// (the picker's access ends; iCloud files are downloaded on the way).
-enum UploadStaging {
-    static func stage(_ url: URL) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory
-            .appending(path: "np-uploads/\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appending(path: url.lastPathComponent)
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        var coordinationError: NSError?
-        var copyError: Error?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+    /// For good: the person was asked before.
+    func delete(_ list: [NPDocument], _ api: any NeuroPalAPI) async {
+        chosen = nil
+        let ids = Set(list.map(\.id))
+        gone.formUnion(ids)
+        documents.removeAll { ids.contains($0.id) }
+        var back: [NPDocument] = []
+        for d in list {
             do {
-                try FileManager.default.copyItem(at: readable, to: destination)
+                try await api.deleteDocument(id: d.id)
+                ReadAloudPlayer.existing?.stopIfReading(d.id)
+                ContinueReading.forget(documentID: d.id)
+                let shelf = ReaderStores.shelf
+                ReaderStores.disk.async { shelf.forget(d.id) }
+            } catch APIError.notFound {
+                // (another device was faster)
             } catch {
-                copyError = error
+                gone.remove(d.id)
+                back.append(d)
+                toast = Toast(text: "“\(d.title)” is still there. \(ReaderCopy.problem(error))")
             }
         }
-        if let error = coordinationError ?? copyError { throw error }
-        return destination
-    }
-
-    static func discard(_ staged: URL) {
-        let folder = staged.deletingLastPathComponent()
-        guard folder.path.contains("np-uploads") else { return }
-        try? FileManager.default.removeItem(at: folder)
+        if !back.isEmpty { documents += back }
     }
 }

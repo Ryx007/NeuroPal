@@ -24,6 +24,21 @@ struct RequestBuildingTests {
         #expect(server.last?.header("Authorization") == "Bearer tok-1")
     }
 
+    /// Day sync runs in the background: it carries the session, and its 401
+    /// doesn't end it (docs/DAY-SYNC.md §8).
+    @Test func daySyncSendsTheDayAndItsRefusalSignsNobodyOut() async throws {
+        let server = StubServer(always: .json(200, #"{"v":1,"gen":3,"anchors":[]}"#))
+        let answer = try await server.api(token: "t").syncDay(["v": 1, "gen": 2, "tasks": []])
+        let r = try #require(server.last)
+        #expect(r.method == "POST" && r.path == "/api/me/day/sync" && r.header("Authorization") == "Bearer t")
+        #expect(r.json()?["gen"] as? Int == 2)
+        #expect(answer["gen"] == 3)
+
+        let refusing = StubServer(always: .json(401, #"{"error":"no"}"#)).api(token: "t")
+        refusing.onUnauthorized = { _ in Issue.record("a background sync signed someone out") }
+        await #expect(throws: APIError.server(status: 401, message: "no")) { _ = try await refusing.syncDay(["v": 1]) }
+    }
+
     @Test func searchQueryIsEncoded() async throws {
         let server = StubServer(always: .json(200, "[]"))
         let api = server.api(token: "t")
@@ -49,15 +64,11 @@ struct RequestBuildingTests {
         #expect(server.last?.path == "/neuropal/api/auth/me")
     }
 
-    @Test func fileURLsCarryTheTicket() {
+    @Test func filesOfABookCarryTheTicket() {
         let api = HTTPNeuroPalAPI(host: URL(string: "https://api.example.org")!)
-        #expect(api.pageImageURL(documentID: "d1", page: 3, ticket: "a.b.c").absoluteString
-            == "https://api.example.org/api/documents/d1/page/3?t=a.b.c")
-        #expect(api.pageImageURL(documentID: "d1", page: 3, ticket: nil).absoluteString
-            == "https://api.example.org/api/documents/d1/page/3")
-        #expect(api.epubBaseURL(documentID: "d1", ticket: "a.b.c").absoluteString
-            == "https://api.example.org/api/documents/d1/epub/t/a.b.c/")
-        #expect(api.epubBaseURL(documentID: "d1", ticket: nil).absoluteString
+        #expect(api.epubFolder(documentID: "d1", of: "OEBPS/my text/ch1.xhtml", ticket: "a.b.c").absoluteString
+            == "https://api.example.org/api/documents/d1/epub/t/a.b.c/OEBPS/my%20text/")
+        #expect(api.epubFolder(documentID: "d1", of: "ch1.xhtml", ticket: nil).absoluteString
             == "https://api.example.org/api/documents/d1/epub/")
     }
 
@@ -110,6 +121,9 @@ struct RequestBuildingTests {
         #expect(body["lastWordIndex"] as? Int == 120)
         #expect(body["lastPage"] as? Int == 3)
         #expect(body["timeSpentSec"] as? Int == 30)
+        // Time alone carries no place: the server must not take word 0 for one.
+        try await api.saveReadingProgress(id: "d1", ReadingProgressUpdate(timeSpentSec: 8))
+        #expect(server.last?.json()?.keys.sorted() == ["timeSpentSec"])
 
         _ = try await api.renameDocument(id: "d1", title: "New title", subtitle: nil)
         body = try #require(server.last?.json())
@@ -209,6 +223,17 @@ struct UnauthorizedTests {
         }
         #expect(calls.all.isEmpty)
         #expect(api.token == "tok-1")
+    }
+
+    @Test func deletingTheAccountNeedsThePassword() async throws {
+        let server = StubServer(always: .json(403, #"{"error":"the password is not right"}"#))
+        let api = server.api(token: "tok-1")
+        let calls = Calls()
+        api.onUnauthorized = { calls.add($0) }
+        await #expect(throws: APIError.forbidden("the password is not right")) { try await api.deleteAccount(password: "wrong") }
+        #expect(server.last?.path == "/api/auth/delete-account")
+        #expect(try #require(server.last?.json())["password"] as? String == "wrong")
+        #expect(calls.all.isEmpty && api.token == "tok-1")
     }
 
     @Test func a401WithoutAnyTokenIsJustAnAnswer() async throws {
@@ -322,15 +347,6 @@ struct ReplySizeTests {
         let reply = try await api.palBreakdown(task: "x")
         #expect(reply.steps.first?.count == 4096)
     }
-
-    @Test func aFailedDownloadsBodyIsOnlyReadInPart() throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "np-test-\(UUID().uuidString)")
-        try Data(repeating: 65, count: 200_000).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        #expect(HTTPNeuroPalAPI.head(of: file).count == 64 << 10)
-        #expect(HTTPNeuroPalAPI.head(of: file, limit: 10) == Data(repeating: 65, count: 10))
-        #expect(HTTPNeuroPalAPI.head(of: file.appending(path: "missing")).isEmpty)
-    }
 }
 
 final class APIBox: @unchecked Sendable {
@@ -424,34 +440,31 @@ private extension StubURLProtocol.Reply {
     static var html: Self { .json(200, "<!doctype html><title>Sign in to Wi-Fi</title>", headers: ["Content-Type": "text/html"]) }
 }
 
-@Suite("Original PDF")
-struct OriginalFileTests {
-    @Test func downloadsToAFileTheCallerOwns() async throws {
-        let pdf = Data("%PDF-1.7 fake".utf8)
+@Suite("Pictures and files")
+struct PictureTests {
+    @Test func aBusyServerIsAskedAgainForAPage() async throws {
+        let tries = Counter()
         let server = StubServer { r in
-            var reply = StubURLProtocol.Reply(status: 200, body: pdf)
-            reply.headers = ["Content-Type": "application/pdf"]
-            return r.path == "/api/documents/d1/file" ? reply : .json(404, "{}")
+            guard r.path == "/api/documents/d1/page/3" else { return .json(404, "{}") }
+            if tries.next() < 2 { return .json(503, #"{"error":"busy"}"#) }
+            var reply = StubURLProtocol.Reply(status: 200, body: Data([0xff, 0xd8]))
+            reply.headers = ["Content-Type": "image/jpeg"]
+            return reply
         }
-        let file = try await server.api(token: "tok-1").downloadOriginalFile(documentID: "d1")
-        defer { try? FileManager.default.removeItem(at: file) }
-        #expect(try Data(contentsOf: file) == pdf)
-        #expect(file.lastPathComponent == "np-original-d1.pdf")
+        #expect(try await server.api(token: "tok-1").pageImage(documentID: "d1", page: 3) == Data([0xff, 0xd8]))
         #expect(server.last?.header("Authorization") == "Bearer tok-1")
-        #expect(server.last?.header("Accept") == "application/pdf")
     }
 
-    @Test func notAPDFSaysWhy() async throws {
-        let server = StubServer(always: .json(400, #"{"error":"the original file is only available for PDF documents"}"#))
-        await #expect(throws: APIError.server(status: 400, message: "the original file is only available for PDF documents")) {
-            _ = try await server.api(token: "t").downloadOriginalFile(documentID: "e1")
-        }
+    @Test func aDocumentWithoutACoverSaysSo() async throws {
+        let server = StubServer(always: .json(404, #"{"error":"no cover"}"#))
+        await #expect(throws: APIError.notFound) { _ = try await server.api(token: "t").cover(documentID: "e1", width: 320) }
+        #expect(server.last?.query == "w=320")
     }
 
-    @Test func ticketURL() {
-        let api = HTTPNeuroPalAPI(host: URL(string: "https://api.example.org")!)
-        #expect(api.originalFileURL(documentID: "d1", ticket: "a.b.c").absoluteString
-            == "https://api.example.org/api/documents/d1/file?t=a.b.c")
+    @Test func aFileOfABookKeepsItsFolders() async throws {
+        let server = StubServer(always: StubURLProtocol.Reply(status: 200, body: Data("x".utf8)))
+        _ = try await server.api(token: "t").epubFile(documentID: "d1", path: "OEBPS/a b#1.xhtml")
+        #expect(server.last?.path == "/api/documents/d1/epub/OEBPS/a%20b%231.xhtml")
     }
 }
 

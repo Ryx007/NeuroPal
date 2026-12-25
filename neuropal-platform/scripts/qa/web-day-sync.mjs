@@ -1,37 +1,23 @@
-#!/usr/bin/env node
 // Day sync in the web app, end to end (docs/DAY-SYNC.md §8): two browser
 // contexts are two devices on one account (a fresh qa-day-* account per run).
-//   1. a dev API (real backend, fake AI):  node scripts/qa/dev-api.cjs 4422
-//   2. the dev server:  NP_DIST_DIR=.next-day npx next dev -p 4312
-//   3. node scripts/qa/web-day-sync.mjs [--web http://localhost:4312] [--api http://127.0.0.1:4422] [--out <dir>]
+//   node scripts/qa/dev-api.cjs 4410 --cors http://127.0.0.1:4321
+//   node scripts/qa/web-day-sync.mjs --web http://127.0.0.1:4321 --api http://127.0.0.1:4410 --out shots
 // Checks: a check-in, a new anchor, an edit, a tick, a deleted task (and its
-// Undo) and a brain-dump line made on A show up on B; a brain-dump line longer
-// than a task title moved to the minimum day stays whole in the dump; an edit
-// made on B while offline syncs when it reconnects; a 401 from the sync says
-// that signing in again resumes it (nobody is signed out), and another 4xx
-// stops it until the next start; with the switch off B stays local (and on
-// again adds its day back); an anchor made through the API with `icon` and
+// Undo) and a brain-dump line made on A show up on B; a line longer than a
+// task title moved to the minimum day stays whole in the dump; an edit made
+// on B while offline syncs when it reconnects; a 401 from the sync says that
+// signing in again resumes it (nobody is signed out), and another 4xx stops
+// it until the next start; with the switch off B stays local (and on again
+// adds its day back); an anchor made through the API with `icon` and
 // `location` survives an edit here; sign out → sign in brings the day back;
 // two tabs don't answer each other's writes (sync requests counted); a tab
 // that hasn't heard yet that another account took the browser never writes
 // its day as that account's; an erase elsewhere empties the day here.
-// Settings with the new section: axe with zero violations in both skins at
-// 1440×900 and 390×844, screenshots. Any console error fails.
 import AxeBuilderModule from "@axe-core/playwright";
-import { mkdirSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { API, launch, OUT, WEB } from "./lib.mjs";
 
 const AxeBuilder = AxeBuilderModule.default ?? AxeBuilderModule;
-const arg = (name, fallback) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
-};
-// Next's dev server only serves its dev resources to "localhost".
-const WEB = arg("web", "http://localhost:4312").replace(/\/+$/, "");
-const API = arg("api", "http://127.0.0.1:4422").replace(/\/+$/, "");
-const OUT = arg("out", "shots/web-day-sync");
 const SYNC = `${API}/api/me/day/sync`;
-mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [
   { name: "1440", size: { width: 1440, height: 900 } },
@@ -96,16 +82,13 @@ async function device(browser, { vp = VIEWPORTS[0], skin = SKINS[0], signedIn = 
   await ctx.addInitScript(
     ({ api, look, s }) => {
       try {
-        // Once per device (shared by its tabs), then the session once per tab.
+        // Once per device, shared by its tabs: signed in to stay.
         if (!localStorage.getItem("__qa_init")) {
           localStorage.clear();
           localStorage.setItem("__qa_init", "1");
           localStorage.setItem("np.apiBase", api);
           localStorage.setItem("np.appearance.v1", JSON.stringify(look));
-        }
-        if (!sessionStorage.getItem("__qa")) {
-          sessionStorage.setItem("__qa", "1");
-          if (s) sessionStorage.setItem("np.session", JSON.stringify(s));
+          if (s) localStorage.setItem("np.session.kept", JSON.stringify(s));
         }
       } catch {
         /* a browser error page (offline) has no storage */
@@ -113,12 +96,6 @@ async function device(browser, { vp = VIEWPORTS[0], skin = SKINS[0], signedIn = 
     },
     { api: API, look: skin.look, s: signedIn ? session : null },
   );
-  // The dev server's own overlay isn't part of the app.
-  await ctx.addInitScript(() => {
-    const style = document.createElement("style");
-    style.textContent = "nextjs-portal{display:none!important}";
-    document.addEventListener("DOMContentLoaded", () => document.head.appendChild(style));
-  });
   return ctx;
 }
 
@@ -149,13 +126,14 @@ const nextSync = (page, timeout = 10000) =>
     () => null,
   );
 
-const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") || "null"));
-const syncedAt = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") || "{}").sync?.syncedAt ?? null);
+// (a session for one tab has its day in that tab)
+const stored = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("np.app.day.v1") ?? localStorage.getItem("np.app.day.v1") ?? "null"));
+const syncedAt = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("np.app.day.v1") ?? localStorage.getItem("np.app.day.v1") ?? "{}").sync?.syncedAt ?? null);
 
 /** After an answer arrived: until the page has taken it (it stamps syncedAt). */
 const adopted = (page, prev) =>
   page
-    .waitForFunction((p) => (JSON.parse(localStorage.getItem("np.app.day.v1") || "{}").sync?.syncedAt ?? null) !== p, prev, { timeout: 5000 })
+    .waitForFunction((p) => (JSON.parse(sessionStorage.getItem("np.app.day.v1") ?? localStorage.getItem("np.app.day.v1") ?? "{}").sync?.syncedAt ?? null) !== p, prev, { timeout: 5000 })
     .then(() => true, () => false);
 
 /** The tab becomes visible again: the app syncs (§8 "When to sync"), and takes the answer. */
@@ -179,7 +157,7 @@ async function until(fn, ms = 6000) {
 }
 
 async function axe(page, label) {
-  const r = await new AxeBuilder({ page }).exclude("nextjs-portal").analyze();
+  const r = await new AxeBuilder({ page }).analyze();
   if (r.violations.length) {
     fail(`${label}: ${r.violations.length} axe violation(s)`);
     for (const v of r.violations) {
@@ -189,8 +167,8 @@ async function axe(page, label) {
   } else pass(`${label}: axe 0 violations (${r.passes.length} rules passed)`);
 }
 
-const daySection = (page) => page.locator("section#day");
-const statusLine = (page) => daySection(page).locator("p[data-tone]");
+const daySection = (page) => page.locator("main");
+const statusLine = (page) => page.getByText(/^(?:Synced |Can’t reach|Your session|Sync stopped|Off\.|Not synced|Syncing)/);
 
 // The API is another origin: an answer made up here needs CORS headers, or
 // the browser refuses it and the app sees no answer at all.
@@ -211,7 +189,7 @@ const THOUGHT =
 
 // ---- run ----------------------------------------------------------------------------------
 
-const browser = await chromium.launch({ args: ["--use-gl=swiftshader"] });
+const browser = await launch({ args: ["--use-gl=swiftshader"] });
 try {
   console.log(`account ${who.email}`);
   const A = await device(browser);
@@ -231,9 +209,10 @@ try {
     await a.getByRole("button", { name: /bit off/i }).first().click();
     check(await sent, "A's check-in went up a moment later", "A's check-in was never sent");
     await syncNow(b);
+    check(await shows(b.getByText(/^A bit off since \d\d:\d\d$/)), "B's Home follows A's check-in: “A bit off since …”");
+    await b.getByRole("button", { name: "Change how you are" }).click();
     const vt = await b.getByRole("slider").getAttribute("aria-valuetext");
-    check(vt === "Bit off, 50", `B's Home follows A's check-in (slider: “${vt}”)`);
-    check(await shows(b.getByText(/^Last check-in: Bit off at/)), "B shows “Last check-in: Bit off …”");
+    check(vt === "A bit off, 50", `with its exact level (slider: “${vt}”)`);
     await b.screenshot({ path: `${OUT}/b-home-after-checkin.png`, fullPage: true });
   }
 
@@ -241,25 +220,22 @@ try {
   {
     const in2h = new Date(Date.now() + 2 * 3600e3);
     const hhmm = `${pad2(in2h.getHours())}:${pad2(in2h.getMinutes())}`;
-    await a.getByRole("button", { name: /^All anchors|^Add anchor/ }).first().click();
+    await a.getByRole("button", { name: /^All anchors|^Add an anchor|^Anchors:/ }).first().click();
     const dlg = a.getByRole("dialog", { name: "Anchors" });
-    await dlg.getByRole("button", { name: "Add anchor" }).click();
     await dlg.getByLabel("Name").fill("Water break");
     await dlg.getByLabel("Time").fill(hhmm);
     await dlg.getByRole("button", { name: "Save" }).click();
-    await dlg.getByText(/Saved “Water break”/).waitFor();
-    await dlg.getByRole("button", { name: "Edit Water break" }).click();
+    await dlg.getByRole("button", { name: /^Water break \d/ }).click();
     await dlg.getByLabel("Name").fill("Water break, outside");
     await dlg.getByRole("button", { name: "Save" }).click();
-    await dlg.getByText(/Saved “Water break, outside”/).waitFor();
     const sent = nextSync(a);
-    await dlg.getByRole("button", { name: "Done today: Water break, outside" }).click();
+    await dlg.getByRole("button", { name: "Water break, outside: done today" }).click();
     await a.keyboard.press("Escape");
     check(await sent, "A's anchor changes went up (one sync after the last change)");
     await syncNow(b);
     const anchor = (await stored(b)).anchors.find((x) => x.title === "Water break, outside");
     check(anchor && anchor.doneOn === today() && anchor.time.hour === in2h.getHours(), "B has A's new anchor, its new name and today's tick", `B's anchors: ${JSON.stringify((await stored(b)).anchors)}`);
-    await b.getByRole("button", { name: /^All anchors|^Add anchor/ }).first().click();
+    await b.getByRole("button", { name: /^All anchors|^Add an anchor|^Anchors:/ }).first().click();
     const bdlg = b.getByRole("dialog", { name: "Anchors" });
     check(await shows(bdlg.getByText("Water break, outside")), "…and shows it in the anchors list");
     check(await shows(bdlg.getByText(/done today/)), "…marked done today");
@@ -269,8 +245,8 @@ try {
 
   // A deleted task, then its Undo.
   {
-    const mvd = a.locator("section").filter({ has: a.getByRole("heading", { name: "Minimum viable day" }) });
-    await mvd.getByRole("button", { name: /^Edit tasks/ }).click();
+    const mvd = a.locator("section").filter({ has: a.getByRole("heading", { name: "Minimum day" }) });
+    await mvd.getByRole("button", { name: /^Edit/ }).click();
     let sent = nextSync(a);
     await mvd.getByRole("button", { name: "Remove Walk" }).click();
     check(await sent, "A's deletion went up");
@@ -290,7 +266,7 @@ try {
   // A brain-dump line.
   {
     await a.goto(`${WEB}/app/pal/?tool=dump`, { waitUntil: "networkidle" });
-    const field = a.getByLabel("A thought, a worry, a to-do");
+    const field = a.getByPlaceholder("A thought, a worry, a to-do");
     const sent = nextSync(a);
     await field.fill("Ask Milena about the SPAD array");
     await field.press("Enter");
@@ -301,16 +277,16 @@ try {
 
   // A brain-dump line longer than a task title, moved to the minimum day (§8 "Text limits").
   {
-    const field = a.getByLabel("A thought, a worry, a to-do");
+    const field = a.getByPlaceholder("A thought, a worry, a to-do");
     let sent = nextSync(a);
     await field.fill(THOUGHT);
     await field.press("Enter");
     check(await sent, "A's long brain-dump line went up");
     sent = nextSync(a);
-    await a.locator("li").filter({ hasText: THOUGHT }).getByRole("button", { name: /^Minimum day/ }).click();
+    await a.locator("li").filter({ hasText: THOUGHT }).getByRole("button", { name: /^Move to your minimum day/ }).click();
     check(
-      await shows(a.getByRole("status").filter({ hasText: /to your minimum day\. The full note stays in your brain dump\.$/ })),
-      "moving a long line says the full note stays in the brain dump",
+      await shows(a.getByRole("status").filter({ hasText: /is on your minimum day\. The whole note stays here\.$/ })),
+      "moving a long line says that the whole note stays",
       `status: ${await a.getByRole("status").first().innerText().catch(() => "?")}`,
     );
     check(await shows(a.getByText(THOUGHT, { exact: true })), "…and the whole line is still in the dump");
@@ -327,7 +303,7 @@ try {
   console.log("\nan edit made on B while offline syncs when it reconnects");
   {
     await B.setOffline(true);
-    const field = b.getByLabel("A thought, a worry, a to-do");
+    const field = b.getByPlaceholder("A thought, a worry, a to-do");
     await field.fill("Written on the train");
     await field.press("Enter");
     await sleep(3500); // past the 2.5 s debounce
@@ -414,7 +390,7 @@ try {
     await b.screenshot({ path: `${OUT}/b-settings-off.png` });
     const before = counts.get("B");
     await b.goto(`${WEB}/app/pal/?tool=dump`, { waitUntil: "networkidle" });
-    const field = b.getByLabel("A thought, a worry, a to-do");
+    const field = b.getByPlaceholder("A thought, a worry, a to-do");
     await field.fill("Only in this browser");
     await field.press("Enter");
     await sleep(4000);
@@ -443,9 +419,9 @@ try {
     check(made.status === 200, "the anchor was made through the API (as the Expo app would)");
     await a.goto(`${WEB}/app/`, { waitUntil: "networkidle" });
     await syncNow(a);
-    await a.getByRole("button", { name: /^All anchors|^Add anchor/ }).first().click();
+    await a.getByRole("button", { name: /^All anchors|^Add an anchor|^Anchors:/ }).first().click();
     const dlg = a.getByRole("dialog", { name: "Anchors" });
-    await dlg.getByRole("button", { name: "Edit Pharmacy" }).click();
+    await dlg.getByRole("button", { name: /^Pharmacy/ }).first().click();
     await dlg.getByLabel("Name").fill("Pharmacy before six");
     const sent = nextSync(a);
     await dlg.getByRole("button", { name: "Save" }).click();
@@ -468,16 +444,17 @@ try {
       if (r.url() === SYNC && r.method() === "POST" && (r.postData() || "").includes("Written just before signing out")) sentAt.push(Date.now());
     };
     a.on("request", onRequest);
-    const field = a.getByLabel("A thought, a worry, a to-do");
+    const field = a.getByPlaceholder("A thought, a worry, a to-do");
     await field.fill("Written just before signing out");
     await field.press("Enter");
     const wrote = Date.now();
     await a.getByRole("navigation", { name: "App" }).getByRole("link", { name: "Settings", exact: true }).click();
+    await a.getByRole("link", { name: /^Account/ }).click();
     const signOut = a.getByRole("button", { name: "Sign out", exact: true });
     await signOut.waitFor();
     const clicked = Date.now();
     await signOut.click();
-    await a.getByRole("heading", { level: 1, name: "Welcome back" }).waitFor({ timeout: 10000 });
+    await a.getByRole("heading", { level: 1, name: "Sign in to NeuroPal" }).waitFor({ timeout: 10000 });
     const gone = await stored(a);
     check(gone === null, "signing out cleared the day from this browser", `still stored: ${JSON.stringify(gone)?.slice(0, 120)}`);
     await until(() => sentAt.length > 0, 3000);
@@ -497,8 +474,7 @@ try {
     check(s && s.anchors.some((x) => x.title === "Water break, outside") && s.checkins.length > 0, "the day came back: check-ins, anchors, brain dump", `after sign-in: ${JSON.stringify(s)?.slice(0, 200)}`);
     check(s?.dump?.some((x) => x.text === "Written just before signing out"), "…including the line written just before signing out");
     await a.goto(`${WEB}/app/`, { waitUntil: "networkidle" });
-    const vt = await a.getByRole("slider").getAttribute("aria-valuetext");
-    check(vt === "Bit off, 50", `Home's check-in came back too (“${vt}”)`);
+    check(await shows(a.getByText(/^A bit off since/)), "Home's check-in came back too");
     await a.screenshot({ path: `${OUT}/a-home-after-signin.png`, fullPage: true });
   }
 
@@ -508,7 +484,7 @@ try {
     const two = await tab(B, "B2", "/app/pal/?tool=dump");
     await sleep(1500);
     const start = { one: counts.get("B1"), two: counts.get("B2") };
-    const field = two.getByLabel("A thought, a worry, a to-do");
+    const field = two.getByPlaceholder("A thought, a worry, a to-do");
     await field.fill("Written in the second tab");
     await field.press("Enter");
     check(await shows(one.getByText("Written in the second tab", { exact: true }), 3000), "the first tab shows the second tab's line at once (shared storage)");
@@ -527,13 +503,13 @@ try {
     await two.close();
   }
 
-  console.log("\ntwo accounts in two tabs: a tab that hasn't heard yet that the browser changed hands never writes its day as the other's");
+  console.log("\ntwo accounts in two tabs, each signed in for its tab only: neither ever has the other's day");
   {
     const regB = await post("/auth/register", { email: `qa-day-b-${Date.now().toString(36)}@example.com`, password: "qa-day-password-b", name: "Bea", inviteCode: "np-dev" });
     const bodyB = await regB.json();
     const sessionB = { token: bodyB.token, base: API, user: { id: bodyB.user?.id, email: bodyB.user?.email, name: bodyB.user?.name } };
-    // One tab-only session per tab. `deaf`: the tab never hears the other
-    // tab's storage events, the stand-in for one that hasn't heard yet.
+    // `deaf`: the tab never hears the other tab's storage events, as one that
+    // the browser has put to sleep.
     const signInTab = ({ s, deaf }) => {
       if (!sessionStorage.getItem("__qa_acct")) {
         sessionStorage.setItem("__qa_acct", "1");
@@ -547,7 +523,7 @@ try {
     const C = await device(browser, { signedIn: false });
     const one = await tab(C, "C-A", "/app/pal/?tool=dump", { init: [signInTab, { s: session, deaf: true }] });
     const secret = `A's private thought ${Date.now().toString(36)}`;
-    const field = one.getByLabel("A thought, a worry, a to-do");
+    const field = one.getByPlaceholder("A thought, a worry, a to-do");
     const sent = nextSync(one);
     await field.fill(secret);
     await field.press("Enter");
@@ -562,15 +538,15 @@ try {
     const held = nextSync(one, 30000);
     await one.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await sleep(500);
-    // …while account B signs in in tab 2: this browser's day becomes B's.
+    // …while account B signs in in tab 2.
     const two = await tab(C, "C-B", "/app/pal/?tool=dump", { init: [signInTab, { s: sessionB, deaf: false }] });
-    check(!JSON.stringify((await stored(two)) ?? {}).includes(secret), "B's sign-in cleared A's day from this browser");
-    // Tab 1 still believes the day is A's. Its answer arrives now.
+    check(!JSON.stringify((await stored(two)) ?? {}).includes(secret), "B's tab starts without anything of A's");
+    // Tab 1's answer arrives now.
     release();
     check(await held, "tab 1's held sync came back");
     await sleep(1500);
     const after = await stored(two);
-    check(!JSON.stringify(after ?? {}).includes(secret), "tab 1 didn't write A's day where B's lives (it read the owner from storage, in the day's lock)", `stored now: ${JSON.stringify(after)?.slice(0, 160)}`);
+    check(!JSON.stringify(after ?? {}).includes(secret), "tab 1 didn't write A's day where B's lives", `stored now: ${JSON.stringify(after)?.slice(0, 160)}`);
     check((await two.getByText(secret, { exact: true }).count()) === 0, "tab 2 never shows A's line");
     await syncNow(two);
     const serverB = (await api("/me/day", sessionB.token)).data;
@@ -585,10 +561,10 @@ try {
       const ctx = await device(browser, { vp, skin });
       const label = `settings-day-${vp.name}-${skin.name}`;
       const page = await tab(ctx, label, "/app/settings/#day");
-      await page.getByRole("heading", { level: 2, name: "Your day" }).waitFor();
+      await page.getByRole("heading", { name: "Your day" }).waitFor();
       check(await shows(statusLine(page).filter({ hasText: /^Synced at / })), `${label}: the line says when it synced`, `${label}: line “${await statusLine(page).innerText().catch(() => "?")}”`);
       const desc = await daySection(page).getByRole("switch").evaluate((el) => (el.getAttribute("aria-describedby") || "").split(" ").map((id) => document.getElementById(id)?.textContent?.trim()).join(" | "));
-      check(/Sync never sends them to an AI/.test(desc) && /Synced at/.test(desc), `${label}: the switch is described by the help and the status line`);
+      check(/They never go to an AI/.test(desc) && /Synced at/.test(desc), `${label}: the switch is described by the help and the status line`);
       await daySection(page).scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
       await daySection(page).screenshot({ path: `${OUT}/${label}.png` });
@@ -606,7 +582,7 @@ try {
     await adopted(b, prev);
     const s = await stored(b);
     check(s.tasks.length === 0 && s.anchors.length === 0 && s.dump.length === 0 && s.checkins.length === 0 && s.state === null && s.sync.gen === 2, "B's day was replaced by the erased one (gen 2)", `B after the erase: ${JSON.stringify({ tasks: s.tasks.length, anchors: s.anchors.length, dump: s.dump.length, checkins: s.checkins.length, state: s.state, gen: s.sync.gen })}`);
-    check((await b.getByRole("slider").getAttribute("aria-valuetext")) === "Not checked in yet", "…Home shows no check-in");
+    check((await b.getByRole("slider").getAttribute("aria-valuetext")) === "Not answered yet", "…Home shows no check-in");
   }
 
   // The requests this script aborts or answers itself on purpose (offline, unreachable, 401, 413) are logged by the browser itself.

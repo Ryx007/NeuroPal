@@ -7,14 +7,16 @@
 //     history in time order and leaves the current state alone
 //   - "done today" is doneOn === today's local date, so a new day un-ticks
 //     the minimum day and sets every anchor back to upcoming by itself
-// Kept in localStorage (the key predates sync; the value says v: 2) and, with
+// Kept in this browser (the key predates sync; the value says v: 2) and, with
 // "Keep my day in sync" on, merged through the server by daySync.ts
 // (docs/DAY-SYNC.md). The pure rules live in dayModel.ts; this file is the
 // store: it stamps every change and remembers what Undo needs.
 // It belongs to the signed-in account (owner.ts): written only while that
 // account is signed in, and cleared when its session ends (localData.ts).
 import { useEffect } from "react";
-import { createStoredValue, readRaw, useStored } from "@/lib/store";
+import { personalArea } from "@/lib/api";
+import { OWN } from "@/lib/keys";
+import { createStoredValue, readRaw, useStored, writeRaw } from "@/lib/store";
 import * as model from "./dayModel";
 import type { Anchor, AnchorCategory, AnchorInput, Clock, DayData, DayTask, DumpItem, NervousState, StoredAnchor, StoredDay, StoredDump, StoredTask } from "./dayModel";
 import { ownerStore, personalOpen } from "./owner";
@@ -51,21 +53,11 @@ export const minutesOfDay = (t: { hour: number; minute: number }) => t.hour * 60
 /** "14:05" */
 export const hhmm = (t: { hour: number; minute: number }) => `${pad2(t.hour)}:${pad2(t.minute)}`;
 
-/** "2:05 PM" (Classic's clock, as in the Expo app). */
-export function time12(t: { hour: number; minute: number }): string {
-  const h = t.hour % 12 === 0 ? 12 : t.hour % 12;
-  return `${h}:${pad2(t.minute)} ${t.hour >= 12 ? "PM" : "AM"}`;
-}
-
 export function minutesUntil(anchor: Anchor, now: Date): number {
   return minutesOfDay(anchor.time) - (now.getHours() * 60 + now.getMinutes());
 }
 
 // ---- the store -----------------------------------------------------------------
-
-const DAY_KEY = "np.app.day.v1";
-/** owner.ts keeps the owner under this key (read straight from storage in the day's lock, below). */
-const OWNER_KEY = "np.app.owner.v1";
 
 /** Read back from a save that still needs writing (an old save given its stamps). */
 const unsaved = new WeakSet<StoredDay>();
@@ -89,8 +81,8 @@ function readDay(raw: string | null, owner: string | null, clock: Clock): model.
 }
 
 export const dayStore = createStoredValue<StoredDay>({
-  key: DAY_KEY,
-  area: "local",
+  key: OWN.day,
+  area: personalArea,
   fallback: model.newDay(model.clockOf(new Date())),
   parse: (raw) => {
     const r = readDay(raw, ownerStore.get(), model.clockOf(new Date()));
@@ -100,22 +92,6 @@ export const dayStore = createStoredValue<StoredDay>({
 });
 
 // ---- the day's lock: the sync's own writes, one tab at a time -------------------------
-
-let sharedChecked: boolean | null = null;
-
-/** localStorage works here (the tabs share it). Without it each tab keeps its own copy, and that copy is the truth. */
-function sharedStorage(): boolean {
-  if (sharedChecked === null) {
-    try {
-      window.localStorage.setItem("np.app.probe", "1");
-      window.localStorage.removeItem("np.app.probe");
-      sharedChecked = true;
-    } catch {
-      sharedChecked = false;
-    }
-  }
-  return sharedChecked;
-}
 
 /**
  * Runs `fn` holding the day's Web Lock ("np-day"), which every tab of this
@@ -131,33 +107,25 @@ export function withDayLock<T>(fn: () => T): Promise<T> {
 
 /**
  * The sync's writes (an adopted answer, how the last try went): read what is
- * stored → decide → write, inside the day's lock and from storage itself, not
- * from this tab's copy, which may not have heard yet of another tab's last
- * write. Deciding from that copy could undo the other tab's change, or write
- * one account's day where another account's now lives (two tabs, two
- * tab-only sessions). Only while `account` owns the day; `fn` returns the new
- * day, or null to leave it. Local edits stay synchronous (edit, below): the
- * loop's "changed while in flight" check covers one that lands meanwhile.
+ * stored → decide → write, inside the day's lock, so two tabs never write over
+ * each other's answer. The day is read anew with the owner of this moment (a
+ * tab may still have it as somebody else saw it). Only while `account` owns the
+ * day; `fn` returns the new day, or null to leave it. Local edits stay
+ * synchronous (edit, below): the loop's "changed while in flight" check covers
+ * one that lands meanwhile.
  */
 export function updateStored(account: string, fn: (day: StoredDay, clock: Clock) => StoredDay | null): Promise<boolean> {
   return withDayLock(() => {
-    const shared = sharedStorage();
-    const owner = shared ? readRaw("local", OWNER_KEY) || null : ownerStore.get();
-    if (!personalOpen(account) || owner !== account) return false;
+    if (!personalOpen(account)) return false;
     const clock = model.clockOf(new Date());
-    const day = shared ? readDay(readRaw("local", DAY_KEY), owner, clock).day : dayStore.get();
+    const raw = readRaw(personalArea(), OWN.day);
+    const day = raw === null ? dayStore.get() : readDay(raw, account, clock).day;
     const next = fn(day, clock);
     if (!next) return false;
     if (next !== day) dayStore.set(next);
     return true;
   });
 }
-
-// Kept subscribed for the life of the page, so this tab always holds what
-// other tabs wrote (the store drops its `storage` listener when nothing
-// listens). The sync builds requests from this copy and writes answers over
-// it: a stale copy would undo another tab's change.
-if (typeof window !== "undefined") dayStore.subscribe(() => {});
 
 const views = new WeakMap<StoredDay, DayData>();
 
@@ -214,8 +182,10 @@ export function updateDay(fn: (day: StoredDay, clock: Clock) => StoredDay, accou
  * next sign-in.
  */
 export function forgetDay() {
-  if (dayStore.get().sync.enabled === false) dayStore.set(model.newDay(model.clockOf(new Date()), false));
-  else dayStore.clear();
+  const off = dayStore.get().sync.enabled === false;
+  dayStore.clear();
+  writeRaw("session", OWN.day, null);
+  writeRaw("local", OWN.day, off ? JSON.stringify(model.newDay(model.clockOf(new Date()), false)) : null);
 }
 
 /** Re-derives the ticks when the date changed while the page was open, and saves an old save once it has its stamps. */
@@ -260,6 +230,15 @@ export function recordCheckin(mood: NervousState, level: number | null, atMs?: n
 /** The latest check-in entry, if any. */
 export const lastCheckin = (d: DayData) => d.checkins[d.checkins.length - 1] ?? null;
 
+const NIGHT_MS = 6 * 3600_000;
+
+/** How they said they are, while it still means something: from today, or past midnight from the last few hours. */
+export function currentState(d: DayData, now: Date): NervousState | null {
+  const at = Date.parse(lastCheckin(d)?.at ?? "");
+  if (!d.state || !Number.isFinite(at)) return d.state;
+  return stampOf(new Date(at)) === stampOf(now) || now.getTime() - at < NIGHT_MS ? d.state : null;
+}
+
 // ---- minimum viable day --------------------------------------------------------------
 
 export function toggleTask(id: string) {
@@ -294,8 +273,6 @@ export function restoreTask(task: DayTask, index?: number) {
   const item = (undoItems.get(task) as StoredTask | undefined) ?? storedTask(task);
   edit((d, c) => model.restoreTask(d, item, c));
 }
-
-export const remainingTasks = (d: DayData) => d.tasks.filter((t) => !t.done).length;
 
 /** For an Undo whose stored item went missing: the screen's copy without what was derived for it. */
 function storedTask(task: DayTask): StoredTask {

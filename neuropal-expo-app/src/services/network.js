@@ -6,11 +6,13 @@ import {
   apiHost,
   baseUrl,
   getHeaders,
+  hostOf,
   isCurrentSession401,
   notifyUnauthorized,
   recheckApi,
   subscribeApi,
 } from "../store/ApiLink";
+import { CRISIS_REPLY, looksLikeOwnCrisis } from "./crisis";
 
 // Mock mode is OPT-IN ONLY via EXPO_PUBLIC_USE_MOCK=true — it exists so the
 // UI can be developed with no backend on the LAN. It is never a silent
@@ -32,11 +34,10 @@ subscribeApi(() => {
   apiClient.defaults.baseURL = baseUrl || undefined;
 });
 
-// Same JWT injection as ApiRequest.js — a no-op in LOCAL_MODE (the backend
-// attaches the fixed local user), but keeps this client correct if
-// LOCAL_MODE is ever turned off.
+// Each request carries the session of the server it goes to, whatever address
+// the app has moved on to meanwhile.
 apiClient.interceptors.request.use(async (config) => {
-  const headers = await getHeaders();
+  const headers = await getHeaders(config.baseURL);
   config.headers = { ...config.headers, ...headers };
   return config;
 });
@@ -55,300 +56,147 @@ apiClient.interceptors.response.use(
   async (error) => {
     const url = String(error?.config?.url || "");
     if (error?.response?.status === 401 && !error?.config?.[BACKGROUND] && !/(^|\/)auth\//.test(url)) {
-      if (await isCurrentSession401(error).catch(() => true)) notifyUnauthorized();
+      if (await isCurrentSession401(error).catch(() => true)) notifyUnauthorized(hostOf(error.config?.baseURL));
     }
     return Promise.reject(error);
   }
 );
 
 function assertConfigured() {
-  if (!apiConfigured) {
-    throw new Error(
-      "No backend configured. Set EXPO_PUBLIC_API_BASE_URL in neuropal-expo-app/.env " +
-        "(e.g. http://192.168.3.169:4000) and restart `expo start`."
-    );
-  }
+  if (!apiConfigured) throw new Error("No server address is set. Add one in Settings, under Advanced.");
 }
 
-// apiHost is '' both when genuinely unconfigured AND when the active
-// candidate is same-origin (relative, web-production) — those need
-// different words in an error message the owner reads.
-function describeHost() {
-  if (apiHost) return apiHost;
-  return apiConfigured ? "this server" : "(unset)";
-}
-
-// Turns an axios failure into a message the owner can act on. Three cases:
-// the server answered with an error, the server never answered, or the
-// request never left the device.
+// What went wrong and what to do, in one sentence.
 export function describeNetworkError(error) {
   if (error?.response) {
-    const serverMsg = error.response.data?.error;
-    return serverMsg
-      ? `Backend error ${error.response.status}: ${serverMsg}`
-      : `Backend error ${error.response.status}`;
+    const said = String(error.response.data?.error || "").trim();
+    if (said) return `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[.!?…]$/.test(said) ? "" : "."}`;
+    return `The server couldn’t do that (${error.response.status}). Try again in a moment.`;
   }
-  if (error?.code === "ECONNABORTED") {
-    return `The backend at ${describeHost()} did not answer in time — it may still be working; try again.`;
-  }
-  if (error?.request) {
-    // the request never got an answer — the active host may be the wrong one
-    // for where this device is right now; re-probe so the NEXT attempt can
-    // ride a fallback (coalesced + fire-and-forget inside ApiLink)
+  if (error?.code === "ECONNABORTED") return "The server took too long to answer. It may still be working; try again in a moment.";
+  if (error?.request || error?.code === "ERR_NETWORK") {
+    // No answer at all: this may be the wrong address for where the phone is
+    // now. The next try can use another one.
     recheckApi();
-    return `Cannot reach the server at ${describeHost()} — check your internet connection, or the address in Settings → Backend connection.`;
+    return "Can’t reach the server. Check your connection and try again.";
   }
-  return error?.message || "Unknown network error";
+  return error?.message || "Something went wrong. Try again.";
 }
 
-function buildMockAnswer(question, excerpt) {
-  const snippet = excerpt ? excerpt.slice(0, 220) : "";
-
-  if (/summaris|summary|plain language/i.test(question)) {
-    return {
-      answer: `[MOCK] In plain language: ${snippet || "this passage"} is describing a calmer reading environment that reduces cognitive load and helps the reader stay with the material.`,
-      citations: ["mock"],
-    };
-  }
-
-  return {
-    answer: `[MOCK] EXPO_PUBLIC_USE_MOCK is on, so this answer is fabricated. The key idea in the selected passage is that synchronized reading, gentler formatting, and reduced sensory friction can make hard material easier to stay with. Source excerpt: "${snippet}"`,
-    citations: ["mock"],
-  };
+/**
+ * What the document calls throw: `message` is words for the person, `status`
+ * the server's answer (0 = none came: `offline`), `data` what came with it.
+ */
+export function failure(error) {
+  if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") return Object.assign(new Error("Cancelled"), { cancelled: true, status: -1 });
+  if (error && typeof error.status === "number" && "offline" in error) return error; // said before
+  const status = error?.response?.status ?? 0;
+  const none = !error?.response && Boolean(error?.request || error?.code);
+  return Object.assign(new Error(describeNetworkError(error)), { status: none || status ? status : -1, offline: none, data: error?.response?.data ?? null });
 }
 
-// Backend citations are objects ({ chunkId, page, excerpt }); the reader UI
-// renders short string chips. Deduped since several chunks often share a page.
-function formatCitations(citations) {
-  if (!Array.isArray(citations)) return [];
-  const labels = citations.map((c, i) => {
-    if (typeof c === "string") return c;
-    if (c && typeof c === "object" && c.page != null) return `p. ${c.page}`;
-    return `source ${i + 1}`;
-  });
-  return [...new Set(labels)];
-}
+const seg = (s) => encodeURIComponent(String(s));
 
-export async function askReaderQuestion({
-  documentId,
-  paragraphId,
-  question,
-  excerpt,
-  kind, // 'explain' routes to the passage-grounded endpoint
-}) {
-  if (USE_MOCK) {
-    return buildMockAnswer(question, excerpt);
-  }
+async function ask(method, url, { body, ...config } = {}) {
   assertConfigured();
-
-  const isExplain = kind === "explain" && excerpt;
-  const url = isExplain
-    ? `documents/${documentId}/explain`
-    : `documents/${documentId}/query`;
-  const body = isExplain
-    ? { passage: excerpt, depth: "intuitive" }
-    : { question };
-
-  let data;
   try {
-    ({ data } = await apiClient.post(
-      url,
-      body,
-      // Retrieval + LLM reasoning is slow — the backend allows provider=
-      // ollama up to 5 min, so the client ceiling must not undercut it.
-      { timeout: 300000 }
-    ));
+    return (await apiClient.request({ method, url, data: body, ...config })).data;
   } catch (error) {
-    throw new Error(describeNetworkError(error));
+    throw failure(error);
   }
-
-  if (!data || typeof data.answer !== "string") {
-    throw new Error("Backend returned an unexpected response (no answer).");
-  }
-
-  return {
-    answer: data.answer,
-    citations: formatCitations(data.citations),
-    provider: data.provider,
-    mode: data.mode,
-  };
 }
 
-// Phase 4 study material — POST /api/documents/:id/{summarize|quiz|cheatsheet}.
-// Returns { answer (Markdown), citations, model, provider }.
-export async function requestStudyMaterial(documentId, kind, opts = {}) {
-  if (USE_MOCK) {
-    return {
-      answer: `[MOCK] ${kind} would be generated here from the real backend.`,
-      citations: [],
-    };
-  }
-  assertConfigured();
+// { page, sectionHeading, excerpt }: the reader goes to the passage.
+const sourcesOf = (citations) => (Array.isArray(citations) ? citations.filter((c) => c && typeof c === "object").map(({ page = null, sectionHeading = "", excerpt = "" }) => ({ page, sectionHeading, excerpt })) : []);
 
-  let data;
-  try {
-    ({ data } = await apiClient.post(
-      `documents/${documentId}/${kind}`,
-      opts,
-      // Whole-document features over a book + LLM can take a while.
-      { timeout: 300000 }
-    ));
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
+// Finding the passages and writing an answer from them takes a while: the server
+// allows a model of its own five minutes, so this doesn't give up before.
+const WRITING_MS = 300000;
 
-  if (!data || typeof data.answer !== "string") {
-    throw new Error("Backend returned an unexpected response (no answer).");
-  }
-
-  return {
-    answer: data.answer,
-    citations: formatCitations(data.citations),
-    model: data.model,
-    provider: data.provider,
-  };
+async function written(id, what, body, signal) {
+  const data = await ask("post", `documents/${seg(id)}/${what}`, { body, signal, timeout: WRITING_MS });
+  if (typeof data?.answer !== "string") throw Object.assign(new Error("The server’s answer couldn’t be read. Try again."), { status: -1, offline: false });
+  return { answer: data.answer, citations: sourcesOf(data.citations) };
 }
 
-// Upload a picked document (expo-document-picker asset) to
-// POST /api/documents/upload. Returns the created Document.
+/** An answer from the document, with its sources. kind "explain": only the passage (`excerpt`), in plain words. */
+export async function askReaderQuestion({ documentId, question, excerpt, kind }) {
+  // Someone writing about themselves gets the careful answer and the numbers to
+  // call (`crisis: true` → <CrisisAnswer/>); it is not sent anywhere.
+  if (looksLikeOwnCrisis(question)) return { answer: CRISIS_REPLY, citations: [], crisis: true };
+  return kind === "explain" && excerpt ? written(documentId, "explain", { passage: excerpt, depth: "intuitive" }) : written(documentId, "query", { question });
+}
+
+/** kind "summarize" | "quiz" | "cheatsheet" → { answer: Markdown, citations } */
+export const requestStudyMaterial = (id, kind, options, signal) => written(id, kind, options, signal);
+
+/** → [{ front, back }] */
+export async function requestFlashcards(id, count, signal) {
+  const { cards } = await ask("post", `documents/${seg(id)}/flashcards`, { body: { count }, signal, timeout: WRITING_MS });
+  if (!Array.isArray(cards) || !cards.length) throw Object.assign(new Error("No cards came back. Try again."), { status: -1, offline: false });
+  return cards;
+}
+
+// Sends a picked file (expo-document-picker) to POST /api/documents/upload and
+// returns the new document. `onProgress` gets 0…1; `signal` stops it.
 //
-// Native does NOT go through axios/XHR FormData — that path fails with an
-// opaque "Network Error" on Android (the RN {uri,name,type} pseudo-file
-// never leaves the device). expo-file-system's uploadAsync streams the
-// file through the OS's native uploader instead. Web uses the real File
-// from the picker in a real FormData, which browsers handle natively.
-export async function uploadDocument(asset) {
-  if (USE_MOCK) {
-    throw new Error("Mock mode is on (EXPO_PUBLIC_USE_MOCK) — uploads are disabled.");
-  }
+// On a phone the file is streamed by the system's own uploader: a FormData file
+// never leaves the device through XHR there.
+export async function uploadDocument(asset, { onProgress = () => {}, signal } = {}) {
   assertConfigured();
-
   const title = (asset.name || "").replace(/\.[^.]+$/, "");
 
   if (Platform.OS === "web") {
     const file = asset.file || (await (await fetch(asset.uri)).blob());
-    const formData = new FormData();
-    formData.append("file", file, asset.name || "upload");
-    if (title) formData.append("title", title);
-
-    let data;
-    try {
-      ({ data } = await apiClient.post("documents/upload", formData, {
-        // Let the browser set the multipart boundary itself.
-        headers: { "Content-Type": undefined },
-        timeout: 300000,
-      }));
-    } catch (error) {
-      throw new Error(describeNetworkError(error));
-    }
-    if (!data || !(data._id || data.id)) {
-      throw new Error("Upload succeeded but the backend returned no document.");
-    }
-    return data;
+    const form = new FormData();
+    form.append("file", file, asset.name || "upload");
+    if (title) form.append("title", title);
+    return ask("post", "documents/upload", {
+      body: form,
+      signal,
+      headers: { "Content-Type": undefined }, // the browser writes the boundary
+      timeout: 10 * 60 * 1000,
+      onUploadProgress: (e) => e.total && onProgress(e.loaded / e.total),
+    });
   }
 
-  // Native (Android / iOS)
   const FileSystem = require("expo-file-system/legacy");
+  const base = baseUrl; // the session below belongs to this address
+  const task = FileSystem.createUploadTask(
+    `${base}documents/upload`,
+    asset.uri,
+    {
+      httpMethod: "POST",
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: "file",
+      mimeType: asset.mimeType || "application/octet-stream",
+      parameters: title ? { title } : {},
+      headers: { Accept: "application/json", ...(await getHeaders(base)) },
+    },
+    (e) => e.totalBytesExpectedToSend > 0 && onProgress(e.totalBytesSent / e.totalBytesExpectedToSend)
+  );
+  const stop = () => task.cancelAsync().catch(() => {});
+  signal?.addEventListener("abort", stop, { once: true });
   let result;
   try {
-    result = await FileSystem.uploadAsync(
-      `${baseUrl}documents/upload`,
-      asset.uri,
-      {
-        httpMethod: "POST",
-        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: "file",
-        mimeType: asset.mimeType || "application/octet-stream",
-        parameters: title ? { title } : {},
-        headers: { Accept: "application/json", ...(await getHeaders()) },
-      }
-    );
+    result = await task.uploadAsync();
   } catch (error) {
-    throw new Error(
-      `Upload failed before reaching the backend: ${error?.message || error}. ` +
-        `Is the Mac Mini reachable at ${apiHost}?`
-    );
+    if (signal?.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true, status: -1 });
+    recheckApi();
+    throw Object.assign(new Error("Can’t reach the server. Check your connection and try again."), { status: 0, offline: true });
+  } finally {
+    signal?.removeEventListener("abort", stop);
   }
-
-  if (result.status < 200 || result.status >= 300) {
-    let serverMsg = "";
-    try {
-      serverMsg = JSON.parse(result.body)?.error || "";
-    } catch (e) {
-      // non-JSON body
-    }
-    throw new Error(
-      serverMsg
-        ? `Backend rejected the upload (${result.status}): ${serverMsg}`
-        : `Backend rejected the upload (HTTP ${result.status}).`
-    );
-  }
-
+  if (signal?.aborted || !result) throw Object.assign(new Error("Cancelled"), { cancelled: true, status: -1 });
+  let data = null;
   try {
-    return JSON.parse(result.body);
-  } catch (e) {
-    throw new Error("Upload succeeded but the backend response was unreadable.");
+    data = JSON.parse(result.body);
+  } catch {
+    // a proxy's page
   }
-}
-
-// POST /api/documents/:id/flashcards → { cards: [{front, back}], ... }
-export async function requestFlashcards(documentId, count = 15) {
-  if (USE_MOCK) {
-    return {
-      cards: [
-        { front: "[MOCK] What is mock mode?", back: "Bundled fake data — no backend involved." },
-      ],
-    };
-  }
-  assertConfigured();
-  try {
-    const { data } = await apiClient.post(
-      `documents/${documentId}/flashcards`,
-      { count },
-      { timeout: 300000 }
-    );
-    if (!Array.isArray(data?.cards) || data.cards.length === 0) {
-      throw new Error("Backend returned no flashcards.");
-    }
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// ---- Annotations (highlights + bookmarks) ---------------------------------
-
-export async function fetchAnnotationsApi(documentId) {
-  if (USE_MOCK) return [];
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get(`documents/${documentId}/annotations`);
-    return Array.isArray(data) ? data : [];
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-export async function createAnnotationApi(documentId, payload) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.post(
-      `documents/${documentId}/annotations`,
-      payload
-    );
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-export async function deleteAnnotationApi(annotationId) {
-  assertConfigured();
-  try {
-    await apiClient.delete(`annotations/${annotationId}`);
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
+  if (result.status >= 200 && result.status < 300 && data) return data;
+  if (result.status === 401) notifyUnauthorized(hostOf(base));
+  throw failure({ response: { status: result.status, data } });
 }
 
 // ---- Paper search (arXiv + Semantic Scholar) -------------------------------
@@ -356,6 +204,7 @@ export async function deleteAnnotationApi(annotationId) {
 // GET /api/search/papers → { query, results:[{source,id,title,authors,year,
 // venue,abstract,pdfUrl,url,citationCount}], warnings:[] }
 export async function searchPapersApi(q, source = "all") {
+  if (looksLikeOwnCrisis(q)) return { query: q, results: [], warnings: [], crisis: true };
   assertConfigured();
   try {
     const { data } = await apiClient.get("search/papers", {
@@ -398,6 +247,7 @@ export async function importPaperApi(paper) {
 // the backend refuses to let the LLM re-derive physics we already have
 // correct templates for).
 export async function generateVizApi(prompt) {
+  if (looksLikeOwnCrisis(prompt)) return { crisis: true };
   assertConfigured();
   try {
     const { data } = await apiClient.post(
@@ -445,197 +295,118 @@ export async function deleteSimulationApi(id) {
   }
 }
 
-// ---- Notes (P6 — typed + ink, synced through the Mini) ----------------------
+// ---- documents (docs/READER-UX.md §6) ------------------------------------------
 
-export async function listNotesApi(documentId) {
-  if (USE_MOCK) return [];
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get("notes", {
-      params: documentId ? { documentId } : undefined,
-    });
-    return Array.isArray(data) ? data : [];
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
+export const listDocuments = () => ask("get", "documents", { timeout: 30000 });
+export const getDocument = (id, signal) => ask("get", `documents/${seg(id)}`, { signal });
+export const renameDocument = (id, title) => ask("patch", `documents/${seg(id)}`, { body: { title } });
+export const deleteDocument = (id) => ask("delete", `documents/${seg(id)}`);
+/** Process it again; a failed one goes on where it stopped. */
+export const reingestDocument = (id) => ask("post", `documents/${seg(id)}/reingest`, { body: {} });
 
-export async function createNoteApi(payload) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.post("notes", payload);
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
+/** The source of a Markdown or text document: { text } */
+export const getSource = (id) => ask("get", `documents/${seg(id)}/raw`, { timeout: 30000 });
+/** Its new text; the document is processed again. */
+export const saveSource = (id, text) => ask("put", `documents/${seg(id)}/raw`, { body: { text }, timeout: 60000 });
 
-export async function updateNoteApi(id, payload) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.put(`notes/${id}`, payload);
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
+/** { text, title, toc, pageMap, pageCount }; 409 while it is being prepared. */
+export const getText = (id, signal) => ask("get", `documents/${seg(id)}/text`, { signal, timeout: 60000 });
 
-export async function deleteNoteApi(id) {
-  assertConfigured();
-  try {
-    await apiClient.delete(`notes/${id}`);
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
+/** { progress, lastWordIndex, lastPage, positionAt, lastOpenedAt … } */
+export const getProgress = (id, signal) => ask("get", `documents/${seg(id)}/progress`, { signal, timeout: 15000 });
+/** Answers with the place that holds now: a newer one from another device wins. */
+export const saveProgress = (id, body) => ask("patch", `documents/${seg(id)}/progress`, { body, timeout: 15000 });
 
-// ---- Raw markdown/txt editing ----------------------------------------------
+/** Send what changed in bookmarks and highlights (at most 500); answers with the whole list. */
+export const syncMarks = (id, items) => ask("post", `documents/${seg(id)}/annotations/sync`, { body: { items }, timeout: 30000 });
 
-export async function fetchRawDocumentApi(documentId) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get(`documents/${documentId}/raw`, {
-      timeout: 30000,
-    });
-    return data; // { id, title, type, text }
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
+/** A reminder of what comes before this place, never of what comes after. */
+export const getRecap = (id, place, signal) => ask("post", `documents/${seg(id)}/recap`, { body: place, signal, timeout: 120000 });
 
-export async function saveRawDocumentApi(documentId, text) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.put(
-      `documents/${documentId}/raw`,
-      { text },
-      { timeout: 60000 }
-    );
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// ---- Reading position (Audible-style resume, D10 backend tandem) -----------
-
-// GET /api/documents/:id/progress → { progress, lastWordIndex, lastPage, ... }
-export async function fetchReadingProgressApi(documentId) {
-  if (USE_MOCK) return null;
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get(`documents/${documentId}/progress`, {
-      timeout: 15000,
-    });
-    return data;
-  } catch (error) {
-    // A missing resume point must never block opening the doc — start at 0.
-    return null;
-  }
-}
-
-// PATCH /api/documents/:id/progress — throttled heartbeat from the reader.
-// Fire-and-forget: a dropped heartbeat just means a slightly stale resume.
-export async function saveReadingProgressApi(documentId, payload) {
-  if (USE_MOCK || !apiConfigured) return;
-  try {
-    await apiClient.patch(`documents/${documentId}/progress`, payload, {
-      timeout: 15000,
-    });
-  } catch (error) {
-    // swallow — position sync is best-effort
-  }
-}
-
-// PATCH /api/documents/:id — rename from the library.
-export async function renameDocument(documentId, title) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.patch(`documents/${documentId}`, { title });
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// POST /api/documents/:id/reingest — wipe/resume and re-run the pipeline
-// (Issue 1: failed docs RESUME from the last committed window; ready docs
-// rebuild with the current extractor).
-export async function reingestDocumentApi(documentId, forceMath = false) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.post(
-      `documents/${documentId}/reingest`,
-      forceMath ? { forceMath: true } : {}
-    );
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// DELETE /api/documents/:id — soft-delete (backend keeps the file 30 days).
-export async function deleteDocument(documentId) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.delete(`documents/${documentId}`);
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// URL of a rendered PDF page image (reader "Original pages" view). On a
-// signed-in server an <Image> can't always send the session header, so the
-// URL carries a document ticket (see fetchDocTicket).
-export function documentPageUrl(documentId, page, ticket) {
-  const url = `${baseUrl}documents/${documentId}/page/${page}`;
-  return ticket ? `${url}?t=${encodeURIComponent(ticket)}` : url;
-}
+export const getManifest = (id, signal) => ask("get", `documents/${seg(id)}/epub-manifest`, { signal, timeout: 30000 });
+export const searchBook = (id, q, signal) => ask("get", `documents/${seg(id)}/epub-search`, { params: { q }, signal, timeout: 30000 });
 
 // ---- document tickets --------------------------------------------------------
-// GET /api/documents/:id/ticket → { ticket, expiresAt } — a 12-hour read pass
-// for ONE document, for requests that can't carry the Authorization header
-// (the EPUB WebView's relative subresources, page images). null when the
-// server doesn't need one (single-user LOCAL_MODE, or an older server without
-// the route). Cached per document and host until an hour before expiry.
-const ticketCache = new Map(); // `${host}|${docId}` -> { ticket, until }
+// GET /documents/:id/ticket → { ticket, expiresAt }: a 12-hour read pass for ONE
+// document, for what can't send a header (a book's pictures and styles, page
+// pictures). null where the server needs none (single-user, or older than
+// tickets). Kept per document and host until an hour before it ends.
+const tickets = new Map(); // `${host}|${id}` → { ticket, until } | { asked: Promise }
 
-// Tickets belong to a session: drop them on sign-out / "sign out everywhere"
-// / a password change, or old ones would 401 until the app restarts.
+// Tickets belong to a session: dropped at sign-out, "sign out everywhere" and a
+// new password, or old ones would be refused until the app restarts.
 export function clearDocTickets() {
-  ticketCache.clear();
+  tickets.clear();
 }
 
-export async function fetchDocTicket(documentId) {
-  if (USE_MOCK || !documentId) return null;
-  const key = `${apiHost}|${documentId}`;
-  const hit = ticketCache.get(key);
-  if (hit && hit.until > Date.now()) return hit.ticket;
-  // A dropped connection is retried (twice) — without a pass a signed-in
-  // server refuses the book's pictures, styles and page images.
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const { data } = await apiClient.get(`documents/${documentId}/ticket`, { timeout: 15000 });
-      const ticket = data?.ticket || null;
-      const expires = Date.parse(data?.expiresAt || "");
-      const until = Number.isFinite(expires) ? expires - 60 * 60 * 1000 : Date.now() + 60 * 60 * 1000;
-      ticketCache.set(key, { ticket, until });
-      return ticket;
-    } catch (error) {
-      const status = error?.response?.status;
-      // 404 = a server from before tickets existed: plain URLs still work there
-      if (status === 404) {
-        ticketCache.set(key, { ticket: null, until: Date.now() + 10 * 60 * 1000 });
-        return null;
+/** `fresh`: the one we had was refused. Rejects when the server can't be asked. */
+export async function ticketFor(id, fresh = false) {
+  const key = `${apiHost}|${id}`;
+  const hit = tickets.get(key);
+  if (!fresh && hit?.asked) return hit.asked;
+  if (!fresh && hit?.until > Date.now()) return hit.ticket;
+  const mine = {};
+  mine.asked = ask("get", `documents/${seg(id)}/ticket`, { timeout: 15000 })
+    .then(
+      (r) => {
+        const ends = Date.parse(r?.expiresAt || "");
+        return { ticket: r?.ticket || null, until: Number.isFinite(ends) ? ends - 60 * 60 * 1000 : Date.now() + 60 * 60 * 1000 };
+      },
+      (e) => {
+        if (e.status === 404) return { ticket: null, until: Date.now() + 10 * 60 * 1000 };
+        throw e;
       }
-      // an answer that won't change on a retry (signed out, not yours…)
-      if (status && status !== 429 && status < 500) return null;
-      if (attempt < 2) await new Promise((r) => setTimeout(r, attempt === 0 ? 1500 : 4000));
-    }
-  }
-  return null;
+    )
+    .then(
+      (got) => {
+        if (tickets.get(key) === mine) tickets.set(key, got);
+        return got.ticket;
+      },
+      (e) => {
+        if (tickets.get(key) === mine) tickets.delete(key);
+        throw e;
+      }
+    );
+  tickets.set(key, mine);
+  return mine.asked;
 }
+
+/** A page of a PDF as a picture. */
+export function pageImageUrl(id, page, ticket) {
+  return `${baseUrl}documents/${seg(id)}/page/${page}${ticket ? `?t=${seg(ticket)}` : ""}`;
+}
+
+// What the phone's own downloader fetches: the address, and the session it needs.
+async function fileRequest(id, rest) {
+  const base = baseUrl;
+  return { url: `${base}documents/${seg(id)}/${rest}`, headers: await getHeaders(base) };
+}
+export const coverRequest = (id, width) => fileRequest(id, `cover?w=${width}`);
+export const bookFileRequest = (id, href) => fileRequest(id, `epub/${bookPath(href)}`);
+
+/** One path in a book, each part encoded ("OEBPS/Text/ch 1.xhtml"). */
+const bookPath = (href) =>
+  href
+    .split("/")
+    .filter((s) => s && s !== "." && s !== "..")
+    .map(seg)
+    .join("/");
+
+/** In a browser on the server's own address ours begin with "/api"; the frame that shows a book has no address to add them to. */
+export const whole = (url, here = globalThis.location?.href) => (here && !/^https?:/i.test(url) ? new URL(url, here).href : url);
+
+/** Where a book's files are; the ticket is in the path, so what they name inherits it. */
+const bookUrl = (id, href, ticket) => whole(`${baseUrl}documents/${seg(id)}/epub/${ticket ? `t/${seg(ticket)}/` : ""}${bookPath(href)}`);
+
+/** The folder a chapter's own addresses start from. */
+export function chapterBase(id, href, ticket) {
+  const folder = href.includes("/") ? href.slice(0, href.lastIndexOf("/")) : "";
+  return `${bookUrl(id, folder, ticket)}${folder ? "/" : ""}`;
+}
+
+/** A text file of a book (a chapter, a style sheet), exactly as it is. */
+export const getBookText = (id, href) =>
+  ask("get", `documents/${seg(id)}/epub/${bookPath(href)}`, { timeout: 30000, responseType: "text", transformResponse: [(d) => d] });
 
 // ---- Day sync (docs/DAY-SYNC.md) --------------------------------------------
 // Used by services/daySync.js, which needs the HTTP status to decide what to
@@ -657,76 +428,5 @@ export async function syncDayApi(body) {
   } catch (error) {
     if (error?.response?.status === 401) error.isCurrentSession = () => isCurrentSession401(error);
     throw error;
-  }
-}
-
-// GET /api/me/day — the same answer, sending nothing.
-export async function fetchDayApi() {
-  assertConfigured();
-  const { data } = await apiClient.get("me/day", { timeout: 20000 });
-  return data;
-}
-
-// DELETE /api/me/day — erase the day on every device ({deleted, gen}). No
-// screen offers this yet (contract §3).
-export async function eraseDayApi() {
-  assertConfigured();
-  const { data } = await apiClient.delete("me/day", { timeout: 20000 });
-  return data;
-}
-
-// ---- Issue 1: EPUB dual-representation reader -------------------------------
-
-// GET /api/documents/:id/epub-manifest → { spine, toc (nested), pageList }.
-// Available the moment the upload lands — reading never waits for ingest.
-export async function fetchEpubManifestApi(documentId) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get(`documents/${documentId}/epub-manifest`, {
-      timeout: 30000,
-    });
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// GET /api/documents/:id/epub/<href> — one spine chapter's raw XHTML. The
-// text must arrive VERBATIM (the WebView parses it), so axios's JSON
-// auto-parse is disabled.
-export async function fetchEpubChapterApi(documentId, href) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get(
-      `documents/${documentId}/epub/${href}`,
-      { timeout: 30000, responseType: "text", transformResponse: [(d) => d] }
-    );
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// Base URL of a chapter's DIRECTORY inside the epub mount — the <base> tag
-// the reader injects so the publisher's relative hrefs (css, images, fonts)
-// resolve against the backend.
-export function epubChapterBaseUrl(documentId, href, ticket) {
-  const dir = href.includes("/") ? href.slice(0, href.lastIndexOf("/") + 1) : "";
-  // The ticket sits in the PATH so every relative href inherits it.
-  const mount = ticket ? `epub/t/${encodeURIComponent(ticket)}/` : "epub/";
-  return `${baseUrl}documents/${documentId}/${mount}${dir}`;
-}
-
-// GET /api/documents/:id/text — the reader's TTS source.
-// Returns { id, title, text, pageCount, wordCount, source }.
-export async function fetchDocumentText(documentId) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get(`documents/${documentId}/text`, {
-      timeout: 60000,
-    });
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
   }
 }

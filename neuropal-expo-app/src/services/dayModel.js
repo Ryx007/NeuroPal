@@ -10,6 +10,7 @@
 // (state.home.sync.gone, state.pal.dumpGone), so no screen ever sees one.
 
 import { createMockTasks, mockAnchors } from "../data/mockData.js";
+import { when } from "../utils/time.js";
 
 export const EPOCH = "1970-01-01T00:00:00.000Z";
 // A starter deleted before tombstones existed (contract §8 "Old saves"): one
@@ -601,46 +602,38 @@ export function adoptDump(localLive, localGone, serverList, erased) {
 // §8 "Whose day it is", for the account signed in now:
 //   "join"  — the day never synced (made signed out): it joins this account
 //   "keep"  — it is this account's day
-//   "reset" — it last synced as someone else: clear it before anything is sent
+//   "other" — it is someone else's: nothing of it may be sent
 //   "none"  — nobody to sync as
 export function ownerStep(owner, account) {
   if (!account) return "none";
   if (!owner) return "join";
-  return owner === account ? "keep" : "reset";
+  return owner === account ? "keep" : "other";
 }
 
 // ------------------------------------------------------- status line ---
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function when(iso, now) {
-  const d = new Date(iso);
-  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  return localDate(d) === localDate(now) ? `at ${time}` : `on ${d.getDate()} ${MONTHS[d.getMonth()]} at ${time}`;
-}
 
 // The one place a sync problem is ever shown (§8 "Failures"): the line under
 // the Settings switch. phase comes from the sync loop (daySync.js).
 export function describeDaySync({ enabled, phase, lastSyncAt, now = new Date() }) {
   if (!enabled) return "Off. Your day stays on this phone.";
-  const synced = isIso(lastSyncAt) ? `Synced with your server ${when(lastSyncAt, now)}.` : null;
+  const synced = isIso(lastSyncAt) ? `Last synced with your server: ${when(lastSyncAt, now)}.` : null;
   switch (phase) {
     case "demo":
       return "Demo mode: your day stays on this phone.";
     case "unconfigured":
       return "No server is set up, so your day stays on this phone.";
     case "unavailable":
-      return "Your server can't keep the day yet, so it stays on this phone.";
+      return "Your server can’t keep the day yet, so it stays on this phone.";
     case "stopped":
       return "Sync stopped: your server refused the day. It tries again the next time the app starts. Your day is safe on this phone.";
     case "ended":
-      return "Your session ended. Sign in again and your day syncs again. Until then it's safe on this phone.";
+      return "Your session ended. Sign in again and your day syncs again. Until then it’s safe on this phone.";
     case "signed-out":
-      return "Your day syncs once you're signed in.";
+      return "Your day syncs once you’re signed in.";
     case "waiting":
       return "Waiting for your server. Your day is safe on this phone.";
     case "offline":
-      return "Can't sync right now. Your day is safe on this phone and syncs when your server is back.";
+      return "Can’t sync right now. Your day is safe on this phone and syncs when your server is back.";
     case "syncing":
       return synced || "Syncing with your server…";
     default:

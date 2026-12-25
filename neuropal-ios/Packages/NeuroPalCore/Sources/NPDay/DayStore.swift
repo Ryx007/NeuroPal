@@ -1,5 +1,6 @@
 import Foundation
 import NPCore
+import NPTokens
 import Observation
 #if canImport(UIKit)
 import UIKit
@@ -8,19 +9,18 @@ import UIKit
 import WidgetKit
 #endif
 
-/// Today's data (check-ins, anchors, the minimum day, Pal's brain dump and
-/// "Sit with me"), saved to day.json in the shared container so the widgets
-/// read the same day. Pal's chat lives beside it in pal-chat.json (app-only).
+/// Today, in the app: check-ins, anchors, the minimum day, Pal's brain dump
+/// and "Sit with me", saved to day.json in the shared container so the widgets
+/// read the same day. Pal's chat lives apart from it, in pal-chat.json.
 ///
 /// Every change saves at once. A widget's check-in (written straight into
-/// day.json by its intent) is picked up when the app returns to the
-/// foreground, and is never overwritten by a save in between: saves are
-/// coordinated with the widget's writes (DayFile.update), and check-ins are
-/// merged by id, never replaced wholesale.
+/// day.json) is taken in when the app comes back to the front, and is never
+/// overwritten by a save in between: saves are coordinated with the widget's
+/// writes (DayFile.update), and check-ins are joined, never replaced.
 ///
-/// "Sit with me" also sets one local notification for the end of the block
-/// (permission is asked when the first block starts, never at launch), and
-/// takes it back when the block ends early or is put away.
+/// Anchors ring through repeating local notifications (AnchorReminders.swift),
+/// and "Sit with me" sets one for the end of the block. Permission is asked
+/// when the first of them is wanted, never at launch.
 @MainActor
 @Observable
 public final class DayStore {
@@ -30,6 +30,10 @@ public final class DayStore {
     public nonisolated static let chatKeep = 30
 
     public private(set) var day: DayData
+    /// A thought half written, and a message to Pal. They outlive the sheet
+    /// they were written in.
+    public var dumpDraft = ""
+    public var chatDraft = ""
     /// Pal's chat on this device, oldest first.
     public private(set) var chat: [PalChatLine]
     /// The last thing the "Sit with me" clock did (views can react to it).
@@ -37,44 +41,63 @@ public final class DayStore {
     /// Whether the running block's end will be announced while the app is
     /// closed (`.off`: notifications are off, and the sit screen says so).
     public private(set) var sitReminder: SitReminderState = .unknown
-    /// Pal as the user built it — the name and talk style of what the store
+    /// Whether anchors may ring on this device.
+    public private(set) var anchorPermission: ReminderPermission = .unknown
+    /// Pal as the person built it: the name and talk style of what the store
     /// says out loud ("Still with it?"). Home and Pal keep it current.
     @ObservationIgnored public var pal = Appearance.Pal()
 
+    /// Goes up with every change made on this device (never with a sync
+    /// answer): day sync notices what changed while a request was out.
+    @ObservationIgnored private(set) var revision = 0
+    /// Day sync listens here.
+    @ObservationIgnored var onLocalChange: (() -> Void)?
+
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let chatURL: URL?
-    /// Every check-in id this copy has read from or written to disk: any
-    /// other id on disk was written by another process (a widget) and gets
-    /// merged in. It only grows — an id this copy dropped (refined within a
-    /// minute, or past the cap) must never come back from an old file.
-    @ObservationIgnored private var knownCheckinIDs: Set<UUID>
+    /// False while day.json exists but can't be read (the device hasn't been
+    /// unlocked since it started, and iOS warmed the app up): nothing is
+    /// saved until it could be, or an empty day would replace the real one.
+    @ObservationIgnored private var loaded = true
+    /// Every check-in this copy has read from or written to disk: any other
+    /// one on disk came from a widget and joins. It only grows; one this copy
+    /// refined away must never come back from an old file.
+    @ObservationIgnored private var knownCheckins: Set<Stamp> = []
+    /// Whose chat this is (`DaySync.key`), nil until someone signed in.
+    @ObservationIgnored private var chatOwner: String?
+    /// Changes when the chat is cleared: a reply that was on its way then
+    /// belongs to a chat that is gone.
+    @ObservationIgnored private var chatRound = 0
     @ObservationIgnored private let reminders: (any SitReminderScheduling)?
-    /// The reminder being set or checked (tests wait for it).
+    @ObservationIgnored private let anchorReminders: (any AnchorReminderScheduling)?
+    /// The sit's reminder being set or checked, and the anchors' (tests wait for them).
     @ObservationIgnored private(set) var reminderTask: Task<Void, Never>? = nil
+    @ObservationIgnored private(set) var anchorTask: Task<Void, Never>? = nil
     /// The block whose reminder is being set up right now.
     @ObservationIgnored private var schedulingSitID: String? = nil
     @ObservationIgnored private var sitClock: Task<Void, Never>? = nil
     @ObservationIgnored private var widgetReload: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
-    /// `persist: false` for previews, tests and the -NPMock screenshots
-    /// (nothing is read or written, and no notifications).
-    public convenience init(day: DayData? = nil, persist: Bool = true) {
-        self.init(day: day, fileURL: persist ? DayFile.url : nil, chatURL: persist ? DayStore.defaultChatURL() : nil,
-                  reminders: persist ? DayStore.systemReminders() : nil)
+    /// `persist: false` for previews and the -NPMock screenshots: a sample
+    /// day, nothing read or written, no notifications.
+    public convenience init(persist: Bool = true) {
+        self.init(day: persist ? nil : .sample, fileURL: persist ? DayFile.url : nil,
+                  chatURL: persist ? DayStore.defaultChatURL() : nil, reminders: persist ? DayStore.systemReminders() : nil,
+                  anchorReminders: persist ? DayStore.systemAnchorReminders() : nil)
     }
 
-    init(day: DayData?, fileURL: URL?, chatURL: URL?, reminders: (any SitReminderScheduling)? = nil, now: Date = Date()) {
+    init(day: DayData?, fileURL: URL?, chatURL: URL?, reminders: (any SitReminderScheduling)? = nil,
+         anchorReminders: (any AnchorReminderScheduling)? = nil, now: Date = Date()) {
         self.fileURL = fileURL
         self.chatURL = chatURL
         self.reminders = reminders
-        var d = day ?? fileURL.flatMap { DayFile.load(from: $0) } ?? .starter
-        let rolled = d.rollOver(now: now)
-        self.day = d
-        self.knownCheckinIDs = Set(d.checkins.map(\.id))
-        self.chat = chatURL.flatMap(Self.loadChat) ?? []
+        self.anchorReminders = anchorReminders
+        self.day = day ?? .starter
+        (chatOwner, chat) = chatURL.map(Self.loadChat) ?? (nil, [])
+        if day == nil { load() }
+        knownCheckins = Set(self.day.checkins.map(\.stamp))
         if fileURL == nil { applyLaunchDemo(now: now) }
-        if rolled { save() }
         startSitClockIfNeeded()
         observeApp()
     }
@@ -86,17 +109,17 @@ public final class DayStore {
     /// False for previews and mock screenshots.
     public var isPersistent: Bool { fileURL != nil }
 
-    /// Where the slider knob rests (nil before the first check-in).
+    /// Where the slider rests (nil before the first check-in).
     public var sliderLevel: Double? { day.sliderLevel }
 
     // MARK: Check-ins
 
     /// A check-in from the slider (with its level) or a button (no level).
     public func checkIn(_ state: NervousState, level: Double? = nil, at: Date = Date()) {
-        mutate { $0.recordCheckIn(state, level: level, at: at, now: Date()) }
+        mutate { $0.recordCheckIn(state, level: level, at: at) }
     }
 
-    // MARK: Minimum viable day
+    // MARK: The minimum day
 
     public func toggleTask(_ id: String) { mutate { $0.toggleTask(id) } }
 
@@ -104,47 +127,75 @@ public final class DayStore {
 
     /// False when the title is empty or the day already holds five things.
     @discardableResult
-    public func addTask(_ title: String) -> Bool {
-        var added = false
-        mutate { added = $0.addTask(title) }
-        return added
-    }
+    public func addTask(_ title: String) -> Bool { mutate { $0.addTask(title) != nil } }
 
-    public func removeTask(_ id: String) { mutate { $0.removeTask(id) } }
+    /// The task as it was, for Undo.
+    @discardableResult
+    public func removeTask(_ id: String) -> DayTask? { mutate { $0.removeTask(id) } }
+
+    public func restoreTask(_ task: DayTask) { mutate { $0.restoreTask(task) } }
 
     public func renameTask(_ id: String, to title: String) { mutate { $0.renameTask(id, to: title) } }
 
     // MARK: Anchors
 
-    /// Adds a new anchor or updates one with the same id.
-    public func saveAnchor(_ anchor: DayAnchor) { mutate { $0.saveAnchor(anchor) } }
+    /// Adds an anchor (`id` nil) or changes one. `rings`: whether this device
+    /// reminds of it; the first one that should asks for permission.
+    @discardableResult
+    public func saveAnchor(_ draft: AnchorDraft, id: String? = nil, rings: Bool = true) -> DayAnchor? {
+        let saved: DayAnchor? = mutate {
+            guard let a = $0.saveAnchor(draft, id: id) else { return nil }
+            $0.setRings(a.id, rings)
+            return a
+        }
+        if saved != nil, rings { askForReminders() }
+        return saved
+    }
 
-    public func removeAnchor(_ id: String) { mutate { $0.removeAnchor(id) } }
+    @discardableResult
+    public func removeAnchor(_ id: String) -> DayAnchor? { mutate { $0.removeAnchor(id) } }
+
+    public func restoreAnchor(_ anchor: DayAnchor) { mutate { $0.restoreAnchor(anchor) } }
 
     public func setAnchor(_ id: String, status: DayAnchor.Status) { mutate { $0.setAnchor(id, status: status) } }
 
     /// The next anchor still to come today, if any.
-    public func nextAnchor(after now: Date = Date(), calendar: Calendar = .current) -> DayAnchor? {
-        day.nextAnchor(now: now, calendar: calendar)
+    public func nextAnchor(after now: Date = Date()) -> DayAnchor? { day.nextAnchor(now: now) }
+
+    // MARK: Reminders for anchors
+
+    /// Asks for permission if it was never asked, then sets the reminders.
+    public func askForReminders() { updateAnchorReminders(asking: true) }
+
+    /// The app came to the front, or a screen about anchors opened: may they
+    /// ring (Settings can have changed), and is every reminder in place?
+    public func refreshAnchorReminders() { updateAnchorReminders(asking: false) }
+
+    private func updateAnchorReminders(asking: Bool = false) {
+        guard let anchorReminders, loaded else { return }
+        let before = anchorTask
+        anchorTask = Task { [weak self] in
+            await before?.value // one at a time, in order
+            let permission = asking ? await anchorReminders.ask() : await anchorReminders.permission()
+            guard let self else { return }
+            self.anchorPermission = permission
+            let now = Date()
+            await anchorReminders.set(permission == .allowed ? AnchorNotice.all(for: self.day, now: now) : [],
+                                      settled: self.day.anchors.filter { self.day.status(of: $0, now: now) != .upcoming }.map(\.id))
+        }
     }
 
     // MARK: Brain dump
 
     @discardableResult
-    public func addDump(_ text: String) -> DumpItem? {
-        var item: DumpItem?
-        mutate { item = $0.addDump(text) }
-        return item
-    }
+    public func addDump(_ text: String) -> DumpItem? { mutate { $0.addDump(text) } }
 
     @discardableResult
-    public func removeDump(_ id: String) -> DumpItem? {
-        var item: DumpItem?
-        mutate { item = $0.removeDump(id) }
-        return item
-    }
+    public func removeDump(_ id: String) -> DumpItem? { mutate { $0.removeDump(id) } }
 
     public func restoreDump(_ item: DumpItem) { mutate { $0.restoreDump(item) } }
+
+    public func moveDumpToTasks(_ id: String) -> DayData.DumpMove { mutate { $0.moveDumpToTasks(id) } }
 
     // MARK: Sit with me
 
@@ -154,7 +205,6 @@ public final class DayStore {
     @discardableResult
     public func startSit(minutes: Int, label: String = "", taskID: String? = nil, anchorID: String? = nil) -> SitSession {
         var d = day
-        d.rollOver(now: Date())
         let s = d.startSit(minutes: minutes, label: label, taskID: taskID, anchorID: anchorID)
         day = d
         save()
@@ -222,99 +272,212 @@ public final class DayStore {
 
     // MARK: Pal's chat
 
-    public func appendChat(_ line: PalChatLine) {
-        guard !line.text.isEmpty else { return }
+    /// Where a reply will belong: taken before the message goes out.
+    public struct ChatPlace: Sendable { fileprivate let round: Int }
+
+    public var chatPlace: ChatPlace { ChatPlace(round: chatRound) }
+
+    /// Adds a line. A reply passes the place it was asked from: when the chat
+    /// was cleared meanwhile (also by signing out), it is dropped and this is false.
+    @discardableResult
+    public func appendChat(_ line: PalChatLine, at place: ChatPlace? = nil) -> Bool {
+        guard !line.text.isEmpty, place.map({ $0.round == chatRound }) ?? true else { return false }
         chat.append(line)
         if chat.count > Self.chatKeep { chat.removeFirst(chat.count - Self.chatKeep) }
         saveChat()
+        return true
     }
 
+    /// The chat goes, here and on disk: "Clear chat", and signing out.
     public func clearChat() {
         chat = []
-        saveChat()
+        chatDraft = ""
+        chatOwner = nil
+        chatRound += 1
+        if let chatURL { try? FileManager.default.removeItem(at: chatURL) }
     }
 
-    // MARK: Anything else
+    /// The app is about to open for this account (`AppSession.onAccount`):
+    /// what another person said to Pal on this device goes before anything shows.
+    public func opens(for userID: String) { if !userID.isEmpty { chatBelongs(to: DaySync.key(userID)) } }
 
-    public func update(_ change: (inout DayData) -> Void) { mutate(change) }
+    /// `account` is signed in now. Another person's chat goes first.
+    func chatBelongs(to account: String) {
+        guard chatOwner != account else { return }
+        if chatOwner != nil { clearChat() }
+        chatOwner = account
+        if !chat.isEmpty { saveChat() }
+    }
 
-    /// The app came back: take in the check-ins a widget wrote into day.json
-    /// meanwhile — merged by id, never by replacing what this copy holds —
-    /// and roll the day over if the date changed. Only check-ins come from
-    /// other processes; everything else here is the app's own and stays.
-    public func reloadFromDisk(now: Date = Date()) {
-        guard let url = fileURL, let disk = DayFile.load(from: url) else {
-            rollOverIfNeeded(now: now)
-            return
+    /// The account was deleted, and the day with it: this device starts like a
+    /// new one. Nothing stays, also not a damaged file that was put aside.
+    public func startOver() {
+        clearChat()
+        cancelSitReminder()
+        if let fileURL {
+            try? FileManager.default.removeItem(at: fileURL)
+            try? FileManager.default.removeItem(at: DayFile.asideURL(fileURL))
         }
+        (day, dumpDraft, knownCheckins, loaded) = (.starter, "", [], true)
+        save()
+        updateAnchorReminders()
+    }
+
+    // MARK: - Day sync
+
+    /// Whose day this is. One that never synced joins `account`. Another
+    /// account's is put away as it is before anything is sent, and comes back
+    /// when they sign in again (§8).
+    func own(_ account: String) {
+        guard loaded, day.sync.owner != account else { return }
         var d = day
-        d.mergeCheckins(from: disk, known: knownCheckinIDs)
-        let rolled = d.rollOver(now: now)
-        if d != day { day = d }
-        knownCheckinIDs.formUnion(disk.checkins.map(\.id))
-        // The file lacks a check-in this copy has (or the day rolled): write
-        // the union. (Ids, not whole days: the file keeps dates to the millisecond.)
-        if rolled || Set(day.checkins.map(\.id)) != Set(disk.checkins.map(\.id)) { save() }
+        var away: URL?
+        if let last = d.sync.owner {
+            save() // what a widget wrote is still the last one's
+            if let url = fileURL { DayFile.save(day, to: DayFile.awayURL(url, last)) }
+            away = fileURL.map { DayFile.awayURL($0, account) }
+            d = away.flatMap { DayFile.load(from: $0) } ?? .starter
+            knownCheckins.formUnion(day.checkins.map(\.stamp))
+            cancelSitReminder()
+            dumpDraft = ""
+        }
+        d.sync.owner = account
+        take(d)
+        startSitClockIfNeeded()
+        if let away { try? FileManager.default.removeItem(at: away) }
+    }
+
+    /// Sync was switched on again: the next one counts as a first (§8).
+    func forgetGeneration() {
+        var d = day
+        d.sync.gen = nil
+        take(d)
+    }
+
+    func adopt(_ answer: [String: JSONValue], now: Date = Date()) {
+        var d = day
+        d.adopt(answer, now: now)
+        // What the server dropped or moved must not come back from the file.
+        knownCheckins.formUnion(day.checkins.map(\.stamp))
+        take(d)
+    }
+
+    /// The day as sync left it: saved, but not a change made on this device.
+    private func take(_ d: DayData) {
+        guard d != day else { return }
+        var same = day
+        same.sync = d.sync
+        let shows = same != d // more than the note of when it synced
+        day = d
+        save(reloadingWidgets: shows)
+        if shows { updateAnchorReminders() }
+    }
+
+    // MARK: - Reading and saving
+
+    /// The app came to the front: take in the check-ins a widget wrote
+    /// meanwhile. Only check-ins come from there; everything else here is the
+    /// app's own and stays.
+    public func reloadFromDisk(now: Date = Date()) {
+        guard let url = fileURL else { return }
+        switch (loaded, DayFile.read(url)) {
+        case (false, _): load()
+        // Also when the file lacks a check-in this copy has: the save joins both.
+        case (_, .day(let disk, _)) where disk.checkins != day.checkins: save()
+        case (_, .damaged): save()
+        default: break
+        }
         startSitClockIfNeeded()
         tickSit(now: now)
         refreshSitReminder()
+        refreshAnchorReminders()
     }
 
-    /// Midnight passed while the app was open.
-    public func rollOverIfNeeded(now: Date = Date()) {
-        var d = day
-        guard d.rollOver(now: now) else { return }
-        day = d
-        save()
-    }
-
-    // MARK: - Saving
-
-    private func mutate(_ change: (inout DayData) -> Void) {
-        var d = day
-        d.rollOver(now: Date())
-        change(&d)
-        guard d != day else { return }
-        day = d
-        save()
-    }
-
-    private func save() {
+    private func load() {
         guard let url = fileURL else { return }
-        // A widget may have written check-ins since we last touched the file:
-        // merge them in (same rule, same ids) instead of overwriting them —
-        // read, merge and write under the file coordinator, so the widget
-        // can't write in between.
-        let known = knownCheckinIDs
-        let mine = day
-        let written = DayFile.update(at: url) { disk in
-            var d = mine
-            if let disk { d.mergeCheckins(from: disk, known: known) }
-            return d
+        switch DayFile.read(url) {
+        case .day(let d, let old):
+            (day, loaded) = (d, true)
+            // Written at once, so that the new ids and stamps are the ones that stay.
+            if old { DayFile.save(d, to: url) }
+        case .damaged:
+            DayFile.putAside(url)
+            loaded = true
+        case .nothing:
+            loaded = true
+        case .closed:
+            loaded = false
         }
-        if written != day { day = written }
-        knownCheckinIDs.formUnion(written.checkins.map(\.id))
-        reloadWidgets()
+        knownCheckins.formUnion(day.checkins.map(\.stamp))
+    }
+
+    @discardableResult
+    private func mutate<T>(_ change: (inout DayData) -> T) -> T {
+        if !loaded { load() }
+        var d = day
+        let result = change(&d)
+        if d != day {
+            day = d
+            changedHere()
+            save()
+            updateAnchorReminders()
+        }
+        return result
+    }
+
+    private func changedHere() {
+        revision += 1
+        onLocalChange?()
+    }
+
+    private func save(reloadingWidgets: Bool = true) {
+        guard let url = fileURL, loaded else { return }
+        // A widget may have written check-ins since we last touched the file:
+        // join them (same rule) under the coordinator, instead of writing over them.
+        let known = knownCheckins
+        let mine = day
+        var joined = 0
+        guard let written = DayFile.update(at: url, { disk in
+            var d = mine
+            if let disk { joined = d.mergeCheckins(from: disk, known: known) }
+            return d
+        }) else { return }
+        knownCheckins.formUnion(written.checkins.map(\.stamp))
+        if joined > 0 {
+            day = written
+            changedHere()
+        }
+        if reloadingWidgets || joined > 0 { reloadWidgets() }
+    }
+
+    fileprivate struct ChatSave<Line> {
+        var owner: String?
+        var lines: [Line]
     }
 
     private func saveChat() {
-        guard let url = chatURL, let data = try? JSONEncoder.neuropal.encode(chat) else { return }
+        guard var url = chatURL,
+              let data = try? JSONEncoder.neuropal.encode(ChatSave(owner: chatOwner, lines: chat)) else { return }
         #if os(iOS)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
         try? data.write(to: url, options: [.atomic])
         #endif
+        // A private talk doesn't go into the phone's backup. (Set each time: an
+        // atomic write makes a new file.)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 
-    private nonisolated static func loadChat(_ url: URL) -> [PalChatLine]? {
-        guard let data = try? Data(contentsOf: url),
-              let lines = try? JSONDecoder.neuropal.decode([Lenient<PalChatLine>].self, from: data)
-        else { return nil }
-        return Array(lines.compactMap(\.value).suffix(chatKeep))
+    private nonisolated static func loadChat(_ url: URL) -> (String?, [PalChatLine]) {
+        guard let data = try? Data(contentsOf: url), let file = try? JSONDecoder.neuropal.decode(ChatSave<Lenient<PalChatLine>>.self, from: data)
+        else { return (nil, []) }
+        return (file.owner, Array(file.lines.compactMap(\.value).suffix(chatKeep)))
     }
 
-    /// pal-chat.json in the app's own Application Support folder: the chat
-    /// never goes to the App Group (the widgets have no use for it).
+    /// pal-chat.json in the app's own Application Support folder: the widgets
+    /// have no use for it.
     private nonisolated static func defaultChatURL() -> URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "NeuroPal", directoryHint: .isDirectory)
@@ -326,6 +489,14 @@ public final class DayStore {
     private static func systemReminders() -> (any SitReminderScheduling)? {
         #if os(iOS)
         return SystemSitReminders()
+        #else
+        return nil
+        #endif
+    }
+
+    private static func systemAnchorReminders() -> (any AnchorReminderScheduling)? {
+        #if os(iOS)
+        return SystemAnchorReminders()
         #else
         return nil
         #endif
@@ -400,13 +571,15 @@ public final class DayStore {
         #if canImport(UIKit)
         guard fileURL != nil else { return }
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil,
-                                            queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.reloadFromDisk() }
-        })
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.protectedDataDidBecomeAvailableNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reloadFromDisk() }
+            })
+        }
+        // Midnight, or another time zone: what was ticked early may ring again.
         observers.append(center.addObserver(forName: UIApplication.significantTimeChangeNotification, object: nil,
                                             queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.rollOverIfNeeded() }
+            MainActor.assumeIsolated { self?.refreshAnchorReminders() }
         })
         #endif
     }
@@ -464,6 +637,9 @@ public final class DayStore {
         }
     }
 }
+
+extension DayStore.ChatSave: Encodable where Line: Encodable {}
+extension DayStore.ChatSave: Decodable where Line: Decodable {}
 
 /// One line of Pal's chat.
 public struct PalChatLine: Codable, Hashable, Sendable, Identifiable {

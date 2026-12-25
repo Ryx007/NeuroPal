@@ -134,7 +134,7 @@ async function downloadPublicHttps(rawUrl, { destPath, maxBytes, timeoutMs = 900
         const pinned = await resolvePublic(url.hostname.replace(/^\[|\]$/g, ''));
         const res = await getOnce(url, pinned, deadline);
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            res.resume();
+            res.destroy(); // (its body has no size limit: don't read it)
             try {
                 url = new URL(res.headers.location, url);
             } catch (e) {
@@ -143,12 +143,12 @@ async function downloadPublicHttps(rawUrl, { destPath, maxBytes, timeoutMs = 900
             continue;
         }
         if (res.statusCode !== 200) {
-            res.resume();
+            res.destroy(); // (its body has no size limit: don't read it)
             throw new FetchError(`the website answered ${res.statusCode}`);
         }
         const declared = Number(res.headers['content-length']);
         if (Number.isFinite(declared) && declared > maxBytes) {
-            res.resume();
+            res.destroy(); // (its body has no size limit: don't read it)
             throw new FetchError('that file is too large to import');
         }
         return await new Promise((resolve, reject) => {

@@ -55,7 +55,7 @@ call (Gemini free tier) for reasoning.
 |---|---|
 | Repo path | `/Users/ryx/Documents/Gitkraken/NeuroPal` (older MacBook path `…/App Dev/NeuroPal` is DEAD) |
 | LAN IP | **WiFi = `en1`**, currently `192.168.3.169` (`ipconfig getifaddr en1`). en0 is unplugged Ethernet. The `.213` seen in older notes is stale DHCP. Since P3 clients prefer the MagicDNS name; the LAN IP is a baked fallback. A router DHCP reservation (MAC below) is still worth doing. |
-| Tailscale | **MagicDNS `ryx-mac-mini.tail73ed8.ts.net`** (100.80.166.68), account `onlyfortailscale7@`, brought up 2026-07-11 — THE client-facing hostname (P3). GUI app at `/Applications/Tailscale.app` (CLI: `…/Contents/MacOS/Tailscale status`). The S24 (`samsung-sm-s928b`) is already enrolled in the tailnet. **Confirm "Start on login" in the menu-bar app** so it survives reboots. |
+| Tailscale | **MagicDNS `ryx-mac-mini.<tailnet>.ts.net`** (the tailnet's name is in the Tailscale app; this repo is public), brought up 2026-07-11 — THE client-facing hostname (P3). GUI app at `/Applications/Tailscale.app` (CLI: `…/Contents/MacOS/Tailscale status`). The S24 (`samsung-sm-s928b`) is already enrolled in the tailnet. **Confirm "Start on login" in the menu-bar app** so it survives reboots. |
 | Backend service | pm2 app `neuropal-api` (`pm2 logs neuropal-api`). `pm2 startup` RUN by owner 2026-07-12 (`com.PM2` launchd daemon enabled) + `pm2 save` — the API now survives reboots. |
 | neuropal2-api (DISABLED 2026-07-12) | A second API from a foreign checkout (`~/Documents/Codex/NeuroPal-2/neuropal-backend`, PORT=4100, same Mongo) — stopped + removed from pm2 on owner instruction (two code versions writing one DB caused confusion during the Jul-12 triage). **Re-enable if needed:** `cd ~/Documents/Codex/NeuroPal-2/neuropal-backend && pm2 start src/server.js --name neuropal2-api && pm2 save`. It reads its own `.env` (port 4100); make sure its schema expectations match the main checkout before letting it write. |
 | Boot persistence (Issue 1, 2026-07-12) | The Jul-11 reboot killed ingest silently (Ollama never came back → every upload failed at embedding with a bare AggregateError). Now: **Ollama runs as a LaunchAgent** (`~/Library/LaunchAgents/com.neuropal.ollama.plist`, RunAtLoad+KeepAlive — restarts on crash too), **Docker Desktop AutoStart=true + Login Item**, compose services `restart: unless-stopped`. Check everything at a glance: `curl 'localhost:4000/healthz?deps=1'` or Settings → Backend connection. |
@@ -64,7 +64,7 @@ call (Gemini free tier) for reasoning.
 | Android SDK | `~/Library/Android/sdk` (platform 36.1, build-tools 36.1/37, NDK 30, licenses accepted). Not on PATH — builds only need `ANDROID_HOME`. |
 | GitHub | `gh` CLI authenticated as Ryx007; **git pushes over HTTPS via `gh auth setup-git`** (the SSH key exists but is passphrase-locked, useless non-interactively). |
 | Inbox folder | `/Users/ryx/NeuroPal-Inbox` (env `INBOX_DIR`) |
-| Router / MAC | Gateway `192.168.3.1`; Mini WiFi MAC `1c:f6:4c:3d:e9:3b` (for the DHCP reservation) |
+| Router | Gateway `192.168.3.1`; the Mini's Wi-Fi MAC is in System Settings → Wi-Fi (for the DHCP reservation) |
 | Serving | TWO pm2 processes since 2026-07-27. `http://<mini>:8081/` = the web app (`neuropal-web`, src/webServer.js, serves WEB_DIST) which PROXIES `/api`, `/healthz`, `/katex`, `/apk` → `http://<mini>:4000` (`neuropal-api`, API only — `GET /` there is now a 404 envelope). The proxy is what lets the web bundle hold ZERO URLs (see §5 Frontend data flow). `SERVE_WEB_FROM_API=true` restores the old one-process setup. |
 
 ## 4. Backend API contract (all under `/api`, port 4000)
@@ -102,16 +102,20 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `POST /api/auth/login` | `{email,password}` | `{token, user}`; 401 wrong; 429 `{error, retryAfterSec}` + Retry-After |
 | `POST /api/auth/logout-all` | — | ends every session of the account (tokenVersion++) |
 | `POST /api/auth/password` | `{currentPassword,newPassword}` | `{token}` — and every other session ends |
+| `POST /api/auth/delete-account` | `{password}` | 2026-12-24: `{deleted:true}` — every session ends at once, then documents, files, vectors, questions, notes, the day and the account go for good (`purgeAccount`; what fails is tried again daily). 403 wrong password (never 401: the apps read that as signed out), 400 in LOCAL_MODE |
 | `POST /api/documents/upload` | multipart field `file` (+`title`,`subtitle`) | 201 Document (status `pending`; ingest is fire-and-forget) |
 | `GET /api/documents` | `?type=&status=&q=` all optional (P4; `status=processing` = the 4 in-flight states; `q` = escaped title/subtitle substring; bad values → 400) | Document[] (newest first, soft-deleted excluded) — each doc carries `readingProgress` 0..1 + `lastReadAt` joined from ReadingSession (real reading state; `progress` remains INGEST progress) |
 | `GET /api/documents/:id` | — | Document — poll this or the list for `status`/`progress` |
 | `GET /api/documents/:id/text` | — | `{id,title,text,pageCount,wordCount,toc,pageMap,source:'chunks'\|'raw-file'}` — reader/TTS source. `toc` = real chapters (P2): `[{title,order,startParagraph,startPage}]`, startParagraph indexes THIS text's paragraph list. `pageMap` (P4) = `[{page,startParagraph}]` real page anchors in the same paragraph domain (empty when the tier knew no pages). `raw-file` = ingest not finished; for binary types that's mojibake, so the client only fetches when status is `ready`. |
 | `POST /api/documents/:id/query` | `{question[,threadId][,provider]}` | `{answer, citations:[{chunkId,page,excerpt}], verbatim[], threadId, mode:'rag'\|'fallback', model, provider, chunksUsed}` |
-| `GET /api/documents/:id/chat` | `?threadId=` | ChatMessage[] (oldest first, cap 100) |
-| `GET /api/documents/:id/progress` | — | `{progress,lastWordIndex,lastPage,lastOpenedAt}` — reader resume point (Audible-style); nulls when never opened |
-| `PATCH /api/documents/:id/progress` | `{progress,lastWordIndex,lastPage,timeSpentSec}` | ReadingSession (reading progress lives HERE, not on Document) |
+| `GET /api/documents/:id/chat` | `?threadId=` | the newest 100 ChatMessages, oldest of them first; 404 once the document is deleted |
+| `GET /api/documents/:id/progress` | — | `{progress,lastWordIndex,lastPage,timeSpentSec,positionAt,lastOpenedAt,completedAt}` — where the person is; nulls when never opened. How clients use it: `packages/reader/src/place.js`, `docs/READER-UX.md` §6 |
+| `PATCH /api/documents/:id/progress` | `{progress,lastWordIndex,lastPage,timeSpentSec,at}` | the stored ReadingSession. `at` (ISO) = when the person was there: an older place never replaces a newer one, the time spent always counts, a clock that runs ahead is taken as now (2026-12-24) |
+| `GET /api/documents/:id/cover` | `?w=160…640`, `?t=<ticket>` optional | 2026-12-24: page 1 of a PDF as JPEG (made once, `storage/covers/<id>/`), an EPUB's own cover picture; 404 = none (the apps draw `coverFor(title)`). The list says `hasCover` |
+| `GET /api/documents/:id/epub-search` | `?q=` | 2026-12-24: `{q, hits:[{chapter,start,end,before,match,after}], more}` over the whole book (its words are kept in `.words.json` beside the unpacked files). Text documents are searched on the device |
+| `POST /api/documents/:id/recap` | `{word, chapter?}` | 2026-12-24, "Catch me up": `{where, points[], terms[{term,meaning}]}` made ONLY from the text before that place; 422 when there is under 300 words; the same place asked again within 12 h costs no AI call |
 | `POST /api/documents/:id/reingest` | — | wipes chunks (Mongo+Qdrant), re-runs ingest |
-| `DELETE /api/documents/:id` | — | soft-delete + cascade chunks/session |
+| `DELETE /api/documents/:id` | — | soft-delete; chunks, session and made pictures go at once. 30 days later `services/purge.js` removes the file, questions, marks and the row for good (notes stay, unattached) |
 | `POST /api/documents/:id/summarize` | `{depth: quick\|intuitive\|comprehensive[,provider]}` | `{answer:<Markdown>, citations, threadId, model, provider, depth, chunksUsed}` — 409 if doc not `ready` |
 | `POST /api/documents/:id/quiz` | `{count≤25, difficulty[,provider]}` | same envelope; answer = numbered Markdown questions with `**Answer:**` lines |
 | `POST /api/documents/:id/cheatsheet` | `{[provider]}` | same envelope |
@@ -125,6 +129,7 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `POST /api/documents/:id/annotations` | `{kind:'highlight'\|'bookmark', wordStart, wordEnd[,color,excerpt,note,page]}` | 201 Annotation |
 | `PATCH /api/annotations/:id` | `{color?,note?}` | updated Annotation |
 | `DELETE /api/annotations/:id` | — | soft-delete |
+| `POST /api/documents/:id/annotations/sync` | `{items:[{id,kind,wordStart,wordEnd,color,excerpt,note,page,createdAt,updatedAt,deletedAt}]}` (≤ 500) | 2026-12-24: `{items, now}` — the merged list, deletions as tombstones (kept 180 days). By id, the newest change wins (`mergeAnnotations` in `packages/reader`). New clients use this; the four routes above stay for old ones and take part |
 | `GET /api/documents/:id/epub-manifest` | — | Issue 1 (2026-07-19): `{id,title,spine:[{index,href}],toc,pageList}` — spine in reading order (linear=no skipped), `toc` = NESTED tree `[{title,href,anchor,children[]}]` from the EPUB3 nav doc (`epub:type="toc"`) with toc.ncx fallback, `pageList` = REAL print pages `[{page,href,anchor}]` from `epub:type="page-list"` (empty when the book ships none — never fabricated). EPUB docs only (400 otherwise); works the moment the file is on disk (reading never waits for ingest) |
 | `GET /api/documents/:id/epub/<path>` and `…/epub/t/<ticket>/<path>` | — | one file of the book (chapter XHTML, css, images, fonts), correct content-type, 24 h private cache, `CSP: sandbox`, `ACAO: *`. Since 2026-10-24 the EPUB is unpacked ONCE in a child process (`services/epubStore.js` → `epubUnpack.js`, zip budget: ≤ 10 000 entries, ≤ 64 MB each, ≤ 1 GB total) into `STORAGE_ROOT/epub/<docId>/` and served with sendFile — the API process never opens the zip. The ticket sits in the PATH so the reader's `<base>` makes every relative href inherit it |
 | `GET /api/documents/:id/raw` | — | `{id,title,type,text}` — verbatim on-disk source; **md/txt only** (400 otherwise) |
@@ -133,7 +138,7 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `POST /api/search/papers/import` | `{title, pdfUrl(https)[,source,authors,year,id]}` | 201 Document — downloads through `services/safeFetch.js` (public addresses only, DNS-pinned, every redirect re-checked, streamed to disk ≤ 150 MB, generic errors), rejects non-PDF bodies, ingests |
 | `POST /api/viz/spec` | `{prompt[,provider,force]}` | P5: `{template:'<id>'}` when the prompt matches a VERIFIED client template (the LLM is never allowed to re-derive physics we ship correct: HOM, double-slit, wells/tunnelling, Mach–Zehnder, hydrogen (2D+3D), Bloch, pendulum, standing waves, Lissajous — `force:true` bypasses); else `{title,blurb,sliders,drawJs,model,provider}` — LLM-written canvas sim, hard-validated via `utils/vizSpec.js` (bad spec → 502), ALWAYS labelled "AI-generated — unverified physics" in the UI |
 | `GET/POST /api/simulations`, `DELETE /:id` | POST: `{title, kind:'template'\|'ai', templateId?/spec?}` | P5 saved sims (model `SavedSimulation`, soft-delete). The SPEC is persisted, never a render — saved sims re-open live and sync across devices; 'ai' specs re-run the same validator before persisting |
-| `GET/POST /api/notes`, `PUT/DELETE /:id` | GET: `?documentId=` optional. POST/PUT: `{kind:'typed'\|'ink'\|'canvas', title, contentMarkdown?, strokes?, blocks?, documentId?, anchor?{wordStart,wordEnd,page}}` | P6 notes + Issue 2 (2026-07-19) unified canvas. `'canvas'` = ONE surface: `blocks` (positioned text boxes `[{id,type:'text',x,y,w,content:<Markdown>}]`, `w:-1` = stretch to right margin, numeric x/y/w validated server-side) + `strokes` (`[{points:[[x,y]…],color,width}]`) together. Legacy typed/ink open losslessly in the unified editor and upgrade on first save — the ONLY kind change the PUT permits is `→ 'canvas'` (typed's `contentMarkdown` field is kept alongside the migrated block). `anchor` pins a note to a reader position |
+| `GET/POST /api/notes`, `PUT/DELETE /:id` | GET: `?documentId=` optional. POST/PUT: `{kind:'typed'\|'ink'\|'canvas', title, contentMarkdown?, strokes?, blocks?, documentId?, anchor?{wordStart,wordEnd,page}}` | P6 notes + Issue 2 (2026-07-19) unified canvas. `'canvas'` = ONE surface: `blocks` (positioned text boxes `[{id,type:'text',x,y,w,content:<Markdown>}]`, `w:-1` = stretch to right margin, numeric x/y/w validated server-side) + `strokes` (`[{points:[[x,y]…],color,width}]`) together. Legacy typed/ink open losslessly in the unified editor and upgrade on first save — the ONLY kind change the PUT permits is `→ 'canvas'` (typed's `contentMarkdown` field is kept alongside the migrated block). `anchor` pins a note to a reader position. 2026-12-25: POST takes `clientId` (the app's own id): the same one again updates and returns that note, so a first save sent twice is one note. PUT takes `base` (the `updatedAt` it was written on): when the server's note is newer it answers 409 `{error, note}` and changes nothing; without `base` it is as before |
 | `GET /api/ai/provider` | — | active provider + models + localMode |
 | `POST /api/pal/breakdown` | `{task ≤ 500 chars}` | 2026-10-24, Pal assistant: `{steps:[3–7 strings], provider, model}`; 400 missing, 422 too long, 502 model failure/unusable steps, 503 exposed quota error. The app falls back to offline template steps and says so. Since 2026-10-29 a crisis-sounding task (same pattern and whitespace normalising as `/chat`) gets `{steps:[], crisis:true, reply}` without the model, the cap or the budget — every app checks first and shows the calming steps instead |
 | `POST /api/pal/chat` | `{message ≤ 1000, context?}` | `{reply, crisis, provider?, model?}`. `context` = `{state, localTime "HH:MM", nextAnchor{title,at,inMinutes}, minimumDay[], palName, talkStyle, people}`. Both turns stored in `CompanionMessage` (thread `"pal"`). A crisis-sounding message gets a fixed careful reply and skips the model, the caps and the budget (the app checks first and never sends those) |
@@ -152,6 +157,16 @@ recorded by the chunker since 2026-07-08) so the reader gets duplicate-free
 text. Chunks ingested BEFORE that have `overlapChars:0` and still show
 boundary duplicates until the doc is reingested — all library docs were
 reingested on 2026-07-08.
+
+**One ingest per document at a time** (2026-12-24): starting another run (saving a note
+again, Reingest) stops the older one (`runs` in `ingestPipeline.js`, `Document.ingestRun`).
+Cutting text and anchoring happen in the child process with extraction (`childWork.js`),
+so no upload can hold up the API. PDF pages and covers are drawn two at a time, the one
+asked for last first (`pdfPictures.js`; 503 = ask again).
+
+**Words** mean the same everywhere: text documents `packages/reader/src/text.js`, EPUB chapters
+`services/epubWords.js` (server) = `packages/reader/page/frame.js` (page), compared in
+`packages/reader/e2e/books.test.mjs`. An equation, a picture or a drawing is one word.
 
 Upload formats: pdf, epub, docx (mammoth), pptx (zip+XML slide text), md
 (syntax stripped for ingest; raw kept for the editor), txt, djvu (djvutxt —
@@ -279,7 +294,7 @@ the dev bundle on its own port (8081) while the API listens on 4000, so a
 relative path would 404 against Metro; this branch is a same-machine dev
 convenience only, irrelevant once you export + deploy for real. Both web
 branches fall through to `EXPO_PUBLIC_API_BASE_URL` (Tailscale MagicDNS
-`http://ryx-mac-mini.tail73ed8.ts.net:4000` — on-LAN + off-LAN, survives
+`http://ryx-mac-mini.<tailnet>.ts.net:4000` — on-LAN + off-LAN, survives
 DHCP drift) then `EXPO_PUBLIC_API_FALLBACK_URLS` (comma-sep; the LAN IP =
 "home WiFi, Tailscale off") as before — NATIVE (the APK) has no page origin
 to be relative to, so it always needs one of these baked absolute addresses
@@ -292,13 +307,19 @@ Settings → "Backend connection" shows active host + per-candidate
 reachability. All EXPO_PUBLIC_* are bundle-time inlined: restart the bundler
 / rebuild the APK to CHANGE the list — the probe only picks among baked
 candidates.
+**2026-12-25, two rules on top (`store/ApiLink.js`):** an address typed in
+Settings is the ONLY candidate — out of reach means the app works on the phone
+alone, never that it turns to the baked public server (it used to: leaving the
+house signed the person out and wiped the documents kept on the phone). And
+while someone is signed in, another address of the list takes over only when
+`auth/me` there names the same person (`keepLibrary`, `sameLibrary`): one home
+server under two names, not two servers.
 `services/network.js` is the reader/study client (opt-in mock via
 `EXPO_PUBLIC_USE_MOCK=true`, NEVER silent fallback — unreachable backend must
 be a visible error: Library banner + Retry, reader error notes, boot toast).
-**There is NO login screen** (removed 2026-07-08 per owner): the navigator
-renders onboarding/tabs unconditionally; the auth bootstrap only hydrates
-name/tweaks in the background. `src/screens/LoginScreen.jsx` still exists
-but is never routed to — re-gate it only for a future LOCAL_MODE=false build.
+Sign-in: `services/session.js` decides at the start (a stored session, or a
+home server that asks for none) and shows `screens/LoginScreen.jsx` only when
+the server itself says 401. (Until 0.3 there was no login screen at all.)
 `store/ApiRequest.js` is the screens' hook (toasts, 401 logout, `rethrow`
 opt-in). Reader: backend docs carry no `sections` → `fetchReaderDocument`
 pulls `/text` **only once status is `ready`** (mojibake guard). With a
@@ -441,7 +462,7 @@ cd android && export JAVA_HOME=$(/usr/libexec/java_home) ANDROID_HOME=~/Library/
 # → app/build/outputs/apk/release/app-release.apk
 # Publish to the phone: just replace the file the backend serves —
 cp app/build/outputs/apk/release/app-release.apk ~/NeuroPal-APK/neuropal.apk
-# On the phone's browser:  http://ryx-mac-mini.tail73ed8.ts.net:4000/apk
+# On the phone's browser:  http://ryx-mac-mini.<tailnet>.ts.net:4000/apk
 # (or http://192.168.3.169:4000/apk on home WiFi)  → install
 # (the backend's GET /apk sets the Android package MIME type — a generic
 #  static server labels APKs as zip and the phone saves "neuropal.apk.zip")
@@ -451,7 +472,7 @@ cp app/build/outputs/apk/release/app-release.apk ~/NeuroPal-APK/neuropal.apk
 ```bash
 cd neuropal-expo-app && npx expo export -p web        # → dist/
 pm2 restart neuropal-web                               # picks up the new dist
-# App URL from ANY device (Tailscale on): http://ryx-mac-mini.tail73ed8.ts.net:8081/
+# App URL from ANY device (Tailscale on): http://ryx-mac-mini.<tailnet>.ts.net:8081/
 # or on home WiFi:                        http://192.168.3.169:8081/
 ```
 `neuropal-web` (src/webServer.js) serves `WEB_DIST` on `WEB_PORT` (8081) with

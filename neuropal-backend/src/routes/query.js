@@ -10,6 +10,7 @@ const { embedText, getModelName } = require('../services/embedder');
 // isolated: a hostile file can't freeze the API for everyone (extractWorker.js)
 const { extractTextIsolated: extractText } = require('../services/extractIsolated');
 const { generateAnswer, activeProvider } = require('../services/aiProvider');
+const { looksLikeOwnCrisis, CRISIS_REPLY } = require('../services/crisis');
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
 
@@ -17,6 +18,8 @@ const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
 // read, no RAG). ~150K chars ≈ 37K tokens — safe for Gemini Flash, Claude,
 // and (with truncation) local models.
 const MAX_FALLBACK_CHARS = 150_000;
+const QUESTION_MAX = 8000;
+const CHAT_CONTENT_MAX = 16000; // models/ChatMessage.js
 
 const router = Router();
 
@@ -44,6 +47,9 @@ router.post(
         if (!question || typeof question !== 'string' || !question.trim()) {
             return res.status(400).json({ error: 'question is required' });
         }
+        if (question.length > QUESTION_MAX) {
+            return res.status(422).json({ error: `that question is too long (${QUESTION_MAX} characters at most)` });
+        }
 
         const doc = await Document.findOne({
             _id: req.params.id,
@@ -53,6 +59,13 @@ router.post(
         if (!doc) return res.status(404).json({ error: 'document not found' });
 
         const thread = (threadId && String(threadId).trim()) || defaultThreadId(doc._id);
+
+        // About the person's own life, not about the document: a careful
+        // answer at once, no model and nothing stored. (The apps check before
+        // sending; this is for the ones that don't.)
+        if (looksLikeOwnCrisis(question)) {
+            return res.json({ answer: CRISIS_REPLY, citations: [], crisis: true, threadId: thread, mode: 'safety', method: 'safety', model: null, provider: null, chunksUsed: 0 });
+        }
 
         // Persist the user message immediately so it shows up in chat history
         // even if the provider later fails.
@@ -110,7 +123,15 @@ router.post(
                     .json({ error: 'no chunks indexed and no file on disk' });
             }
             const absPath = path.resolve(STORAGE_ROOT, doc.file.relativePath);
-            try {
+            // The text is usually in the database already (only the search
+            // index is down): no need to open a 700-page PDF for a question.
+            const stored = await DocumentChunk.find({ documentId: doc._id })
+                .sort({ chunkIndex: 1 })
+                .limit(120)
+                .select('text overlapChars')
+                .lean();
+            rawContext = stored.map((c) => c.text.slice(c.overlapChars || 0)).join('\n\n');
+            if (!rawContext.trim()) try {
                 // Route through the SAME extractor the ingest pipeline uses.
                 // The file on disk is the RAW upload (PDF/EPUB/DOCX bytes) —
                 // a plain utf-8 read would ship mojibake to the model as
@@ -144,17 +165,23 @@ router.post(
             provider, // per-request override; undefined → AI_PROVIDER env
         });
 
-        await ChatMessage.create({
-            userId: req.userId,
-            documentId: doc._id,
-            threadId: thread,
-            role: 'assistant',
-            content: result.answer,
-            citations: result.citations,
-            model: result.model,
-            tokens: result.tokens,
-            latencyMs: result.latencyMs,
-        });
+        // An answer that can't be stored is still the person's answer.
+        try {
+            await ChatMessage.create({
+                userId: req.userId,
+                documentId: doc._id,
+                threadId: thread,
+                role: 'assistant',
+                content: String(result.answer || '').slice(0, CHAT_CONTENT_MAX),
+                citations: result.citations,
+                model: result.model,
+                tokens: result.tokens,
+                latencyMs: result.latencyMs,
+            });
+        } catch (err) {
+            // eslint-disable-next-line no-console
+            console.error('[query] the answer was sent but not kept:', err.name || 'error');
+        }
 
         res.json({
             answer: result.answer,
@@ -185,11 +212,15 @@ router.get(
         };
         if (req.query?.threadId) filter.threadId = String(req.query.threadId);
 
+        if (!(await Document.exists({ _id: req.params.id, userId: req.userId, deletedAt: null }))) {
+            return res.status(404).json({ error: 'document not found' });
+        }
+        // The newest 100, oldest of them first.
         const messages = await ChatMessage.find(filter)
-            .sort({ createdAt: 1 })
+            .sort({ createdAt: -1, _id: -1 })
             .limit(100)
             .lean();
-        res.json(messages);
+        res.json(messages.reverse());
     }),
 );
 

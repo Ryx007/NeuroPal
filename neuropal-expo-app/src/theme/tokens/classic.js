@@ -1,6 +1,6 @@
 // GENERATED from packages/tokens/src — do not edit here.
 // Change packages/tokens, then run: node packages/tokens/scripts/sync.js
-import { contrastRatio, fitContrast, hexToRgb, rgbToHex } from "./color.js";
+import { contrastRatio, fitContrast, hexToRgb, quietColours, rgbToHex } from "./color.js";
 import { CLASSIC_ACCENT_NAMES, CLASSIC_ACCENT_VARIANTS, CLASSIC_SHAPE, CLASSIC_THEMES, CLASSIC_THEME_NAMES } from "./tokens.js";
 
 export function normalizeClassic(input = {}) {
@@ -10,8 +10,8 @@ export function normalizeClassic(input = {}) {
   return { theme, accent };
 }
 
-// Exactly the original palette.js#resolvePalette — the Material-style token
-// map every existing screen consumes. Kept byte-for-byte compatible.
+// Exactly what the app's first palette gave (fixtures/classic-original.js): the
+// Material-style token map. Kept byte-for-byte compatible.
 export function resolveClassicTokens(theme, accent) {
   const base = CLASSIC_THEMES[theme] || CLASSIC_THEMES.dark;
   if (theme === "contrast") return { ...base };
@@ -39,6 +39,7 @@ export function resolveClassicPalette(input = {}) {
     accentInk: t.onPrimary,
     accentDeep: t.primaryContainer,
     accentText: rgbToHex(accText),
+    ...quietColours({ container: t.surfaceContainer, surface: t.surface, onSurface: t.onSurface, accentFill: t.primary, accentText: rgbToHex(accText), dark }),
     line: t.outlineVariant,
     control: t.outline,
     shadowColor: "#000000",

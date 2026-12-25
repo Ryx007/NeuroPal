@@ -7,6 +7,7 @@
 // account's, so it goes (requests stopped) when the session ends.
 import { useCallback, useSyncExternalStore } from "react";
 import { announce } from "@/components/app/common/announce";
+import { CRISIS_REPLY, looksLikeOwnCrisis } from "@/lib/neuropal/crisis";
 import { onForget } from "@/lib/neuropal/localData";
 import { currentAccount } from "@/lib/neuropal/owner";
 import { markdownToPlain } from "@/lib/neuropal/reader/markdown";
@@ -52,12 +53,14 @@ export interface TextResult {
   citations: Citation[];
   /** ISO time it arrived. */
   at: string;
-  /** What it was made with, in words ("Intuitive summary", "10 questions · Mixed"). */
+  /** What it was made with, in words ("Intuitive summary", "10 questions, mixed"). */
   label: string;
   /** Explain: the passage it explains. */
   passage?: string;
   /** Quiz: the questions, when the text has that shape. */
   quiz?: ParsedQuiz | null;
+  /** The passage was about the person: a careful reply, and people to call. */
+  crisis?: boolean;
 }
 
 export interface ToolState {
@@ -129,12 +132,6 @@ export function useStudy(docId: string): DocStudy {
   return useSyncExternalStore(subscribe, get, () => DEFAULT_STUDY);
 }
 
-/** Something is being made for this document right now. */
-export function useStudyBusy(docId: string): boolean {
-  const get = useCallback(() => TOOLS.some((t) => running.has(keyOf(docId, t.id))), [docId]);
-  return useSyncExternalStore(subscribe, get, () => false);
-}
-
 /** A reader shows this document (returns the undo). */
 export function markViewing(docId: string): () => void {
   viewing.set(docId, (viewing.get(docId) ?? 0) + 1);
@@ -165,7 +162,7 @@ function labelFor(tool: StudyTool, o: StudyOptions): string {
     case "summary":
       return `${DEPTH_LABELS[o.depth]} summary`;
     case "quiz":
-      return `${o.quizCount} questions · ${DIFFICULTY_LABELS[o.quizDifficulty]}`;
+      return `${o.quizCount} questions, ${DIFFICULTY_LABELS[o.quizDifficulty].toLowerCase()}`;
     case "cheatsheet":
       return "Cheat sheet";
     case "flashcards":
@@ -281,6 +278,12 @@ export function explainNow(docId: string, passage: string, title: string) {
     ctrl.abort();
   }
   update(docId, (x) => ({ ...withTool(x, "explain", { running: null, result: null, error: null }), passage: text, tool: "explain" }));
+  if (looksLikeOwnCrisis(text)) {
+    // About a person, not about the paper: it never leaves this device.
+    update(docId, (x) => withTool(x, "explain", { result: { markdown: CRISIS_REPLY, citations: [], at: new Date().toISOString(), label: "", passage: text, crisis: true } }));
+    announce(CRISIS_REPLY, { assertive: true });
+    return;
+  }
   run(docId, "explain", title);
 }
 

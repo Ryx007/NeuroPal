@@ -1,391 +1,105 @@
-import { MaterialIcons } from "@expo/vector-icons";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Linking, View } from "react-native";
+
+import { looksLikeOwnCrisis } from "../../services/crisis";
+import { samePerson } from "../../reader/person";
+import { importPaperApi, searchPapersApi } from "../../services/network";
+import { appStore } from "../../store";
+import { addDocument } from "../../store/slices/librarySlice";
+import { CrisisAnswer } from "../calm/HelpLines";
+import { Button, Choices, Field, IconButton, Rows, T } from "../primitives";
 import Toast from "../toast";
 
-import { importPaperApi, searchPapersApi } from "../../services/network";
-import { usePalette } from "../../theme/ThemeProvider";
-import { withAlpha } from "../primitives";
-
-// D11 — collapsible academic search inside the Library. Collapsed it is a
-// single glass row; expanded it holds the query field, source chips and the
-// result list. Import = backend downloads the OA pdf and ingests it like any
-// upload, so the paper lands in the grid below with live ingest progress.
+// Papers from arXiv and Semantic Scholar. "Add" has the server fetch the PDF; it
+// joins the library like any other document.
 
 const SOURCES = [
-  ["all", "Both"],
-  ["arxiv", "arXiv"],
-  ["scholar", "Scholar"],
+  { value: "all", label: "Both" },
+  { value: "arxiv", label: "arXiv" },
+  { value: "scholar", label: "Semantic Scholar" },
 ];
 
-export function PaperSearch({ onImported }) {
-  const palette = usePalette();
-  const [open, setOpen] = useState(false);
+export function PaperSearch({ onAdded }) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("all");
-  const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState(null); // null = not searched yet
-  const [warnings, setWarnings] = useState([]);
-  const [importingId, setImportingId] = useState(null);
+  const [state, setState] = useState({ busy: false, results: null, error: null, crisis: false });
+  const [adding, setAdding] = useState(null);
 
-  async function runSearch() {
+  const search = async () => {
     const q = query.trim();
-    if (!q || busy) return;
-    setBusy(true);
-    try {
-      const data = await searchPapersApi(q, source);
-      setResults(data.results || []);
-      setWarnings(data.warnings || []);
-    } catch (error) {
-      Toast.show({ type: "error", text1: "Search failed", text2: error?.message });
-    } finally {
-      setBusy(false);
+    if (!q || state.busy) return;
+    if (looksLikeOwnCrisis(q)) {
+      setState({ busy: false, results: null, error: null, crisis: true });
+      return;
     }
-  }
-
-  async function importPaper(paper) {
-    if (importingId) return;
-    setImportingId(paper.id);
+    setState((s) => ({ ...s, busy: true, error: null, crisis: false }));
     try {
-      await importPaperApi(paper);
-      Toast.show({
-        type: "success",
-        text1: "Added to library",
-        text2: "Downloading and indexing in the background.",
-      });
-      onImported?.();
-    } catch (error) {
-      Toast.show({ type: "error", text1: "Import failed", text2: error?.message });
-    } finally {
-      setImportingId(null);
+      const { results = [], warnings = [] } = await searchPapersApi(q, source);
+      setState({ busy: false, results, error: results.length ? null : warnings[0] || null, crisis: false });
+    } catch (e) {
+      setState({ busy: false, results: null, error: e.message, crisis: false });
     }
-  }
+  };
+  const add = async (paper) => {
+    setAdding(paper.id);
+    const same = samePerson();
+    try {
+      const doc = await importPaperApi(paper);
+      if (!same()) return;
+      appStore.dispatch(addDocument(doc));
+      Toast.show({ type: "success", text1: "Added to your library", text2: paper.title });
+      onAdded();
+    } catch (e) {
+      Toast.show({ type: "error", text1: "This paper wasn’t added", text2: e.message });
+    }
+    setAdding(null);
+  };
 
   return (
-    <View
-      style={{
-        marginTop: 18,
-        borderRadius: 18,
-        backgroundColor: palette.surfaceContainer,
-        borderWidth: 1,
-        borderColor: withAlpha(palette.accent, open ? 0.35 : 0.12),
-        overflow: "hidden",
-      }}
-    >
-      <Pressable
-        onPress={() => setOpen((v) => !v)}
-        accessibilityRole="button"
-        accessibilityLabel={
-          open ? "Collapse paper search" : "Search arXiv and Scholar"
-        }
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 16,
-          paddingVertical: 14,
-          gap: 10,
-        }}
-      >
-        <MaterialIcons name="travel-explore" size={20} color={palette.accent} />
-        <Text
-          style={{
-            flex: 1,
-            color: palette.onSurface,
-            fontFamily: palette.fonts.bodySemi,
-            fontSize: 14,
-          }}
-        >
-          Search arXiv &amp; Scholar
-        </Text>
-        <MaterialIcons
-          name={open ? "expand-less" : "expand-more"}
-          size={22}
-          color={palette.onSurfaceVariant}
-        />
-      </Pressable>
-
-      {open ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              onSubmitEditing={runSearch}
-              returnKeyType="search"
-              placeholder="e.g. squeezed light tomography"
-              placeholderTextColor={palette.onSurfaceVariant}
-              accessibilityLabel="Paper search query"
-              style={{
-                flex: 1,
-                paddingHorizontal: 14,
-                paddingVertical: 11,
-                borderRadius: 12,
-                backgroundColor: palette.surfaceHigh,
-                color: palette.onSurface,
-                fontFamily: palette.fonts.body,
-                fontSize: 14,
-              }}
-            />
-            <Pressable
-              onPress={runSearch}
-              disabled={busy || !query.trim()}
-              accessibilityRole="button"
-              accessibilityLabel="Run paper search"
-              style={{
-                width: 46,
-                borderRadius: 12,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: withAlpha(palette.accent, 0.16),
-                borderWidth: 1,
-                borderColor: withAlpha(palette.accent, 0.4),
-                opacity: busy || !query.trim() ? 0.4 : 1,
-              }}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color={palette.accent} />
-              ) : (
-                <MaterialIcons name="search" size={20} color={palette.accent} />
-              )}
-            </Pressable>
-          </View>
-
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-            {SOURCES.map(([value, label]) => {
-              const selected = source === value;
-              return (
-                <Pressable
-                  key={value}
-                  onPress={() => setSource(value)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Search source ${label}`}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                    borderRadius: 99,
-                    backgroundColor: selected
-                      ? withAlpha(palette.accent, 0.14)
-                      : palette.surfaceHigh,
-                    borderWidth: 1,
-                    borderColor: selected
-                      ? withAlpha(palette.accent, 0.45)
-                      : "transparent",
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: selected ? palette.accent : palette.onSurfaceVariant,
-                      fontFamily: palette.fonts.bodyMedium,
-                      fontSize: 12,
-                    }}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {warnings.map((w) => (
-            <Text
-              key={w}
-              style={{
-                color: palette.warn,
-                fontFamily: palette.fonts.body,
-                fontSize: 12,
-                marginTop: 10,
-              }}
-            >
-              {w}
-            </Text>
-          ))}
-
-          {results !== null && results.length === 0 ? (
-            <Text
-              style={{
-                color: palette.onSurfaceVariant,
-                fontFamily: palette.fonts.body,
-                fontSize: 13,
-                marginTop: 14,
-              }}
-            >
-              No papers found for that query.
-            </Text>
-          ) : null}
-
-          {(results || []).map((paper) => (
-            <PaperRow
-              key={`${paper.source}-${paper.id}`}
-              paper={paper}
-              importing={importingId === paper.id}
-              anyImporting={Boolean(importingId)}
-              onImport={() => importPaper(paper)}
-            />
-          ))}
-        </View>
+    <View style={{ gap: 14 }}>
+      <Field
+        label="Title, author or subject"
+        value={query}
+        onChangeText={setQuery}
+        onSubmitEditing={search}
+        returnKeyType="search"
+        autoCorrect={false}
+        maxLength={300}
+        trailing={<IconButton icon="search" label="Search for papers" disabled={!query.trim() || state.busy} onPress={search} />}
+      />
+      <Choices label="Where" value={source} options={SOURCES} onChange={setSource} />
+      {state.crisis ? <CrisisAnswer /> : null}
+      {state.busy ? <T accessibilityLiveRegion="polite">Searching…</T> : null}
+      {state.error ? (
+        <T accessibilityRole="alert" tone="error">
+          {state.error}
+        </T>
       ) : null}
+      {state.results && !state.results.length && !state.error ? <T>No papers were found for that.</T> : null}
+      <Rows>
+        {(state.results || []).map((paper) => (
+          <Paper key={`${paper.source} ${paper.id}`} paper={paper} busy={adding === paper.id} blocked={adding !== null} onAdd={() => add(paper)} />
+        ))}
+      </Rows>
     </View>
   );
 }
 
-function PaperRow({ paper, importing, anyImporting, onImport }) {
-  const palette = usePalette();
-  const sourceTint = paper.source === "arxiv" ? palette.tertiary : palette.secondary;
-  const meta = [
-    paper.authors?.slice(0, 3).join(", ") +
-      (paper.authors?.length > 3 ? " et al." : ""),
-    paper.year,
-    paper.venue,
-    paper.citationCount != null ? `${paper.citationCount} citations` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
+function Paper({ paper, busy, blocked, onAdd }) {
+  const { title, authors = [], year, venue, abstract, pdfUrl, url } = paper;
+  const who = authors.slice(0, 3).join(", ") + (authors.length > 3 ? " and others" : "");
   return (
-    <View
-      style={{
-        marginTop: 12,
-        padding: 12,
-        borderRadius: 14,
-        backgroundColor: palette.surfaceHigh,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text
-          style={{
-            color: sourceTint,
-            fontFamily: palette.fonts.bodySemi,
-            fontSize: 10,
-            letterSpacing: 1.2,
-          }}
-        >
-          {paper.source.toUpperCase()}
-        </Text>
-      </View>
-      <Text
-        numberOfLines={2}
-        style={{
-          color: palette.onSurface,
-          fontFamily: palette.fonts.displaySemi,
-          fontSize: 14,
-          marginTop: 4,
-        }}
-      >
-        {paper.title}
-      </Text>
-      {meta ? (
-        <Text
-          numberOfLines={2}
-          style={{
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.body,
-            fontSize: 12,
-            marginTop: 4,
-          }}
-        >
-          {meta}
-        </Text>
+    <View style={{ paddingVertical: 14, gap: 4 }}>
+      <T as="strong">{title}</T>
+      <T as="note">{[who, year, venue].filter(Boolean).join(", ")}</T>
+      {abstract ? (
+        <T as="note" numberOfLines={3}>
+          {abstract}
+        </T>
       ) : null}
-      {paper.abstract ? (
-        <Text
-          numberOfLines={3}
-          style={{
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.body,
-            fontSize: 12,
-            lineHeight: 17,
-            marginTop: 6,
-          }}
-        >
-          {paper.abstract}
-        </Text>
-      ) : null}
-
-      <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-        {paper.pdfUrl ? (
-          <Pressable
-            onPress={onImport}
-            disabled={anyImporting}
-            accessibilityRole="button"
-            accessibilityLabel={`Add ${paper.title} to library`}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 14,
-              paddingVertical: 9,
-              borderRadius: 10,
-              backgroundColor: withAlpha(palette.accent, 0.16),
-              borderWidth: 1,
-              borderColor: withAlpha(palette.accent, 0.4),
-              opacity: anyImporting && !importing ? 0.4 : 1,
-            }}
-          >
-            {importing ? (
-              <ActivityIndicator size="small" color={palette.accent} />
-            ) : (
-              <MaterialIcons name="library-add" size={16} color={palette.accent} />
-            )}
-            <Text
-              style={{
-                color: palette.accent,
-                fontFamily: palette.fonts.bodySemi,
-                fontSize: 13,
-              }}
-            >
-              {importing ? "Adding…" : "Add to library"}
-            </Text>
-          </Pressable>
-        ) : (
-          <Text
-            style={{
-              color: palette.onSurfaceVariant,
-              fontFamily: palette.fonts.body,
-              fontSize: 12,
-              alignSelf: "center",
-            }}
-          >
-            No open-access PDF
-          </Text>
-        )}
-        {paper.url ? (
-          <Pressable
-            onPress={() => Linking.openURL(paper.url)}
-            accessibilityRole="button"
-            accessibilityLabel="Open paper page"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 14,
-              paddingVertical: 9,
-              borderRadius: 10,
-              backgroundColor: palette.surfaceHighest,
-            }}
-          >
-            <MaterialIcons
-              name="open-in-new"
-              size={15}
-              color={palette.onSurfaceVariant}
-            />
-            <Text
-              style={{
-                color: palette.onSurfaceVariant,
-                fontFamily: palette.fonts.bodyMedium,
-                fontSize: 13,
-              }}
-            >
-              Open page
-            </Text>
-          </Pressable>
-        ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 6 }}>
+        {pdfUrl ? <Button kind="quiet" icon="add" label="Add" accessibilityLabel={`Add ${title}`} busy={busy} disabled={blocked && !busy} onPress={onAdd} /> : <T as="note">No free PDF</T>}
+        {/^https?:\/\//.test(url || "") ? <Button kind="plain" label="Its web page" accessibilityLabel={`Open the web page of ${title}`} onPress={() => Linking.openURL(url).catch(() => {})} /> : null}
       </View>
     </View>
   );

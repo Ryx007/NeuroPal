@@ -1072,12 +1072,6 @@ export function isOlderAnswer(body: unknown, day: StoredDay): boolean {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function clockText(d: Date, clock24: boolean): string {
-  if (clock24) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
-  return `${h}:${pad2(d.getMinutes())} ${d.getHours() >= 12 ? "PM" : "AM"}`;
-}
-
 export interface SyncStatusInput {
   enabled: boolean;
   /** A sync is on the wire in this tab. */
@@ -1085,8 +1079,6 @@ export interface SyncStatusInput {
   last: SyncMeta["last"];
   syncedAt: string | null;
   now: Date;
-  /** Signal's 24-hour clock; Classic says "2:05 PM". */
-  clock24: boolean;
 }
 
 export type SyncTone = "off" | "ok" | "busy" | "problem" | "none";
@@ -1106,7 +1098,7 @@ export function syncStatus(s: SyncStatusInput): { text: string; tone: SyncTone }
   if (result === "error") return { text: "The server didn’t take the sync this time. Your day is saved in this browser and syncs again soon.", tone: "problem" };
   if (s.syncedAt) {
     const at = new Date(s.syncedAt);
-    const time = clockText(at, s.clock24);
+    const time = `${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
     const text = localDate(at) === localDate(s.now) ? `Synced at ${time}.` : `Synced on ${at.getDate()} ${MONTHS[at.getMonth()]} at ${time}.`;
     return { text, tone: "ok" };
   }

@@ -24,7 +24,7 @@ export function QuizView({ quiz, revealed, onRevealed }: { quiz: ParsedQuiz; rev
                 <span>
                   Question {i + 1} of {total}
                 </span>
-                {item.level ? <span className={`np-tag np-tag--outline ${styles.level}`}>{LEVELS[item.level] ?? item.level}</span> : null}
+                {item.level ? <span className="np-tag">{LEVELS[item.level] ?? item.level}</span> : null}
               </p>
               <Markdown text={item.question} className={`${styles.md} ${styles.quizQuestion}`} mathClassName={styles.mathInline} />
               <div>
@@ -42,7 +42,7 @@ export function QuizView({ quiz, revealed, onRevealed }: { quiz: ParsedQuiz; rev
               <div id={answerId} className={styles.quizAnswer} hidden={!open}>
                 {open ? (
                   <>
-                    <p className={styles.faceLabel}>Answer</p>
+                    <p className="np-label">Answer</p>
                     <Markdown text={item.answer || "No answer came back for this question."} className={styles.md} mathClassName={styles.mathInline} />
                   </>
                 ) : null}

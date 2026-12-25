@@ -1,5 +1,7 @@
 const path = require('path');
 
+const { chapterWords, decode } = require('./epubWords');
+
 // Issue 1(A/C) — the EPUB DISPLAY layer. The reader renders the publisher's
 // own XHTML (equations, figures, MathML and all), so the backend serves the
 // book's internals straight out of the zip:
@@ -66,6 +68,7 @@ function decodeSafe(p) {
 // declare a 256 MB entry (zip bomb). Real books stay far below these.
 const MAX_ENTRY_BYTES = 64 * 1024 * 1024; // one chapter / image / font
 const MAX_META_BYTES = 1024 * 1024; // container.xml, the OPF, nav, ncx
+const MAX_CHAPTER_TEXT = 16 * 1024 * 1024; // counting words, not serving
 
 function entrySize(entry) {
     const n = Number(entry && entry.header && entry.header.size);
@@ -98,20 +101,8 @@ function attr(tag, name) {
     return (tag.match(new RegExp(`\\b${name}=["']([^"']+)["']`)) || [])[1];
 }
 
-function decodeEntities(s) {
-    return String(s || '')
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(parseInt(n, 10)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'")
-        .replace(/&nbsp;/g, ' ');
-}
-
 function stripTags(s) {
-    return decodeEntities(String(s).replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    return decode(String(s).replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 }
 
 // Resolve an href from a source document's directory to a zip-absolute path.
@@ -293,7 +284,64 @@ async function buildEpubManifest(docId, loadBuf) {
         }
     }
 
-    return { spine, toc, pageList };
+    // ---- words: how long each chapter is, and where the entries point ----
+    const chapterOf = new Map(spine.map((c) => [c.href, c.index]));
+    const entries = [];
+    (function walk(nodes) {
+        for (const n of nodes) {
+            entries.push(n);
+            walk(n.children);
+        }
+    })(toc);
+    entries.push(...pageList);
+    const wanted = new Map(); // href → ids to locate
+    for (const n of entries) {
+        n.chapter = n.href !== null && chapterOf.has(n.href) ? chapterOf.get(n.href) : null;
+        n.word = 0;
+        if (n.chapter !== null && n.anchor) {
+            if (!wanted.has(n.href)) wanted.set(n.href, new Set());
+            wanted.get(n.href).add(decodeSafe(n.anchor));
+        }
+    }
+    const words = [];
+    const anchors = [];
+    let firstPicture = null;
+    for (const c of spine) {
+        const e = zip.getEntry(c.href);
+        const text = e && entrySize(e) <= MAX_CHAPTER_TEXT ? zip.readAsText(e) : '';
+        const w = chapterWords(text, wanted.get(c.href));
+        words.push(w.words);
+        anchors.push(w.anchors);
+        c.words = w.words.length;
+        if (c.index === 0 && w.image && w.words.length <= 40) {
+            firstPicture = resolveHref(c.href.includes('/') ? c.href.slice(0, c.href.lastIndexOf('/') + 1) : '', w.image);
+        }
+    }
+    for (const n of entries) {
+        if (n.chapter !== null && n.anchor) n.word = anchors[n.chapter][decodeSafe(n.anchor)] ?? 0;
+    }
+
+    // ---- cover and what the book says about itself ----
+    const isImage = (p) => p && /\.(jpe?g|png|webp|gif)$/i.test(p) && zip.getEntry(p);
+    const declared = Object.values(manifest).find((i) => /\bcover-image\b/.test(i.properties));
+    const metaCover = [...opf.matchAll(/<meta\b[^<>]*>/g)].map((m) => m[0]).find((t) => attr(t, 'name') === 'cover');
+    const named = metaCover ? manifest[attr(metaCover, 'content')] : null;
+    const cover =
+        [declared, named].map((i) => (i ? resolveHref(opfDir, i.href) : null)).find(isImage) ||
+        (isImage(firstPicture) ? firstPicture : null);
+    const dc = (name) =>
+        [...opf.matchAll(new RegExp(`<dc:${name}\\b[^<>]*>([^<]{1,500})</dc:${name}>`, 'gi'))].map((m) => stripTags(m[1])).filter(Boolean);
+
+    return {
+        spine,
+        toc,
+        pageList,
+        totalWords: words.reduce((n, w) => n + w.length, 0),
+        cover,
+        meta: { title: dc('title')[0] || null, authors: dc('creator').slice(0, 10), language: dc('language')[0] || null },
+        // for epubUnpack.js, which keeps them on disk and not in the manifest
+        words,
+    };
 }
 
 module.exports = { buildEpubManifest, readEpubEntry, CONTENT_TYPES };

@@ -3,7 +3,6 @@ import { AccessibilityInfo } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSelector } from "react-redux";
 
-import { selectUiState } from "../store/selectors";
 import { fontsFor } from "./fonts";
 import {
   effectiveMotion,
@@ -33,10 +32,6 @@ const ThemeContext = createContext({
   motionLevel: "Calm",
   reduceMotion: false,
   redState: false,
-  readerFontFamily: "Inter_400Regular",
-  readerFontSize: 20,
-  readerLineHeight: 1.7,
-  readerExtraLetterSpacing: false,
   isLight: false,
 });
 
@@ -60,35 +55,21 @@ function useLiveReduceMotion() {
   return reduce;
 }
 
-function fontFor(font) {
-  switch (font) {
-    case "atkinson":
-    case "dyslexic":
-      return "AtkinsonHyperlegible_400Regular";
-    case "lora":
-      return "Lora_400Regular";
-    case "fraunces":
-      return "Fraunces_400Regular";
-    default:
-      return "Inter_400Regular";
-  }
-}
-
 export function ThemeProvider({ children }) {
-  const tweaks = useSelector(selectUiState);
+  const ui = useSelector((s) => s.ui);
   const look = useSelector((s) => s.look);
   const nervous = useSelector((s) => s.home.nervousState);
   // The OS setting always wins over the user's motion pick (WCAG 2.3.3), and
-  // so does the app's own Reduce motion switch (Settings → Appearance), the
+  // so does the app's own Reduce motion switch (Settings, Look), the
   // in-app way to stop Pal, the slider glide and sliding sheets (WCAG 2.2.2).
   const osReduceMotion = useLiveReduceMotion();
-  const reduceMotion = osReduceMotion || tweaks.reduceMotion === true;
+  const reduceMotion = osReduceMotion || ui.reduceMotion === true;
 
   const value = useMemo(() => {
     const isSignal = look.skin === "signal";
     const base = isSignal
       ? resolveSignalPalette(look.signal)
-      : resolveClassicPalette({ theme: tweaks.theme, accent: tweaks.accent });
+      : resolveClassicPalette({ theme: ui.theme, accent: ui.accent });
     const palette = { ...base, fonts: fontsFor(look.skin, base.type) };
 
     return {
@@ -99,10 +80,6 @@ export function ThemeProvider({ children }) {
       reduceMotion: Boolean(reduceMotion),
       // Red state calms every background field (docs/PLATFORM-PLAN.md §7).
       redState: nervous === "red",
-      readerFontFamily: fontFor(tweaks.readerFont),
-      readerFontSize: tweaks.fontSize,
-      readerLineHeight: tweaks.lineSpacing,
-      readerExtraLetterSpacing: tweaks.readerFont === "dyslexic",
       isLight: !palette.dark,
     };
   }, [
@@ -110,20 +87,16 @@ export function ThemeProvider({ children }) {
     look.signal,
     nervous,
     reduceMotion,
-    tweaks.accent,
-    tweaks.fontSize,
-    tweaks.lineSpacing,
-    tweaks.readerFont,
-    tweaks.theme,
+    ui.accent,
+    ui.theme,
   ]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
-// Render a subtree in a PROPOSED appearance (the studio's preview card,
-// Pal builder stage, Arrange home's mini phone) without touching the store.
-// Same context shape as ThemeProvider; the OS reduce-motion switch, red state
-// and reader settings carry over from the real theme.
+// A part of the page in another look (the previews in Look, the colour that is
+// being chosen) without touching the store. The phone's reduce-motion switch and
+// the red state carry over.
 export function ThemeOverride({ appearance, children }) {
   const parent = useContext(ThemeContext);
   const value = useMemo(() => {
@@ -150,6 +123,3 @@ export function usePalette() {
   return useContext(ThemeContext).palette;
 }
 
-export function useTypeRoles() {
-  return useContext(ThemeContext).palette.fonts;
-}

@@ -7,6 +7,7 @@ const requireAuth = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
 const { rateLimit, failureCounter } = require('../middleware/rateLimit');
 const { burnDummyCheck, hashPassword, verifyPassword } = require('../services/passwords');
+const { purgeAccount } = require('../services/purge');
 
 const router = Router();
 
@@ -250,6 +251,39 @@ router.post(
             { new: true },
         );
         res.json({ token: signToken(updated) });
+    }),
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/delete-account  { password } → { deleted: true }
+// Every session ends at once; documents, notes, questions, the day and the
+// files on the disk go for good (services/purge.js). There is no way back.
+// A wrong password is a 403: the apps take a 401 as "signed out".
+// ---------------------------------------------------------------------------
+router.post(
+    '/delete-account',
+    authAttempts,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+        if (process.env.LOCAL_MODE === 'true') return res.status(400).json({ error: 'a single-user server has no account to delete' });
+        const { password } = req.body || {};
+        if (typeof password !== 'string' || !password || password.length > MAX_PASSWORD) {
+            return res.status(400).json({ error: 'your password is needed to delete the account' });
+        }
+        const key = `pw:${req.user._id}`;
+        if (loginAttempts.blocked(key, res)) return;
+        loginAttempts.reserve(key);
+        const user = await User.findById(req.user._id).select('+passwordHash');
+        if (!user || !(await verifyPassword(password, user.passwordHash))) {
+            return res.status(403).json({ error: 'the password is not right' });
+        }
+        loginAttempts.clear(key);
+        await User.updateOne({ _id: user._id }, { $set: { deletedAt: new Date() }, $inc: { tokenVersion: 1 } });
+        res.json({ deleted: true });
+        purgeAccount(user._id).catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error('[auth] deleting an account goes on tomorrow:', err.message || err);
+        });
     }),
 );
 

@@ -12,12 +12,137 @@
 > §0 added 2026-10-23 for the v2 platform branch, round 2 on 2026-10-24,
 > round 3 (native iOS + iPadOS app, web app) on 2026-10-29; the owner's
 > priority (Android + web first, native iOS last) on 2026-10-31; round 4
-> (day sync, Flutter catches up, study tools) on 2026-11-19._
+> (day sync, Flutter catches up, study tools) on 2026-11-19; round 5 (a review
+> of everything, one new reader for every app, a calmer design) on 2026-12-25._
 > _Author: Claude (Opus/Sonnet/Fable across the session), owner "Ryx"._
 
 ---
 
-## 0. v2 PLATFORM BUILD-OUT (branches `v2-platform` → `v3-apple-web` → `v4-android-web`, 2026-10-23…11-19) — read first
+## 0. v2 PLATFORM BUILD-OUT (branches `v2-platform` → `v3-apple-web` → `v4-android-web` → `v5-reader`, 2026-10-23…12-25) — read first
+
+### Round 5 (2026-12-25): a review of everything, one reader for every app, a calmer design — branch `v5-reader`, PR #5
+
+The owner asked for a thorough review for bugs and vulnerabilities, then for
+better responsiveness and functionality, a reader that works like Google Play
+Books, iOS and web **urgently**, and a better design. Six independent
+reviewers read all code first (about 165 findings, 30 of them high); then one
+builder per app. Branch stacked on `v4-android-web` (draft PR #5).
+
+**Three documents rule this round; read them before touching an app:**
+`docs/READER-UX.md` (what the reader does, and every shared rule),
+`docs/DESIGN.md` (how everything looks: "quiet until you need it"), and the
+comment at the top of `packages/reader/page/host.js` (the reading page's
+commands and events). Play Books is the model for how the reader *works*,
+never for how it looks.
+
+**The reader is one page for all apps** (`packages/reader`):
+- `page/` is the reading surface: a host page with one sandboxed frame per
+  chapter, CSS columns for real pages, the CSS Highlight API, KaTeX. The web
+  app mounts `host.js`; the phones load `native.html` in a web view and speak
+  JSON with it. Books can't run code, call home or replace their page.
+- `src/` holds the rules without a page: `index.js` (positions, page numbers,
+  time left, marks, search), `text.js` (a text document's words, paragraphs,
+  sentences, equations, parts), `place.js` (who owns the reading place),
+  `epub-words.js` (a chapter's words when there is no web view: with the
+  screen off Android gives a web view neither timers nor commands).
+- Ports: Dart (`neuropal-flutter/lib/reader/core/`), Swift (`NPReading`). They
+  are proven against `fixtures/*.json`. After any change:
+  `node packages/reader/scripts/sync.js`, then the ports' tests.
+- **One word is one number everywhere**: in text documents an equation is one
+  word; in EPUBs `chapter × 1 000 000 + word`, and a picture, drawing or
+  equation is one word. Places, marks, search hits and the voice all use it.
+- **The place has one owner per app** and `place.js` decides: a failed request,
+  another device, a look at an original page or a search never lose it. The
+  server keeps the newest (`at`), not the last one to arrive.
+- Tests in real browsers: `packages/reader/e2e` (Chrome, WebKit, Firefox).
+
+**Crisis check:** `packages/care` holds the patterns, the answer and the help
+lines for the server and all apps (sync script, 300+ sentences as tests).
+
+**Server** (details: BRAIN §4): marks that sync, covers, search in EPUBs,
+"Catch me up" made only from the text before the page, deleting an account.
+One ingest per document at a time; cutting and anchoring run in the child
+process; deleted things are really gone after 30 days (`services/purge.js`).
+
+**The second review** (of everything this round had written) found another
+two dozen faults; what it settled:
+- *The reading place* knows which place of the server it last heard of
+  (`heard`): read elsewhere meanwhile is offered, never written over
+  (`READER-UX.md` §6).
+- *When the server ends a session* the person's own things wait for the same
+  account; signing out removes everything (`READER-UX.md` §6 "Whose they are").
+  The iPhone app keeps one shelf per account (`DocumentShelves.swift`).
+- *An address typed in Settings* is the only one asked (Expo): away from home
+  the app works from the phone instead of falling back to another server.
+- *Notes* are saved with the version they were written on (`base`); two
+  versions of one note both stay (409, `routes/notes.js`).
+- *Alarms follow the phone* into another time zone (Expo: `ClockReceiver.kt`
+  with the app closed, `timeZone.js` with it open; iPhone: calendar triggers
+  without a calendar or zone).
+- *One book* can't hold up the search of everybody (2 million words, in parts).
+
+**Built on GitHub, no machine needed:** `.github/workflows/ios-native.yml`
+(simulator build, tests, real taps and swipes on an iPhone and an iPad (job
+"Real fingers"), pictures of every screen on both, an unsigned `.ipa`) and `.github/workflows/android.yml` (both APKs, signed
+with the test keys). Find them under Actions → the run → Artifacts.
+
+**Hosting:** the web app is a static site with its own small server
+(`neuropal-platform/scripts/serve.mjs`, content policy in `csp.mjs`), run by
+the compose service `web` and published as `app.ryx007.work` by the same
+tunnel. `deploy/vps/update-web.sh` builds it on the server in a container that
+can use at most 900 MB, keeps the last versions and can go back (`--back`).
+
+**Traps from round 5 (don't re-derive):**
+- The Next.js build takes 1.1 GB with Turbopack and 0.6 GB with webpack; the
+  web app builds with `next build --webpack` everywhere because of the VPS.
+- WebKit (iPhone, iPad, Safari): in columns it only repaints behind a range
+  that is taken out of a `Highlight`, not behind one that is replaced or
+  deleted (`paint()` keeps one per name). And a style sheet's `@font-face`
+  that is loading while any style changes is dropped for good: type is added
+  as `FontFace` objects (`facesIn()`).
+- Chrome and WebKit write `<svg:svg>` with its prefix into HTML, where it is an
+  unknown element; `cleanBook()` takes the prefix off.
+- KaTeX may reach the page at any moment, also before the first frame is
+  loaded.
+- `swift test` on Linux: tests that open a `URLSession` never finish; they run
+  only on the Mac. `timeout` doesn't stop swift's test runner.
+- GitHub's Macs: two simulators on one machine hang; one per job, every
+  `simctl` call with a time limit (`neuropal-ios/scripts/ci-shots.sh`).
+- A wrong password when deleting an account is a 403 on purpose: the apps read
+  a 401 as "signed out".
+- **NativeWind's wrapper drops function styles on Android**: a `Pressable` with
+  `style={({ pressed }) => …}` came out with no style at all, only on the phone.
+  Use `Press` (`src/components/primitives.jsx`); `scripts/styles.test.mjs`
+  fails when a function style comes back.
+- Android builds a plain `View` that gets its colour later without its corner
+  radius (the pill in the tab bar): give it the colour from the start.
+- Firefox on a busy machine has laid nothing out right after a chapter is
+  parsed; `laidOut()` in `page/frame.js` waits for it.
+- Android works out the moment of a daily alarm when it is set, not when it
+  rings; Hermes keeps the time zone it started with (hence the reload).
+- iOS may never tell a busy page that a finger went up: a selection at rest
+  gets its bar anyway, and the next first finger clears what was down
+  (`forgetFingers()` in `page/frame.js`). And it may send a finger's click
+  seconds later, as a mouse's: a click without its own pointer is an echo
+  (`fingerAt`).
+- `predictiveBackGestureEnabled` stays off: with it, React Native 0.83 hears
+  Back only from Android 16 on, and on 13 to 15 it closed the whole app.
+- An iframe whose `color-scheme` differs from its host's gets an opaque white
+  behind it: the host page takes the chapter's (`--np-scheme`).
+- `packages/reader/e2e` tests the generated files: `node scripts/sync.js` first.
+- `npx expo lint` installs eslint and rewrites `package.json`: don't.
+- **The apps are used on an emulator after every build**: `android-try.yml`
+  runs `scripts/android-try.py` (sign in, read, listen with the screen off,
+  mark, turn the phone, go offline, land in another time zone). Read the `✓`/`✗` lines of the job and the
+  pictures and `log.txt` in its artifacts `android-pictures-*`. It installs a
+  build of its own that knows the runner's server. It can't show what only the
+  S24 has: its voices, the S Pen, Samsung's battery saver.
+- No word list catches every way to say it: after `packages/care` the model is
+  the second net (`crisis: true` in its answer, `routes/pal.js`).
+- Android test builds are signed with keys in the repository (Expo: React
+  Native's template key; Flutter: `android/app/debug.keystore` since this
+  round, so NeuroPal F has to be uninstalled once). A store version needs its
+  own keys.
 
 ### Round 4 (2026-11-19): day sync everywhere, the Flutter app catches up, study tools — branch `v4-android-web`, PR #4
 
@@ -105,11 +230,6 @@ reviews (server, Expo + web, Flutter) and fix passes for every finding.
 - CI's Expo job sets `EXPO_PUBLIC_USE_MOCK=true` for the whole job (for the
   bundles), so `npm test` sees it too: tests of the real-server path must
   set the flag themselves before importing `network.js`.
-- The two Android apps have different debug signing keys (Expo: the React
-  Native template's `android/app/debug.keystore`; Flutter:
-  `~/.android/debug.keystore` of the build machine). Each stays the same
-  across builds, so updates install in place; a new build machine for
-  Flutter means uninstalling first.
 
 ### Round 3 (2026-10-29): native iPhone + iPad app and the web app — branch `v3-apple-web`, PR #3
 
@@ -239,8 +359,9 @@ ported to it later, and its CI job stays as it is.
 **VPS deployment (2026-10-31):**
 - **Access.** The owner authorised the MacBook Air's key `~/.ssh/neuropal_vps`
   (ED25519, comment `neuropal-deploy@ryxs-macbook-air`) for
-  `root@161.97.154.212`. The cloud workspace can't make SSH connections, so
-  Claude runs `ssh -i ~/.ssh/neuropal_vps root@161.97.154.212 …` on the Mac
+  root on the VPS (its address is in the owner's notes, not here: this repo
+  is public). The cloud workspace can't make SSH connections, so
+  Claude runs `ssh -i ~/.ssh/neuropal_vps root@<vps> …` on the Mac
   through Desktop Commander. The Mac must be awake, with the desktop app
   open. Rule from the owner: the server is his, but change nothing outside
   NeuroPal's own folder and containers.
@@ -270,7 +391,7 @@ ported to it later, and its CI job stays as it is.
   the AI answers need a key. The owner finishes both with one command on
   the Mac:
   ```
-  ssh -t -i ~/.ssh/neuropal_vps root@161.97.154.212 'cd /opt/neuropal/deploy/vps && ./bootstrap.sh && ./tunnel.sh'
+  ssh -t -i ~/.ssh/neuropal_vps root@<vps> 'cd /opt/neuropal/deploy/vps && ./bootstrap.sh && ./tunnel.sh'
   ```
   It runs a hidden Gemini-key prompt, restarts the stack and prints the
   invite code. Then it shows the Cloudflare link, which must be approved
@@ -291,8 +412,8 @@ ported to it later, and its CI job stays as it is.
   - **`sudo DevToolsSecurity -enable` once on the Mac.** Until then the UI
     test target (`ui-test`, accessibility audits) can't start ("failed to
     bless service hub").
-- **Still from round 2:** the friend's exposed databases, free Gemini vs
-  "never trains models", Classic's primary-button gradient.
+- **Still from round 2:** free Gemini vs "never trains models", Classic's
+  primary-button gradient.
 
 **Traps from round 3 (don't re-derive):**
 - **VPS DNS.** `/etc/resolv.conf` is a dangling link to systemd-resolved,
@@ -331,8 +452,7 @@ ported to it later, and its CI job stays as it is.
 ### Round 2 (2026-10-24): cloud server, sign-in, keyboard, check-in slider, Pal assistant + widget
 
 The owner is travelling (India) and the Mac Mini in Italy is unreachable, so
-the backend moves to the **Contabo VPS** (161.97.154.212, shared with a
-friend). Owner's choices: public HTTPS now · start with an empty database ·
+the backend moves to the **Contabo VPS** (shared with a friend). Owner's choices: public HTTPS now · start with an empty database ·
 set NeuroPal up alongside the friend's services and change nothing of theirs ·
 a sign-up key (invite code) · react-native-keyboard-controller.
 
@@ -495,9 +615,8 @@ owner's call. `readerMargin` isn't persisted.
 
 **Waiting on the owner (round 2):**
 1. VPS access (above).
-2. Ask the friend about their MongoDB (:27017) and Qdrant (:6333), which
-   are open to the internet, and about the shared Mongo password. NeuroPal
-   uses its own containers and leaves theirs alone.
+2. (Talked over with the owner, not kept here.) NeuroPal uses its own
+   containers and leaves the friend's services alone.
 3. The free-Gemini privacy decision (below), which now also covers Pal's
    Talk.
 4. Optional: a Cloudflare rate-limit rule for `/api/auth/*`.
@@ -570,8 +689,8 @@ parity table, milestones). What exists on the branch:
   landing (WebGL hero), `/learn` + the two-source interference lesson,
   `/appearance` (Make it yours on the web, saves to the server), `/sign-in`,
   `/privacy`. Typed token layer: `src/lib/appearance.ts`. QA: `npm run
-  serve`, then `npm run qa:shots` / `qa:axe` (needs `npx playwright install
-  chromium` once).
+  serve`, then the checks in `scripts/qa/` (since round 5 `web-shell.mjs`'s
+  "fit" part takes the pictures and runs axe; see the folder's README).
 - **iOS extras:** WidgetKit extension in `neuropal-flutter/ios/NeuroPalWidget/`
   (check-in widget with App Intents, resume-reading widget, focus Live
   Activity), wired by `ios/scripts/add_widget_target.rb`; the app side is
@@ -789,8 +908,8 @@ relative-path work — it predates all of it. This is what task `task_a3165175`
 ## 6. WAITING ON THE OWNER
 
 1. **Router DHCP reservation** — the Mini is on `.229` again right now, so
-   this still isn't done. Reserve it: router `192.168.3.1` → Address
-   Reservation → MAC `1c:f6:4c:3d:e9:3b` → `192.168.3.169`. Until then any
+   this still isn't done. Reserve it: in the router's Address
+   Reservation, the Mini's Wi-Fi MAC → `192.168.3.169`. Until then any
    APK with a baked LAN fallback keeps dying on IP drift (the Settings
    override is the workaround).
 2. **S24 on-device acceptance of Issues 0/1/2** — everything is

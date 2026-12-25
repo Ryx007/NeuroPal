@@ -2,74 +2,63 @@ import NPCore
 import NPTheme
 import SwiftUI
 
-/// Rename a document (title and an optional subtitle).
+/// A document's title and an optional second line.
 struct RenameSheet: View {
     @Environment(\.npTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let document: NPDocument
-    var onSave: (_ title: String, _ subtitle: String?) async -> Bool
+    /// Why it didn't work, or nil.
+    let save: (_ title: String, _ subtitle: String?) async -> String?
     @State private var title: String
     @State private var subtitle: String
+    @State private var problem: String?
     @State private var saving = false
     @FocusState private var focused: Bool
 
-    init(document: NPDocument, onSave: @escaping (_ title: String, _ subtitle: String?) async -> Bool) {
+    init(document: NPDocument, save: @escaping (_ title: String, _ subtitle: String?) async -> String?) {
         self.document = document
-        self.onSave = onSave
+        self.save = save
         _title = State(initialValue: document.title)
         _subtitle = State(initialValue: document.subtitle ?? "")
     }
 
-    private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var changed: Bool {
-        trimmedTitle != document.title
-            || subtitle.trimmingCharacters(in: .whitespacesAndNewlines) != (document.subtitle ?? "")
-    }
+    private var newTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var newSubtitle: String { subtitle.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var changed: Bool { newTitle != document.title || newSubtitle != (document.subtitle ?? "") }
+    private var canSave: Bool { !newTitle.isEmpty && changed && !saving }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Title", text: $title, axis: .vertical)
-                        .font(theme.bodyFont)
-                        .focused($focused)
-                        .submitLabel(.done)
-                    TextField("Subtitle (optional)", text: $subtitle, axis: .vertical)
-                        .font(theme.bodyFont)
-                } header: {
-                    SkinLabel("Name")
-                } footer: {
-                    Text("The new name shows on every device you use.")
-                        .font(theme.font(.body, size: 13, relativeTo: .footnote))
-                        .foregroundStyle(theme.onSurfaceVariant)
+        VStack(spacing: 0) {
+            PanelHead(title: "Rename") { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    field("Title", $title).focused($focused)
+                    field("Second line, if you want one", $subtitle)
+                    if let problem { Label(problem, systemImage: "exclamationmark.circle").font(theme.bodyFont).foregroundStyle(theme.onSurface) }
+                    Button("Save", action: apply).buttonStyle(.npPrimary).disabled(!canSave)
                 }
-                .listRowBackground(theme.surfaceHigh)
+                .padding(20)
             }
-            .scrollContentBackground(.hidden)
-            .background(theme.surfaceContainer)
-            .foregroundStyle(theme.onSurface)
-            .navigationTitle("Rename")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(trimmedTitle.isEmpty || !changed || saving)
-                }
-            }
-            .onAppear { focused = true }
+        }
+        // What was typed isn't lost by a swipe.
+        .interactiveDismissDisabled(changed)
+        .onAppear { focused = true }
+    }
+
+    private func field(_ name: String, _ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).accessibilityHidden(true)
+            NPField(name, text: text, prompt: "", lines: 1...6).submitLabel(.done).npReturn(in: text) { apply() }
         }
     }
 
-    private func save() {
+    private func apply() {
+        guard canSave else { return }
         saving = true
-        let sub = subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
-            let ok = await onSave(trimmedTitle, sub.isEmpty ? nil : sub)
+            problem = await save(newTitle, newSubtitle.isEmpty ? nil : newSubtitle)
             saving = false
-            if ok { dismiss() }
+            if problem == nil { dismiss() }
         }
     }
 }

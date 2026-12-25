@@ -2,17 +2,15 @@
   "name": "neuropal-platform",
   "version": "0.1.0",
   "private": true,
-  "description": "NeuroPal platform site: landing, the learning space, sign-in and appearance. Static export (Next.js App Router).",
+  "description": "NeuroPal on the web: the app, and the public pages around it.",
   "scripts": {
     "tokens": "node ../packages/tokens/scripts/sync.js",
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack && node scripts/build-sw.mjs",
     "start": "node scripts/serve.mjs",
     "serve": "node scripts/serve.mjs",
     "lint": "eslint .",
-    "typecheck": "next typegen && tsc --noEmit",
-    "qa:shots": "node scripts/shots.mjs",
-    "qa:axe": "node scripts/axe.mjs"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -30,6 +28,6 @@
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22.18"
   }
 }

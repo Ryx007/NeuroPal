@@ -69,6 +69,11 @@ class TokenPalette {
     required this.accentInk,
     required this.accentDeep,
     required this.accentText,
+    required this.selected,
+    required this.selectedInk,
+    required this.selectedLine,
+    required this.calm,
+    required this.calmInk,
     required this.line,
     required this.control,
     required this.shadowColor,
@@ -124,6 +129,16 @@ class TokenPalette {
 
   /// Accent used AS TEXT on the page and on panels (always ≥ 4.6:1).
   final String accentText;
+
+  /// What is chosen (a tab, a filter, a row): a tint and the ink on it, and
+  /// its edge where a tint alone is too faint. See [quietColours].
+  final String selected;
+  final String selectedInk;
+  final String selectedLine;
+
+  /// The calming steps' own colour, and the ink on it.
+  final String calm;
+  final String calmInk;
   final String line;
   final String control;
   final String shadowColor;
@@ -176,6 +191,11 @@ class TokenPalette {
     'accentInk': accentInk,
     'accentDeep': accentDeep,
     'accentText': accentText,
+    'selected': selected,
+    'selectedInk': selectedInk,
+    'selectedLine': selectedLine,
+    'calm': calm,
+    'calmInk': calmInk,
     'line': line,
     'control': control,
     'shadowColor': shadowColor,

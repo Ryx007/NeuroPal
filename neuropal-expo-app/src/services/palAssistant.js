@@ -3,10 +3,11 @@
 //   suggestionsFor()  "What now?": ONE next step for this moment, with a reason
 //   localBreakdown()  "Break it down" without the server (template steps)
 //   cleanSteps()      the same rules for steps that come from the server
-//   looksLikeCrisis() deterministic safety net for "Talk" (also server-side)
+// The check for messages that sound like a crisis is services/crisis.js.
 // Copy is short, kind and plain; Pal never diagnoses (docs/HANDOFF.md §9).
 
 import { normalizePal, palLine, palSay } from "../theme/tokens";
+import { clock } from "../utils/time";
 
 export const SIT_LENGTHS = [10, 25, 45];
 // "Within 30 min" (the anchor rule) and how early Pal calls time before it.
@@ -14,7 +15,7 @@ export const ANCHOR_WINDOW_MIN = 30;
 const ANCHOR_LEAD_MIN = 5;
 
 const pad2 = (n) => String(n).padStart(2, "0");
-export const clockOf = (time) => `${pad2(time.hour)}:${pad2(time.minute)}`;
+const clockOf = (time) => `${pad2(time.hour)}:${pad2(time.minute)}`; // for the server
 
 // "night" = 22:00–05:59: no new deep work, wind down instead.
 export function partOfDay(date = new Date()) {
@@ -41,12 +42,9 @@ export function upcomingAnchor(anchors, now = new Date(), windowMin = ANCHOR_WIN
 
 // The reading item to suggest: the most recently read unfinished document.
 export function unfinishedReading(docs) {
-  const list = (Array.isArray(docs) ? docs : []).filter((d) => {
-    const p = Number(d?.readingProgress ?? d?.progress ?? 0);
-    return d && d.id && p > 0 && p < 1;
-  });
+  const list = (Array.isArray(docs) ? docs : []).filter((d) => d?.id && d.readingProgress > 0 && d.readingProgress < 0.995);
   if (!list.length) return null;
-  const at = (d) => Date.parse(d.lastReadAt || d.lastOpened || "") || 0;
+  const at = (d) => Date.parse(d.lastReadAt || "") || 0;
   return list.reduce((a, b) => (at(b) > at(a) ? b : a));
 }
 
@@ -61,12 +59,12 @@ const shorten = (s, n = 42) => {
 const quoted = (s) => `“${shorten(s)}”`;
 
 // ---- "What now?" ------------------------------------------------------------
-// Returns the candidate next steps for this moment, best first. The sheet
-// shows one; "Something else" moves to the next. Each has:
+// Returns the candidate next steps for this moment, best first. One shows;
+// "Something else" moves to the next. Each has:
 //   { id, title, why, action }
-// action.type: 'calm' (calming steps screen) | 'sit' (body doubling, minutes,
+// action.type: 'calm' (the calming steps) | 'sit' (body doubling, minutes,
 // label, taskId?) | 'read' (open the reader + a focus block) | 'open' (another
-// panel of the sheet) | 'ack' (a plain "go for it").
+// of Pal's tools) | 'ack' (a plain "go for it").
 export function suggestionsFor({ state, now = new Date(), anchors = [], tasks = [], reading = null, pal } = {}) {
   const p = normalizePal(pal);
   const open = (Array.isArray(tasks) ? tasks : []).filter((t) => t && !t.done && String(t.title || "").trim());
@@ -144,7 +142,7 @@ export function suggestionsFor({ state, now = new Date(), anchors = [], tasks = 
   const soon = upcomingAnchor(anchors, now);
   if (soon) {
     const { anchor, minutes } = soon;
-    const at = clockOf(anchor.time);
+    const at = clock(anchor.time);
     if (minutes <= ANCHOR_LEAD_MIN + 2) {
       add({
         id: `anchor:${anchor.id}`,
@@ -164,7 +162,7 @@ export function suggestionsFor({ state, now = new Date(), anchors = [], tasks = 
   }
   if (night) add(dump);
   if (reading) {
-    const pct = Math.round(Number(reading.readingProgress ?? reading.progress ?? 0) * 100);
+    const pct = Math.round(reading.readingProgress * 100);
     add({
       id: `read:${reading.id}`,
       title: palSay(p, "focus", { task: quoted(reading.title) }),
@@ -337,25 +335,6 @@ export function localBreakdown(task) {
   const hit = TEMPLATES.find((x) => x.match.test(t));
   return cleanSteps(hit ? hit.steps : GENERIC) || GENERIC.slice();
 }
-
-// ---- "Talk" safety net -------------------------------------------------------
-// Keep in sync with neuropal-backend/src/routes/pal.js (CRISIS). A match is
-// answered with CRISIS_REPLY and the calming-steps button, never the model.
-// English plus the languages the app's people write in (Italian, Spanish,
-// French, German, romanised Hindi/Bengali). A safety net, not a clinical
-// test: it can miss things, and the app says so.
-const CRISIS =
-  /\b(suicid\w*|suizid\w*|kill(?:ing)? my ?self|(?<![\d.,]\s?)kms|end(?:ing)? (?:it all|my life|myself)|(?:want(?:ed)?|going|gonna|plan(?:ning)?|ready) to end it|take my (?:own )?life|want(?:ed)? to die|wish i (?:was|were) dead|better off (?:dead|without me)|no reason to (?:live|go on)|don'?t want to (?:live|be alive|exist|be here|wake up)|(?:nobody|no one|no-one) would (?:miss|care about|notice) me|can'?t go on|hang(?:ing)? my ?self|jump(?:ing)? (?:off|from) (?:a|the|this|my) (?:bridge|building|roof|cliff|balcony|tower)|(?:took|take|taking|swallow(?:ed|ing)?) (?:all|a bunch|too many|the whole (?:bottle|pack|box)) (?:of )?(?:my |the |those )?(?:pills|meds|tablets)|self[- ]?harm\w*|hurt(?:ing)? my ?self|cut(?:ting)? my ?self|overdos\w*|uccider(?:mi|si)|ammazzarmi|farla finita|voglio morire|vorrei morire|togliermi la vita|farmi del male|non voglio (?:pi[uù] )?vivere|quiero morir(?:me)?|matarme|quitarme la vida|je veux mourir|me tuer|en finir avec (?:la vie|tout)|ich will (?:nicht mehr leben|sterben)|mich umbringen|khudkushi|aa?tm(?:a|o)?h(?:a|o)tya|marna chaht[ai]|mar jaa?na chaht[ai]|more jete chai)\b/i;
-
-// Normalised exactly like the server (pal.js): runs of whitespace — tabs,
-// newlines, non-breaking spaces — become one space, so "kill  myself" or a
-// pasted NBSP can't slip past the pattern.
-export function looksLikeCrisis(text) {
-  return CRISIS.test(String(text || "").replace(/\s+/g, " ").trim().replace(/[’‘]/g, "'"));
-}
-
-export const CRISIS_REPLY =
-  "I’m really glad you told me. I can’t help with this on my own, and you deserve real support right now. If you might act on these thoughts or you’re in danger, call your local emergency number now, or go to someone you trust. The calming steps in the app are one tap away.";
 
 // Chat context for POST /api/pal/chat — only what helps a short reply.
 export function chatContext({ state, now = new Date(), anchors = [], tasks = [], pal } = {}) {

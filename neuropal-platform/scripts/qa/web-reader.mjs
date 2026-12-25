@@ -1,803 +1,802 @@
-#!/usr/bin/env node
-// QA for the Library, the Reader (text, original pages, EPUB) and Ask.
-//   1. a dev API (real backend, fake AI):  node scripts/qa/dev-api.cjs 4420
-//   2. the dev server:  NP_DIST_DIR=.next-web-reader npx next dev -p 4320
-//   3. node scripts/qa/web-reader.mjs [--web http://localhost:4320] [--api http://127.0.0.1:4420] [--out <dir>] [--only library,reader,ask,epub,pages,states,accounts,tickets]
-// Visits every screen and state at 1440×900 and 390×844 in both skins, saves
-// screenshots, runs axe (any violation fails, the EPUB frame included), fails
-// on console errors, and checks what matters: resume, karaoke from a clicked
-// word, the timing fallback when a voice sends no word events, keyboard
-// shortcuts, progress saving, uploads with progress, citations that scroll
-// and flash, and the EPUB frame's sandbox.
-// Headless Chromium has no voices, so a small fake speechSynthesis stands in
-// (it speaks nothing; it fires start / word boundaries / end on a timer).
-import AxeBuilderModule from "@axe-core/playwright";
-import { mkdirSync } from "node:fs";
-import { chromium } from "playwright-core";
+// The reader, checked in a real browser against a real API:
+//   node scripts/qa/dev-api.cjs 4420 --cors http://127.0.0.1:4321 &
+//   node scripts/qa/web-reader.mjs --web http://127.0.0.1:4321 --api http://127.0.0.1:4420 --out shots
+//   … --browser webkit|firefox   --only marks,voice   (parts run on their own)
+// The site must be the built one (npm run build && npm start): opening
+// without a connection needs its service worker.
+import { API, api, axe, BROWSER, check, documents, finish, fits, launch, open, OUT, part, section, session, sleep, until, WEB } from "./lib.mjs";
+import { boxOf, chapter, pageMark, pageNumber, painted, phrase, select, show, turning, where, words } from "./reader.mjs";
 
-const AxeBuilder = AxeBuilderModule.default ?? AxeBuilderModule;
-const arg = (name, fallback) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+const browser = await launch();
+const id = await documents();
+const { token } = await session();
+const BOOK = id("Seven Hundred");
+const PLAIN = id("Forty pages");
+const PAPER = id("Twelve pages");
+const EPUB = id("The Long");
+const ITALIAN = id("Fotoni");
+const CHROMIUM = BROWSER === "chromium";
+
+const progress = (doc) => api(`/documents/${doc}/progress`, { token }).catch(() => null);
+const sync = (doc, items) => api(`/documents/${doc}/annotations/sync`, { token, method: "POST", json: { items } });
+const marksOf = async (doc) => (await sync(doc, [])).items.filter((a) => !a.deletedAt);
+/** A document nobody has opened or marked. */
+async function fresh(doc) {
+  const at = new Date().toISOString();
+  const list = await marksOf(doc);
+  if (list.length) await sync(doc, list.map((a) => ({ ...a, updatedAt: at, deletedAt: at })));
+  await api(`/documents/${doc}/progress`, { token, method: "PATCH", json: { progress: 0, lastWordIndex: 0, lastPage: doc === EPUB ? 0 : 1, at: new Date().toISOString() } });
+}
+const textWords = async (doc) => {
+  const t = await api(`/documents/${doc}/text`, { token });
+  return (typeof t === "string" ? t : t.text).replace(/\s+/g, " ").trim().split(" ");
 };
-// Next's dev server only serves its dev resources to "localhost".
-const WEB = arg("web", "http://localhost:4320").replace(/\/+$/, "");
-const API = arg("api", "http://127.0.0.1:4420").replace(/\/+$/, "");
-const OUT = arg("out", "shots/web-reader");
-const ONLY = (arg("only", "") || "").split(",").filter(Boolean);
-const want = (k) => !ONLY.length || ONLY.includes(k);
-const EMAIL = "ryx@example.com";
-const PASSWORD = "neuropal-dev-1";
-mkdirSync(OUT, { recursive: true });
+const pictureShown = async (page) => (await chapter(page)).frame.evaluate(() => [...document.images].some((x) => x.alt === "Two beams crossing" && x.naturalWidth > 0)).catch(() => false);
+const button = (page, name) => page.getByRole("button", { name });
+const noErrors = (v, what) => check(v.errors.length === 0, `${what}: no errors in the console`, v.errors.slice(0, 3).join(" | "));
 
-const VP_ONLY = arg("vp", "");
-const SKIN_ONLY = arg("skin", "");
-const VIEWPORTS = [
-  { name: "1440", size: { width: 1440, height: 900 } },
-  { name: "390", size: { width: 390, height: 844 } },
-].filter((v) => !VP_ONLY || v.name === VP_ONLY);
-const SKINS = [
-  { name: "signal", look: { skin: "signal" } },
-  { name: "classic", look: { skin: "classic", classic: { theme: "dark", accent: "ruby" } } },
-].filter((s) => !SKIN_ONLY || s.name === SKIN_ONLY);
+await part("text", async () => {
+  await fresh(PAPER);
+  const v = await open(browser);
+  const { page } = v;
+  await show(page, PAPER);
+  check((await pageNumber(page)) === 1, "a paper opens on page 1", await where(page).catch(String));
+  check(/Page 1 of 12/.test(await where(page)), "it has the paper's own 12 pages", await where(page));
+  check(await until(async () => (await (await chapter(page)).frame.locator(".katex").count()) > 0, 5000), "its equations are drawn");
+  const first = await pageMark(page);
+  check(Boolean(await turning(page, () => page.keyboard.press("ArrowRight"))), "the right arrow turns the page");
+  check(Boolean(await turning(page, () => page.keyboard.press("PageDown"))), "Page down turns the page");
+  await turning(page, () => page.keyboard.press("ArrowLeft"));
+  await turning(page, () => page.keyboard.press("PageUp"));
+  check((await pageMark(page)) === first, "and back to the first");
+  check(Boolean(await turning(page, () => button(page, "Next page").click())), "the button at the edge turns the page");
+  const { el } = await chapter(page);
+  const box = await el.boundingBox();
+  check(Boolean(await turning(page, () => page.mouse.click(box.x + box.width - 12, box.y + box.height / 2))), "a click at the page's edge turns it");
+  check(Boolean(await turning(page, () => page.keyboard.press("ArrowRight"))), "and the keys still work with the page itself in focus");
 
-let failures = 0;
-const fail = (msg) => {
-  failures += 1;
-  console.log(`  ✗ ${msg}`);
-};
-const pass = (msg) => console.log(`  ✓ ${msg}`);
-const check = (ok, msg) => (ok ? pass(msg) : fail(msg));
+  await turning(page, () => page.keyboard.press("End"));
+  check((await pageNumber(page)) === 12, "End goes to the last page", await where(page));
+  const back = button(page, /^Back to page/);
+  check(await until(() => back.count(), 3000), "and offers the way back");
+  await turning(page, () => back.first().click());
+  check((await pageNumber(page)) < 5, "which leads back", await where(page));
+  await turning(page, () => page.keyboard.press("End"));
+  await page.keyboard.press("ArrowRight");
+  check(await until(() => page.getByRole("heading", { name: /^You finished/ }).count(), 4000), "after the last page: the document is finished");
+  await button(page, "Read again").click();
+  check((await until(async () => (await pageNumber(page)) === 1, 4000)) === true, "Read again starts over");
+  noErrors(v, "text");
+  await v.close();
+});
 
-async function api(path, { token, method = "GET", json, form } = {}) {
-  const headers = { Accept: "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  let body;
-  if (json !== undefined) {
-    headers["Content-Type"] = "application/json";
-    body = JSON.stringify(json);
-  } else if (form) body = form;
-  const r = await fetch(`${API}/api${path}`, { method, headers, body });
-  const text = await r.text();
-  let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
+await part("epub", async () => {
+  await fresh(EPUB);
+  const v = await open(browser);
+  const { page } = v;
+  const away = [];
+  page.on("request", (r) => /:4599/.test(r.url()) && away.push(r.url()));
+  await show(page, EPUB);
+  check((await words(page)).length === 0 && (await (await chapter(page)).frame.locator("svg").count()) > 0, "a book opens on its cover, a page without words");
+  const seen = [];
+  const texts = [];
+  for (let i = 0; i < 60; i++) {
+    if (await page.getByRole("heading", { name: /^You finished/ }).count()) break;
+    seen.push(await pageMark(page));
+    texts.push((await words(page)).join(" "));
+    if (!(await turning(page, () => page.keyboard.press("ArrowRight"), 2500))) break;
   }
-  if (!r.ok) throw new Error(`${method} ${path} → ${r.status} ${text.slice(0, 160)}`);
-  return data;
-}
+  const all = texts.join(" ");
+  const heads = ["1. The first light", "2. Counting pairs", "3. The last measurement", "Notes", "4. A trap"];
+  const at = heads.map((h) => texts.findIndex((t) => t.includes(h)));
+  check(at.every((x, i) => x > (i ? at[i - 1] : 0)), "turning goes through every chapter, over a page without words", at);
+  check(await until(() => page.getByRole("heading", { name: /^You finished/ }).count(), 3000), "to the end");
+  check(all.includes("zebrafish") && !all.includes("never spoken"), "what the book hides stays hidden", all.slice(0, 80));
+  check(away.length === 0, "a chapter that leads elsewhere leads nowhere", away[0]);
+  check((await page.title()) !== "broken" && !page.url().includes("4599"), "and its script doesn't run");
 
-// ---- a small valid PDF (3 pages of text), so "Original pages" has real pages --------
-function samplePdf() {
-  const objs = [];
-  const pageIds = [3, 5, 7];
-  objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objs[2] = `<< /Type /Pages /Kids [${pageIds.map((i) => `${i} 0 R`).join(" ")}] /Count 3 >>`;
-  pageIds.forEach((id, k) => {
-    const lines = [`BT /F1 22 Tf 72 760 Td (Section ${k + 1}: counting photons) Tj ET`];
-    for (let l = 0; l < 24; l++) lines.push(`BT /F1 12 Tf 72 ${720 - l * 22} Td (Page ${k + 1}, line ${l + 1}: a detector clicks when a photon arrives.) Tj ET`);
-    const stream = lines.join("\n");
-    objs[id] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents ${id + 1} 0 R >>`;
-    objs[id + 1] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+  await button(page, "Read again").click();
+  check(await until(async () => (await words(page)).length === 0, 4000), "Read again shows the cover");
+  await turning(page, () => page.keyboard.press("ArrowRight"));
+  check(await until(() => pictureShown(page), 5000), "pictures in the book load");
+  const link = await boxOf(page, "the second chapter");
+  await turning(page, () => page.mouse.click(link.x1 + 10, link.y1));
+  check(await until(async () => (await words(page)).join(" ").includes("This is the later section"), 5000), "a link in the book leads to its place");
+  await turning(page, () => button(page, /^Back to page/).first().click());
+  check((await words(page)).join(" ").includes("The first light"), "and the way back leads back", (await words(page)).slice(0, 8).join(" "));
+  noErrors(v, "EPUB");
+  await v.close();
+});
+
+await part("place", async () => {
+  // A 700-page text, opened far inside.
+  const all = await textWords(BOOK);
+  const at = 171234;
+  await api(`/documents/${BOOK}/progress`, { token, method: "PATCH", json: { progress: at / all.length, lastWordIndex: at, at: new Date().toISOString() } });
+  let v = await open(browser);
+  await show(v.page, BOOK);
+  const inView = async (page, from, count = 4) => {
+    const list = (await words(page)).join(" ");
+    return list.includes(all.slice(from, from + count).join(" "));
+  };
+  check(await until(() => inView(v.page, at), 5000), "a 700-page text opens at the saved word", (await words(v.page)).slice(0, 6).join(" "));
+  const n = await pageNumber(v.page);
+  check(Math.abs(n - (at / all.length) * 700) < 6, "on its page", `${n} of 700, word ${at} of ${all.length}`);
+  await v.close();
+
+  // An EPUB: a chapter and a word in it.
+  v = await open(browser);
+  await show(v.page, EPUB);
+  await v.page.keyboard.press("t");
+  await v.page.getByRole("button", { name: /^2\. Counting pairs/ }).click();
+  await until(async () => (await words(v.page)).join(" ").includes("Counting pairs"), 5000);
+  for (let i = 0; i < 2; i++) check(Boolean(await turning(v.page, () => v.page.keyboard.press("ArrowRight"))), "the arrows turn the page beside an open list, too");
+  const here = (await words(v.page)).slice(0, 3).join(" ");
+  const saved = await until(async () => {
+    const p = await progress(EPUB);
+    return p?.lastPage === 3 && p.lastWordIndex > 100 ? p : null;
+  }, 6000);
+  check(Boolean(saved), "an EPUB saves its chapter and word", saved ?? (await progress(EPUB)));
+  await v.close();
+  v = await open(browser);
+  await show(v.page, EPUB);
+  check(await until(async () => (await words(v.page)).join(" ").includes(here), 6000), "and opens there on another device", `“${here}”, word ${saved?.lastWordIndex}; in view: ${(await words(v.page)).join(" ").slice(0, 60)}…${(await words(v.page)).join(" ").slice(-60)}`);
+  await v.close();
+
+  // The server can't be reached for a while: nothing is lost, nothing old is sent.
+  await fresh(PAPER);
+  v = await open(browser);
+  const { page, context } = v;
+  await show(page, PAPER);
+  await until(async () => (await pageNumber(page)) === 1, 3000);
+  await sleep(500);
+  await context.route("**/progress", (r) => r.abort());
+  await turning(page, () => page.keyboard.press("End"));
+  await sleep(2500);
+  check(((await progress(PAPER))?.lastWordIndex ?? 0) < 200, "while saving fails the server has the old place");
+  await context.unroute("**/progress");
+  check(await until(async () => ((await progress(PAPER))?.lastWordIndex ?? 0) > 4000, 15000), "and gets the new one when it can", (await progress(PAPER))?.lastWordIndex);
+
+  // Reloading in the middle of it: the place is on this device.
+  await turning(page, () => page.keyboard.press("Home"));
+  for (let i = 0; i < 3; i++) await turning(page, () => page.keyboard.press("ArrowRight"));
+  const mark = await pageMark(page);
+  await page.reload();
+  check(await until(async () => (await pageMark(page).catch(() => "")) === mark, 6000), "a reload comes back to the same page", `${mark} → ${await pageMark(page)}`);
+  await turning(page, () => page.keyboard.press("ArrowLeft"));
+  await sleep(2000);
+
+  // The page goes in the very moment after a turn, and the server can't be
+  // reached: only what was written at once is left.
+  const w = await open(browser, { kept: false });
+  await show(w.page, PAPER);
+  await turning(w.page, () => w.page.keyboard.press("ArrowRight"));
+  const there = await pageMark(w.page);
+  await turning(w.page, () => w.page.keyboard.press("ArrowLeft"));
+  await w.context.route("**/progress", (r) => r.abort());
+  await w.page.evaluate(() => {
+    window.qaBefore = true;
+    addEventListener("message", (e) => e.data?.__npf?.reason === "turn" && setTimeout(() => location.reload()));
   });
-  objs[9] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-  let out = "%PDF-1.4\n";
-  const offsets = [];
-  for (let i = 1; i < objs.length; i++) {
-    offsets[i] = out.length;
-    out += `${i} 0 obj\n${objs[i]}\nendobj\n`;
-  }
-  const xref = out.length;
-  out += `xref\n0 ${objs.length}\n0000000000 65535 f \n`;
-  for (let i = 1; i < objs.length; i++) out += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-  out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, "latin1");
-}
+  await w.page.keyboard.press("ArrowRight");
+  await until(() => w.page.evaluate(() => !window.qaBefore).catch(() => false), 8000);
+  check(await until(async () => (await pageMark(w.page).catch(() => "")) === there, 8000), "a page that goes right after a turn comes back to it", `${there} → ${await pageMark(w.page)}`);
+  await w.close();
 
-// ---- a small EPUB (a stored ZIP: two chapters and a stylesheet) ------------------------
-function crc32(buf) {
-  let crc = 0xffffffff;
-  for (const byte of buf) {
-    crc ^= byte;
-    for (let k = 0; k < 8; k++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function storedZip(files) {
-  const parts = [];
-  const central = [];
-  let offset = 0;
-  for (const [entry, text] of files) {
-    const name = Buffer.from(entry);
-    const data = Buffer.from(text);
-    const crc = crc32(data);
-    const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50, 0);
-    head.writeUInt16LE(20, 4);
-    head.writeUInt32LE(crc, 14);
-    head.writeUInt32LE(data.length, 18);
-    head.writeUInt32LE(data.length, 22);
-    head.writeUInt16LE(name.length, 26);
-    parts.push(head, name, data);
-    const dir = Buffer.alloc(46);
-    dir.writeUInt32LE(0x02014b50, 0);
-    dir.writeUInt16LE(20, 4);
-    dir.writeUInt16LE(20, 6);
-    dir.writeUInt32LE(crc, 16);
-    dir.writeUInt32LE(data.length, 20);
-    dir.writeUInt32LE(data.length, 24);
-    dir.writeUInt16LE(name.length, 28);
-    dir.writeUInt32LE(offset, 42);
-    central.push(dir, name);
-    offset += head.length + name.length + data.length;
-  }
-  const dir = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(dir.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, dir, end]);
-}
-
-function sampleEpub() {
-  const page = (title, text) =>
-    `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${title}</title><link rel="stylesheet" href="style.css"/></head><body><h1>${title}</h1><p>${text}</p></body></html>`;
-  return storedZip([
-    ["mimetype", "application/epub+zip"],
-    ["META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
-    ["OEBPS/content.opf", '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/><item id="css" href="style.css" media-type="text/css"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>'],
-    ["OEBPS/nav.xhtml", '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="ch1.xhtml">1. Tickets</a></li><li><a href="ch2.xhtml">2. Fresh ones</a></li></ol></nav></body></html>'],
-    ["OEBPS/ch1.xhtml", page("1. Tickets", "A reading pass for one document, valid for a while.")],
-    ["OEBPS/ch2.xhtml", page("2. Fresh ones", "A new password means new passes.")],
-    ["OEBPS/style.css", "body{line-height:1.5}"],
-  ]);
-}
-
-// ---- a fake speech engine for headless Chromium ---------------------------------------
-const FAKE_SPEECH = () => {
-  const voices = [
-    { voiceURI: "qa-voice-en", name: "QA Voice", lang: "en-US", localService: true, default: true },
-    { voiceURI: "qa-voice-it", name: "QA Voce", lang: "it-IT", localService: true, default: false },
-  ];
-  class Utterance {
-    constructor(text) {
-      this.text = text;
-      this.rate = 1;
-      this.pitch = 1;
-      this.volume = 1;
-      this.voice = null;
-      this.lang = "";
-      this.onstart = this.onend = this.onerror = this.onboundary = null;
-    }
-  }
-  const synth = {
-    speaking: false,
-    paused: false,
-    pending: false,
-    queue: [],
-    current: null,
-    timer: 0,
-    spoken: [],
-    getVoices: () => voices,
-    addEventListener() {},
-    removeEventListener() {},
-    speak(u) {
-      this.queue.push(u);
-      if (!this.current) this.next();
-    },
-    next() {
-      const u = this.queue.shift();
-      if (!u) {
-        this.current = null;
-        this.speaking = false;
-        return;
-      }
-      this.current = u;
-      this.speaking = true;
-      this.spoken.push(u.text);
-      const words = [...u.text.matchAll(/\S+/g)];
-      const per = 60000 / (180 * (u.rate || 1)) / (window.__qaSpeed || 1);
-      this.timer = setTimeout(() => {
-        if (this.current !== u) return;
-        u.onstart?.({});
-        let k = 0;
-        const step = () => {
-          if (this.current !== u) return;
-          if (k < words.length) {
-            if (window.__qaBoundaries !== false) u.onboundary?.({ name: "word", charIndex: words[k].index });
-            k += 1;
-            this.timer = setTimeout(step, per);
-          } else {
-            this.current = null;
-            this.speaking = false;
-            u.onend?.({});
-            // onend may already have queued (and started) the next one
-            if (!this.current) this.next();
-          }
-        };
-        step();
-      }, 30);
-    },
-    cancel() {
-      const u = this.current;
-      this.queue = [];
-      this.current = null;
-      this.speaking = false;
-      clearTimeout(this.timer);
-      if (u) setTimeout(() => u.onerror?.({ error: "interrupted" }), 0);
-    },
-    pause() {},
-    resume() {},
-  };
-  Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
-  window.SpeechSynthesisUtterance = Utterance;
-};
-
-async function newContext(browser, vp, skin, session) {
-  const context = await browser.newContext({ viewport: vp.size, deviceScaleFactor: 1, reducedMotion: "reduce" });
-  await context.addInitScript(
-    ({ base, session: s, look }) => {
-      try {
-        localStorage.setItem("np.apiBase", base);
-        sessionStorage.setItem("np.session", JSON.stringify(s));
-        localStorage.setItem("np.appearance.v1", JSON.stringify(look));
-      } catch {
-        /* storage blocked */
-      }
-    },
-    { base: API, session, look: skin.look },
-  );
-  await context.addInitScript(FAKE_SPEECH);
-  return context;
-}
-
-async function open(context, path, errors) {
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(`pageerror ${String(e)}`));
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console ${m.text()}`);
+  // Someone reads on elsewhere: the newer place wins, both on opening and on coming back.
+  const later = (ms) => new Date(Date.now() + ms).toISOString();
+  await api(`/documents/${PAPER}/progress`, { token, method: "PATCH", json: { progress: 0.6, lastWordIndex: 3000, lastPage: 8, at: later(1000) } });
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
   });
-  await page.goto(`${WEB}${path}`, { waitUntil: "domcontentloaded" });
-  await page.evaluate(() => document.fonts.ready);
-  return page;
-}
-
-async function axe(page, label, { inFrame = false } = {}) {
-  // In the EPUB frame axe can't fetch stylesheets (the chapter's policy
-  // refuses every connection, as it should), so it skips that step there.
-  const builder = new AxeBuilder({ page });
-  const r = await (inFrame ? builder.options({ preload: false }) : builder).analyze();
-  if (r.violations.length) {
-    fail(
-      `axe ${label}: ${r.violations
-        .map((v) => `${v.id} (${v.impact}) ×${v.nodes.length}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`)
-        .join("; ")}`,
-    );
-  } else pass(`axe ${label}: 0 violations (${r.passes.length} rules passed)`);
-}
-
-async function shot(page, name, full = false) {
-  await page.waitForTimeout(250);
-  if (full) {
-    // The backdrop is fixed (one viewport tall): stretch it for a full-page capture.
-    const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    await page.addStyleTag({ content: `.np-backdrop{position:absolute!important;bottom:auto!important;height:${height}px!important}` });
-  }
-  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
-}
-
-async function noOverflow(page, label) {
-  const w = await page.evaluate(() => document.documentElement.scrollWidth);
-  const vw = await page.evaluate(() => window.innerWidth);
-  check(w <= vw + 1, `${label}: no sideways scroll (${w} ≤ ${vw})`);
-}
-
-const activeWord = (page) =>
-  page.evaluate(() => {
-    const el = document.querySelector('[data-on="true"]');
-    return el ? Number(el.getAttribute("data-w")) : -1;
+  await sleep(300);
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
   });
+  check(await until(async () => [7, 8].includes(await pageNumber(page)), 6000), "coming back shows the newer place of another device", await where(page));
+  check(await until(() => button(page, /^Back to page/).count(), 3000), "with the way back to this one's");
+  await v.close();
 
-// ---------------------------------------------------------------------------------------
-const browser = await chromium.launch();
-try {
-  const login = await api("/auth/login", { method: "POST", json: { email: EMAIL, password: PASSWORD } });
-  const session = { token: login.token, base: API, user: login.user ?? null };
-  const token = login.token;
-  const docs = await api("/documents", { token });
-  const byTitle = (t) => docs.find((d) => d.title.startsWith(t));
-  const cpi = byTitle("Correlation plenoptic");
-  const notes = byTitle("PhD exam notes");
-  const epub = docs.find((d) => d.type === "epub");
-  const failed = docs.find((d) => d.status === "failed");
-  const processing = docs.find((d) => ["pending", "parsing", "chunking", "embedding"].includes(d.status));
-  if (!cpi || !epub) throw new Error("the dev API's seeded documents are missing");
-  const resetPositions = async () => {
-    await api(`/documents/${cpi._id}/progress`, { token, method: "PATCH", json: { lastWordIndex: 120, progress: 0.42 } });
-    await api(`/documents/${epub._id}/progress`, { token, method: "PATCH", json: { lastWordIndex: 0, lastPage: 0, progress: 0 } });
-  };
-
-  // A real PDF for the page images; its text and status are filled in below
-  // (the dev API has no embedder, so its own ingest stops before "ready").
-  const form = new FormData();
-  form.append("file", new Blob([samplePdf()], { type: "application/pdf" }), "counting-photons.pdf");
-  form.append("title", "Counting photons (sample PDF)");
-  const pdf = await api("/documents/upload", { token, method: "POST", form });
-  const pdfId = pdf._id;
-  const pdfText = {
-    id: pdfId,
-    title: "Counting photons (sample PDF)",
-    text: [1, 2, 3]
-      .map((k) => [`Section ${k}: counting photons`, ...Array.from({ length: 3 }, (_, l) => `Page ${k}, part ${l + 1}. A detector clicks when a photon arrives, and the clicks are counted.`)].join("\n\n"))
-      .join("\n\n"),
-    pageCount: 3,
-    wordCount: 200,
-    toc: [
-      { title: "Section 1: counting photons", startParagraph: 0, startPage: 1 },
-      { title: "Section 2: counting photons", startParagraph: 4, startPage: 2 },
-      { title: "Section 3: counting photons", startParagraph: 8, startPage: 3 },
-    ],
-    pageMap: [
-      { page: 1, startParagraph: 0 },
-      { page: 2, startParagraph: 4 },
-      { page: 3, startParagraph: 8 },
-    ],
-    source: "chunks",
-  };
-  const readyPdf = (d) => ({ ...d, status: "ready", progress: 1, pageCount: 3, wordCount: 200, ingestError: undefined });
-  const mockPdf = async (context) => {
-    await context.route(`${API}/api/documents/${pdfId}`, async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
-      const r = await route.fetch();
-      return route.fulfill({ response: r, json: readyPdf(await r.json()) });
-    });
-    await context.route(`${API}/api/documents/${pdfId}/text`, (route) => route.fulfill({ json: pdfText }));
-    await context.route(new RegExp(`^${API.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/documents(\\?.*)?$`), async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
-      const r = await route.fetch();
-      const list = await r.json();
-      return route.fulfill({ response: r, json: Array.isArray(list) ? list.map((d) => (d._id === pdfId ? readyPdf(d) : d)) : list });
-    });
-  };
-
-  let uploadedOnce = false;
-  const created = new Set([pdfId]);
-  const known = new Set(docs.map((d) => d._id));
-
-  for (const skin of SKINS) {
-    for (const vp of VIEWPORTS) {
-      const tag = `${vp.name}-${skin.name}`;
-      console.log(`\n— ${skin.name} @ ${vp.name}`);
-      const errors = [];
-      await resetPositions();
-      const context = await newContext(browser, vp, skin, session);
-      await mockPdf(context);
-
-      // ---------------------------------------------------------------- library --
-      if (want("library")) {
-        const page = await open(context, "/app/library/", errors);
-        await page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
-        await page.locator('a[href*="/app/read/?doc="]').first().waitFor();
-        await shot(page, `library-${tag}`, true);
-        await axe(page, `library ${tag}`);
-        await noOverflow(page, `library ${tag}`);
-        check((await page.getByText(/No readable text was found in this file/).count()) > 0, "failed document says why in plain words");
-        check((await page.getByText(/Preparing it for questions/).count()) > 0, "processing document shows its stage");
-
-        // search on the server
-        await page.getByLabel("Search your library").fill("plenoptic");
-        await page.getByText(/1 match for “plenoptic”/).waitFor({ timeout: 6000 });
-        pass("search asks the server and says how many match");
-        await page.getByLabel("Search your library").fill("");
-        await page.getByText(/documents$/).first().waitFor({ timeout: 6000 });
-
-        // sort by title
-        await page.getByLabel("Sort").selectOption("title");
-        const titles = await page.locator("h2 a[href*='/app/read/']").allInnerTexts();
-        const sorted = [...titles].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-        check(JSON.stringify(titles) === JSON.stringify(sorted), "sort by title");
-        await page.getByLabel("Sort").selectOption("recent");
-
-        // rename + delete dialogs (open, Escape closes, focus returns)
-        const more = page.getByRole("button", { name: /^More for “Correlation plenoptic/ });
-        await more.click();
-        await page.getByRole("button", { name: "Rename" }).click();
-        await page.getByRole("dialog", { name: "Rename" }).waitFor();
-        if (vp.name === "1440" && skin.name === "signal") await shot(page, `library-rename-${tag}`);
-        await axe(page, `rename dialog ${tag}`);
-        await page.keyboard.press("Escape");
-        await page.getByRole("dialog", { name: "Rename" }).waitFor({ state: "hidden" });
-        check(await more.evaluate((el) => el === document.activeElement), "Escape closes the dialog and focus goes back");
-        await more.click();
-        await page.getByRole("button", { name: "Delete" }).click();
-        await page.getByRole("dialog", { name: /^Delete/ }).waitFor();
-        await axe(page, `delete dialog ${tag}`);
-        await page.getByRole("button", { name: "Keep it" }).click();
-
-        // uploads: a file NeuroPal can't read, then a real one with progress (slow network)
-        if (!uploadedOnce || vp.name === "390") {
-          await page.locator('input[type="file"]').setInputFiles({ name: "photo.heic", mimeType: "image/heic", buffer: Buffer.from("x") });
-          await page.getByText(/can’t read \.heic files yet/).waitFor();
-          pass("an unreadable file type is refused with a reason");
-          const cdp = await context.newCDPSession(page);
-          await cdp.send("Network.enable");
-          await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 40, downloadThroughput: 4e6, uploadThroughput: 220 * 1024 });
-          const big = Buffer.from("A paragraph about photon counting.\n\n".repeat(60000));
-          await page.locator('input[type="file"]').setInputFiles({ name: "long-notes.txt", mimeType: "text/plain", buffer: big });
-          await page.getByText(/Uploading · \d+% of/).waitFor({ timeout: 10000 });
-          await page.waitForTimeout(1500);
-          await shot(page, `library-uploading-${tag}`);
-          await axe(page, `library mid-upload ${tag}`);
-          const pct = await page.locator("progress").first().getAttribute("value");
-          check(Number(pct) > 0 && Number(pct) < 100, `upload shows progress (${pct}%)`);
-          await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-          await page.getByText("Added. Processing has started.").waitFor({ timeout: 30000 });
-          pass("upload finishes and the document joins the list");
-          await page.getByRole("button", { name: "Clear finished" }).click();
-          uploadedOnce = true;
-        }
-        await page.close();
-      }
-
-      // ----------------------------------------------------------------- reader --
-      if (want("reader")) {
-        const page = await open(context, `/app/read/?doc=${cpi._id}`, errors);
-        await page.locator("article").waitFor();
-        await page.waitForTimeout(600);
-        const resumed = await activeWord(page);
-        check(resumed === 120, `opens at the saved word (word ${resumed})`);
-        await shot(page, `reader-idle-${tag}`);
-        await axe(page, `reader idle ${tag}`);
-        await noOverflow(page, `reader ${tag}`);
-
-        // click a word → reading starts there and the highlight moves
-        const target = page.locator('p[data-p="6"] [data-run]').first();
-        await target.waitFor();
-        await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
-        await page.waitForTimeout(300);
-        // the first line of the run (a wrapped span's box spans every line)
-        const first = await target.evaluate((el) => {
-          const r = el.getClientRects()[0];
-          return { x: r.left, y: r.top, h: r.height };
-        });
-        await page.mouse.click(first.x + 4, first.y + first.h / 2);
-        await page.waitForTimeout(250);
-        const started = await activeWord(page);
-        const p6 = await page.evaluate(() => {
-          const el = document.querySelector('[data-p="6"] [data-w]');
-          return el ? Number(el.getAttribute("data-w")) : -1;
-        });
-        check(started >= p6 && started < p6 + 3, `clicking a word starts reading there (word ${started}, paragraph starts at ${p6})`);
-        await page.waitForTimeout(1300);
-        const moved = await activeWord(page);
-        check(moved > started, `the highlight follows the voice (${started} → ${moved})`);
-        check(await page.getByRole("button", { name: "Pause", exact: true }).isVisible(), "the player shows Pause while reading");
-        await shot(page, `reader-reading-${tag}`);
-        await axe(page, `reader reading aloud ${tag}`);
-
-        // keyboard: Space pauses, → next sentence, Shift+↓ next paragraph
-        await page.locator("body").click({ position: { x: 2, y: 2 } }).catch(() => undefined);
-        await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
-        await page.keyboard.press(" ");
-        await page.getByRole("button", { name: "Play", exact: true }).waitFor();
-        pass("Space pauses");
-        const beforeNext = await activeWord(page);
-        await page.keyboard.press("ArrowRight");
-        await page.waitForTimeout(200);
-        const afterNext = await activeWord(page);
-        check(afterNext > beforeNext, `→ goes to the next sentence (${beforeNext} → ${afterNext})`);
-        await page.keyboard.press("Shift+ArrowDown");
-        await page.waitForTimeout(200);
-        const afterPara = await activeWord(page);
-        check(afterPara > afterNext, `Shift+↓ goes to the next paragraph (${afterNext} → ${afterPara})`);
-
-        // a voice with no word events: the timing estimate still moves the highlight
-        await page.evaluate(() => {
-          window.__qaBoundaries = false;
-        });
-        await page.keyboard.press(" ");
-        await page.waitForTimeout(1600);
-        const est = await activeWord(page);
-        check(est > afterPara, `no word events: the estimate moves the highlight (${afterPara} → ${est})`);
-        await page.keyboard.press(" ");
-        await page.evaluate(() => {
-          window.__qaBoundaries = true;
-        });
-
-        // the resume point is saved
-        await page.waitForTimeout(3200);
-        const prog = await api(`/documents/${cpi._id}/progress`, { token });
-        const now = await activeWord(page);
-        check(Math.abs((prog.lastWordIndex ?? -1) - now) <= 1, `progress saved (server ${prog.lastWordIndex}, reader ${now})`);
-
-        // chapters
-        if (vp.name === "390") {
-          await page.getByRole("button", { name: "Chapters" }).click();
-          await page.getByRole("dialog", { name: "Chapters" }).waitFor();
-          await shot(page, `reader-chapters-${tag}`);
-          await axe(page, `chapters sheet ${tag}`);
-          await page.getByRole("button", { name: /^4 Limits/ }).click();
-          await page.getByRole("dialog", { name: "Chapters" }).waitFor({ state: "hidden" });
-        } else {
-          const nav = page.getByRole("navigation", { name: "Chapters" });
-          if (!(await nav.isVisible())) await page.getByRole("button", { name: "Chapters" }).click();
-          await nav.waitFor();
-          await shot(page, `reader-chapters-${tag}`);
-          await nav.getByRole("button", { name: /^4 Limits/ }).click();
-        }
-        await page.waitForTimeout(400);
-        const limitsStart = await page.evaluate(() => {
-          const el = [...document.querySelectorAll("[data-p]")].find((p) => p.textContent?.trim() === "4 Limits");
-          return el ? Number(el.querySelector("[data-w]")?.getAttribute("data-w") ?? el.querySelector("[data-run]")?.getAttribute("data-run") ?? -1) : -1;
-        });
-        const atLimits = await activeWord(page);
-        check(limitsStart >= 0 && atLimits === limitsStart, `a chapter jumps the reading position (${atLimits} = ${limitsStart})`);
-        await page.close();
-      }
-
-      // -------------------------------------------------------------------- ask --
-      if (want("ask")) {
-        const page = await open(context, `/app/read/?doc=${cpi._id}&ask=1`, errors);
-        await page.locator("article").waitFor();
-        const input = page.getByLabel("Your question");
-        await input.waitFor();
-        await page.waitForTimeout(400); // earlier questions load first
-        const answers = page.locator("li").filter({ has: page.getByText("Copy answer") });
-        const before = await answers.count();
-        await input.fill("What limits correlation plenoptic imaging?");
-        await input.press("Enter");
-        await page.waitForFunction(
-          ({ n }) => [...document.querySelectorAll("li")].filter((li) => /Copy answer|Copied/.test(li.textContent || "")).length > n,
-          { n: before },
-          { timeout: 15000 },
-        );
-        pass("the new answer arrives");
-        const chip = page.locator('button[class*="chip"]').filter({ hasText: /p\. 1/ }).last();
-        await chip.waitFor({ timeout: 15000 });
-        check((await page.locator("li strong").filter({ hasText: "Dev server answer" }).count()) > 0, "the answer's Markdown is rendered (bold)");
-        await shot(page, `ask-answer-${tag}`);
-        await axe(page, `ask with an answer ${tag}`);
-        const chipName = await chip.evaluate((el) => el.textContent.replace(/\s+/g, " ").trim());
-        check(/^Source 1: p\. 1 · /.test(chipName), `the chip's name says what it is (“${chipName}”)`);
-        const chipText = (await chip.innerText()).replace(/\s+/g, " ").trim();
-        check(/p\. 1 · /.test(chipText), `citation chip names page and chapter (“${chipText}”)`);
-        await chip.click();
-        await page.waitForTimeout(500);
-        const flashed = await page.evaluate(() => {
-          const el = document.activeElement;
-          return !!el && el.hasAttribute("data-p") && /flash/.test(el.className);
-        });
-        check(flashed, "the citation scrolls to the passage, focuses it and flashes it");
-        // Enter sends, Shift+Enter is a new line
-        if (vp.name === "390") {
-          await page.getByRole("button", { name: "Ask" }).first().click().catch(() => undefined);
-          await input.waitFor().catch(() => undefined);
-        }
-        if (await input.isVisible()) {
-          await input.fill("line one");
-          await input.press("Shift+Enter");
-          await input.type("line two");
-          check((await input.inputValue()).includes("\n"), "Shift+Enter adds a new line");
-          await input.fill("");
-        }
-        await page.close();
-      }
-
-      // ------------------------------------------------------------------- epub --
-      if (want("epub")) {
-        const page = await open(context, `/app/read/?doc=${epub._id}`, errors);
-        const frameEl = page.locator('iframe[title^="Chapter 1 of 2"]');
-        await frameEl.waitFor();
-        const sandbox = await frameEl.getAttribute("sandbox");
-        check(sandbox === "allow-scripts", `the chapter frame is sandboxed without same-origin (${sandbox})`);
-        const frame = page.frameLocator('iframe[title^="Chapter 1 of 2"]');
-        await frame.locator("h1").waitFor();
-        await page.waitForTimeout(500);
-        await shot(page, `epub-chapter-${tag}`);
-        const cf = page.frames().find((f) => f.url() === "about:srcdoc");
-        const isolated = cf ? await cf.evaluate(() => {
-          try {
-            return window.parent.document && false;
-          } catch {
-            return true;
-          }
-        }) : false;
-        check(isolated, "the book's page can't reach the app's page");
-        const policy = cf ? await cf.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "") : "";
-        check(/script-src 'nonce-[0-9a-f]{32}'(;|$)/.test(policy) && !/unsafe-eval/.test(policy), "the chapter's policy allows only our nonce'd script (no eval)");
-        await axe(page, `epub chapter ${tag}`, { inFrame: true });
-        // read aloud in the book
-        await page.getByRole("button", { name: "Play", exact: true }).click();
-        await page.waitForTimeout(1200);
-        const lit = cf ? await cf.evaluate(() => (CSS.highlights && CSS.highlights.has("np-karaoke")) || !!document.querySelector(".np-word-active")) : false;
-        check(lit, "EPUB read-aloud highlights the spoken word inside the book");
-        await page.getByRole("button", { name: "Pause", exact: true }).click();
-        // next chapter
-        await page.getByRole("button", { name: "Next chapter" }).click();
-        await page.locator('iframe[title^="Chapter 2 of 2"]').waitFor();
-        pass("next chapter loads");
-        await page.close();
-      }
-
-      // ------------------------------------------------------------------ pages --
-      if (want("pages")) {
-        const page = await open(context, `/app/read/?doc=${pdfId}`, errors);
-        await page.locator("article").waitFor();
-        if (vp.name === "390") {
-          await page.getByRole("button", { name: "Display" }).click();
-          await page.getByRole("button", { name: "Original pages" }).click();
-          await page.keyboard.press("Escape");
-        } else {
-          await page.getByRole("button", { name: "Pages" }).click();
-        }
-        await page.locator('img[alt="Page 1 of 3"]').waitFor();
-        await page.waitForFunction(() => {
-          const img = document.querySelector('img[alt="Page 1 of 3"]');
-          return img && img.complete && img.naturalWidth > 0;
-        }, null, { timeout: 15000 });
-        await shot(page, `reader-pages-${tag}`);
-        await axe(page, `original pages ${tag}`);
-        await page.close();
-      }
-
-      // ------------------------------------------------------------ odd states --
-      if (want("states") && vp.name === "1440") {
-        if (failed) {
-          const page = await open(context, `/app/read/?doc=${failed._id}`, errors);
-          await page.getByRole("button", { name: "Try processing again" }).waitFor();
-          await shot(page, `reader-failed-${tag}`);
-          await axe(page, `reader failed ${tag}`);
-          await page.close();
-        }
-        if (processing) {
-          const page = await open(context, `/app/read/?doc=${processing._id}`, errors);
-          await page.getByText(/still being processed/).waitFor();
-          await shot(page, `reader-processing-${tag}`);
-          await axe(page, `reader processing ${tag}`);
-          await page.close();
-        }
-        if (notes) {
-          const page = await open(context, `/app/read/?doc=${notes._id}`, errors);
-          await page.locator("article").waitFor();
-          await axe(page, `reader notes ${tag}`);
-          await page.close();
-        }
-      }
-
-      const real = errors.filter((e) => !/Download the React DevTools|\[HMR\]|\[Fast Refresh\]/.test(e));
-      if (real.length) fail(`console errors ${tag}: ${real.slice(0, 6).join(" | ")}`);
-      else pass(`no console errors ${tag}`);
-      await context.close();
+  // The answer comes late, the person has started to read: they stay, and are offered the other place.
+  v = await open(browser, { kept: false });
+  let hold = true;
+  await v.context.route("**/progress", async (r) => {
+    if (r.request().method() === "GET" && hold) {
+      hold = false;
+      await sleep(5000);
     }
-  }
-  // --------------------------------------------------- uploads across accounts --
-  // Files still uploading or waiting when one account signs out never go into
-  // the next account's library, and none of their names show there.
-  if (want("accounts")) {
-    const vp = VIEWPORTS[0];
-    const skin = SKINS[0];
-    const tag = `${vp.name}-${skin.name}`;
-    console.log(`\n— uploads across a sign-out @ ${tag}`);
-    const errors = [];
-    const email = "qa-uli@example.com";
-    const password = "qa-uli-password";
-    let r = await fetch(`${API}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-    if (r.status === 401) {
-      r = await fetch(`${API}/api/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, name: "Uli", inviteCode: "np-dev" }) });
-    }
-    if (!r.ok) throw new Error(`${email}: sign-in failed (${r.status})`);
-    const uli = await r.json();
-    const context = await newContext(browser, vp, skin, session);
-    const page = await open(context, "/app/library/", errors);
-    const appNav = (name) => page.getByRole("navigation", { name: "App" }).getByRole("link", { name, exact: true }).click();
-    try {
-      await page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
-      const cdp = await context.newCDPSession(page);
-      await cdp.send("Network.enable");
-      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 40, downloadThroughput: 4e6, uploadThroughput: 48 * 1024 });
-      const stamp = Date.now().toString(36);
-      const names = ["one", "two", "three"].map((n) => `queued-${n}-${stamp}`);
-      const body = Buffer.from("Photon counting notes, kept for later.\n\n".repeat(36000));
-      await page.locator('input[type="file"]').setInputFiles(names.map((n) => ({ name: `${n}.txt`, mimeType: "text/plain", buffer: body })));
-      await page.getByText(/Uploading · \d+% of/).first().waitFor({ timeout: 10000 });
-      check((await page.getByText("Waiting to upload").count()) === 1, "uploads: two go up while one waits", "uploads: no file is waiting");
-      // Sign out in the app (the queue's page stays loaded), mid-upload.
-      await appNav("Settings");
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
-      await page.getByRole("heading", { level: 1, name: "Welcome back" }).waitFor({ timeout: 10000 });
-      check(
-        (await page.getByText(/3 uploads that hadn’t finished were stopped/).count()) > 0,
-        "uploads: the sign-in screen says the unfinished uploads were stopped",
-        "uploads: no note about the stopped uploads",
-      );
-      await shot(page, `signin-uploads-stopped-${tag}`);
-      // Uli signs in on the same tab, and the network is fast again.
-      await page.getByLabel("Email").fill(email);
-      await page.getByLabel("Password", { exact: true }).fill(password);
-      await page.getByRole("button", { name: "Sign in", exact: true }).click();
-      await page.getByRole("heading", { level: 1, name: "Settings" }).waitFor({ timeout: 10000 });
-      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-      await appNav("Library");
-      await page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
-      await page.waitForTimeout(5000);
-      const shown = await page.evaluate((list) => list.filter((n) => document.body.innerText.includes(n)), names);
-      check(shown.length === 0, "uploads: none of the earlier files are listed for the next account", `uploads: shown to Uli: ${shown.join(", ")}`);
-      const uliDocs = await api("/documents", { token: uli.token });
-      const landed = uliDocs.filter((d) => names.some((n) => String(d.title).includes(n)));
-      check(landed.length === 0, "uploads: nothing queued before the sign-out went into the next account’s library", `uploads: went into Uli’s library: ${landed.map((d) => d.title).join(", ")}`);
-      const mine = (await api("/documents", { token })).filter((d) => names.some((n) => String(d.title).includes(n)));
-      check(mine.length === 0, "uploads: the stopped uploads didn’t finish into the first account’s library either", `uploads: still landed for Ryx: ${mine.map((d) => d.title).join(", ")}`);
-      await axe(page, `library after the account changed ${tag}`);
-    } catch (e) {
-      fail(`uploads across a sign-out: ${String(e).split("\n")[0]}`);
-      await page.screenshot({ path: `${OUT}/FAILED-uploads-accounts.png` }).catch(() => undefined);
-    }
-    const real = errors.filter((e) => !/Download the React DevTools|\[HMR\]|\[Fast Refresh\]/.test(e));
-    if (real.length) fail(`console errors uploads across a sign-out: ${real.slice(0, 6).join(" | ")}`);
-    else pass("no console errors uploads across a sign-out");
-    await page.close();
-    await context.close();
-  }
+    await r.continue();
+  });
+  await show(v.page, PAPER);
+  check((await pageNumber(v.page)) === 1, "without an answer it opens at the beginning");
+  await turning(v.page, () => v.page.keyboard.press("ArrowRight"));
+  const stayed = await pageMark(v.page);
+  check(await until(() => button(v.page, /^Back to page [78]/).count(), 8000), "a late answer is offered, not forced");
+  check((await pageMark(v.page)) === stayed, "the page stays where the person is");
+  await v.close();
+});
 
-  // ------------------------------------------------ tickets after a password change --
-  // A password changed in this tab makes the book's old reading passes
-  // useless: the reader asks for fresh ones and the book still opens.
-  if (want("tickets")) {
-    const vp = VIEWPORTS[0];
-    const skin = SKINS[0];
-    console.log(`\n— an EPUB after a password change @ ${vp.name}-${skin.name}`);
-    const errors = [];
-    const email = `qa-epub-${Date.now().toString(36)}@example.com`;
-    const password = "qa-epub-password-1";
-    const reg = await fetch(`${API}/api/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, name: "Eve", inviteCode: "np-dev" }) });
-    if (!reg.ok) throw new Error(`${email}: couldn't create the account (${reg.status})`);
-    const eve = await reg.json();
-    const book = new FormData();
-    book.append("file", new Blob([sampleEpub()], { type: "application/epub+zip" }), "tickets.epub");
-    const up = await api("/documents/upload", { token: eve.token, method: "POST", form: book });
-    const context = await newContext(browser, vp, skin, { token: eve.token, base: API, user: { id: eve.user?.id, email, name: "Eve" } });
-    const page = await open(context, `/app/read/?doc=${up._id}`, errors);
-    const chapterShows = async (n) => {
-      await page.locator(`iframe[title^="Chapter ${n} of 2"]`).waitFor({ timeout: 10000 });
-      await page.frameLocator(`iframe[title^="Chapter ${n} of 2"]`).locator("h1").waitFor({ timeout: 10000 });
+await part("marks", async () => {
+  await fresh(PAPER);
+  const v = await open(browser);
+  const { page, context } = v;
+  await show(page, PAPER);
+  const one = await phrase(page, 6);
+  await select(page, one);
+  const bar = page.getByRole("toolbar", { name: "Selected words" });
+  await bar.waitFor({ timeout: 5000 });
+  check(true, "selecting words opens the bar");
+  await bar.getByRole("button", { name: "Green" }).click();
+  check(await until(async () => (await painted(page)).includes("green"), 3000), "a colour is painted on the page");
+  check(await until(async () => (await marksOf(PAPER)).some((a) => a.color === "green" && a.excerpt.includes(one)), 6000), "the server has it", (await marksOf(PAPER)).map((a) => a.excerpt));
+
+  // The highlight opens the same bar: a note, another colour.
+  const tap = async () => {
+    const b = await boxOf(page, one);
+    await page.mouse.click((b.x1 + b.x2) / 2, b.y1);
+  };
+  await tap();
+  const on = page.getByRole("toolbar", { name: "Highlight" });
+  await on.waitFor({ timeout: 4000 });
+  await on.getByRole("button", { name: "Note", exact: true }).click();
+  await page.getByLabel("Your note").fill("Look at this again");
+  await page.keyboard.press("Escape");
+  check(await until(async () => (await marksOf(PAPER)).some((a) => a.note === "Look at this again"), 6000), "a note is saved, also when its window is closed with Escape");
+  await tap();
+  await on.getByRole("button", { name: "Pink" }).click();
+  check(await until(async () => (await painted(page)).includes("pink") && !(await painted(page)).includes("green"), 3000), "the colour can change");
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("b");
+  const flag = button(page, "Bookmark");
+  check(await until(async () => (await flag.getAttribute("aria-pressed")) === "true", 2000), "B marks the page");
+  await page.keyboard.press("t");
+  await page.getByRole("tab", { name: "Bookmarks" }).click();
+  check((await page.getByRole("button", { name: /^Page 1/ }).count()) > 0, "the bookmark is in the list");
+  await page.getByRole("tab", { name: "Notes" }).click();
+  check((await page.getByText("Look at this again").count()) > 0, "the note is in the list");
+  const [file] = await Promise.all([page.waitForEvent("download"), button(page, "Export").click()]);
+  const text = await (await import("node:fs/promises")).readFile(await file.path(), "utf8");
+  check(text.includes("Look at this again") && text.includes(one), "Export writes them to a file", text.slice(0, 120));
+
+  // Taking it away, and back.
+  await button(page, "Remove the highlight").click();
+  check(await until(async () => !(await painted(page)).length, 3000), "a highlight can be removed");
+  await button(page, "Undo").click();
+  check(await until(async () => (await painted(page)).includes("pink"), 3000), "and Undo brings it back");
+  await button(page, /^Close/).first().click();
+
+  await page.reload();
+  check(await until(async () => (await painted(page).catch(() => [])).includes("pink"), 6000), "it survives a reload");
+
+  // Made on another device meanwhile.
+  const all = await textWords(PAPER);
+  const at = new Date().toISOString();
+  await sync(PAPER, [{ id: crypto.randomUUID(), kind: "highlight", color: "blue", wordStart: 40, wordEnd: 44, excerpt: all.slice(40, 45).join(" "), note: null, page: 1, createdAt: at, updatedAt: at, deletedAt: null }]);
+  await page.reload();
+  check(await until(async () => (await painted(page).catch(() => [])).includes("blue"), 8000), "a highlight from another device appears");
+
+  // The server is away: it stays here, and goes later.
+  await context.route("**/annotations/**", (r) => r.abort());
+  const two = await phrase(page, 90);
+  await select(page, two);
+  await page.getByRole("toolbar", { name: "Selected words" }).getByRole("button", { name: "Yellow" }).click();
+  await sleep(1200);
+  await page.reload();
+  check(await until(async () => (await painted(page).catch(() => [])).includes("yellow"), 6000), "a highlight made while the server is away survives a reload");
+  await context.unroute("**/annotations/**");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  check(await until(async () => (await marksOf(PAPER)).some((a) => a.color === "yellow"), 15000), "and reaches the server afterwards");
+  noErrors(v, "marks");
+  await v.close();
+});
+
+await part("voice", async () => {
+  await fresh(PAPER);
+  await fresh(EPUB);
+  let v = await open(browser);
+  let { page } = v;
+  const said = () => page.evaluate(() => window.qaSaid().map((x) => x.text));
+  await show(page, PAPER);
+  await page.keyboard.press(" ");
+  const bar = () => page.getByRole("group", { name: "Read aloud" });
+  await bar().waitFor({ timeout: 5000 });
+  check(await until(async () => (await said()).length > 0, 4000), "the space bar reads aloud");
+  check((await said())[0].startsWith((await words(page))[0]), "from the page in view", (await said())[0].slice(0, 40));
+  const spoken = async () => (await chapter(page)).frame.evaluate(() => (CSS.highlights?.get("np-word")?.size ?? 0) > 0 || Boolean(document.querySelector(".np-el-on, .np-box.np-word")));
+  check(await until(spoken, 3000), "the word that is said is marked");
+  await page.evaluate(() => (window.qaSpeed = 12));
+  const start = await pageMark(page);
+  check(await until(async () => (await pageMark(page)) !== start, 20000), "the page turns with the voice");
+  await page.keyboard.press(" ");
+  check(await until(() => bar().getByRole("button", { name: "Go on reading aloud" }).count(), 2000), "the space bar pauses");
+  const quiet = (await said()).length;
+  await sleep(700);
+  check((await said()).length === quiet, "and it is quiet");
+  // Elsewhere while it reads: the voice stays, one tap leads back.
+  await page.evaluate(() => (window.qaSpeed = 1));
+  await page.keyboard.press(" ");
+  await turning(page, () => page.keyboard.press("End"));
+  const back = button(page, "Back to the voice");
+  check(await until(() => back.count(), 3000), "looking elsewhere offers the way back to the voice");
+  await turning(page, () => back.click());
+  check((await pageNumber(page)) < 5, "which leads back", await where(page));
+  const word = await phrase(page, 30, 3);
+  const box = await boxOf(page, word);
+  await page.mouse.click(box.x1 + 6, box.y1);
+  check(await until(async () => (await said()).at(-1).startsWith(word), 4000), "a click on a word sends it there", `“${word}”, said: ${(await said()).at(-1).slice(0, 40)}`);
+
+  // Real words per minute: the pace of a voice is learned.
+  await page.getByRole("button", { name: /^Speed/ }).click();
+  const speed = page.getByRole("dialog", { name: "Speed" });
+  const slider = speed.getByRole("slider");
+  await slider.focus();
+  const rateNow = async () => page.evaluate(() => window.qaSaid().at(-1).rate);
+  const before = await rateNow();
+  for (let i = 0; i < 8; i++) await slider.press("ArrowRight");
+  check(await until(async () => (await rateNow()) > before, 4000), "faster is a faster voice", `${before} → ${await rateNow()}`);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.dispatchEvent(new Event("np:calm")));
+  await sleep(200);
+  check((await bar().getByRole("button", { name: "Go on reading aloud" }).count()) > 0, "the calming steps make it quiet");
+  noErrors(v, "voice");
+  await v.close();
+
+  // Through a whole book: over a cover and a page without words, into the last chapter.
+  v = await open(browser);
+  page = v.page;
+  await show(page, EPUB);
+  await page.evaluate(() => {
+    window.qaSpeed = 200;
+    // A hidden tab draws nothing: the voice must not wait for that.
+    window.requestAnimationFrame = () => 0;
+  });
+  await button(page, "Listen").click();
+  const whole = await until(async () => {
+    const t = (await said()).join(" ");
+    return t.includes("zebrafish") && t.includes("at the end of the book") ? t : null;
+  }, 60000, 300);
+  check(Boolean(whole), "it reads across every chapter, also in a hidden tab", (await said()).slice(-2).join(" ").slice(0, 120));
+  const told = (await said()).join(" ").replace(/\s+/g, " ");
+  check(!told.includes("never spoken"), "what the book hides isn't said");
+  check(told.includes("The pair is unlikely to part before the mirror"), "words in pieces stay whole, and note numbers aren't read", told.slice(0, 120));
+  await v.close();
+
+  // A sleep timer that ends with the chapter.
+  await fresh(BOOK);
+  v = await open(browser);
+  page = v.page;
+  await show(page, BOOK);
+  await button(page, "Listen").click();
+  await page.getByRole("button", { name: /^Sleep timer/ }).click();
+  await button(page, "End of chapter").click();
+  await page.keyboard.press("Escape");
+  const inBook = await textWords(BOOK);
+  const second = inBook.findIndex((w, i) => w === "2" && inBook[i + 1] === "Chapter");
+  await page.evaluate(() => (window.qaSpeed = 400));
+  check(await until(() => page.evaluate(() => !window.speechSynthesis.now), 90000, 300), "the sleep timer stops the voice");
+  await sleep(500);
+  const count = (await said()).join(" ").split(" ").length;
+  check(Math.abs(count - second) < 40, "at the end of the chapter", `${count} words of ${second}`);
+  await v.close();
+
+  // A text in another language gets a voice of that language.
+  v = await open(browser);
+  page = v.page;
+  await show(page, ITALIAN);
+  await button(page, "Listen").click();
+  const it = await until(async () => page.evaluate(() => window.qaSaid()[0]), 4000);
+  // (no voice chosen: the browser takes its own for that language)
+  check(it?.lang.startsWith("it") && (it.voice ?? "qa-it") === "qa-it", "an Italian text is read as Italian", it);
+  await v.close();
+});
+
+await part("panels", async () => {
+  await fresh(PAPER);
+  const v = await open(browser);
+  const { page } = v;
+  await show(page, PAPER);
+
+  await button(page, "Contents").click();
+  const side = page.getByRole("complementary", { name: "Contents" });
+  await side.waitFor();
+  check((await side.getByRole("tab", { selected: true }).count()) === 1 && (await page.evaluate(() => Boolean(document.activeElement?.closest("aside")))), "Contents opens beside the page and takes the focus");
+  await side.getByRole("tab", { name: "Chapters" }).click();
+  await turning(page, () => side.getByRole("button", { name: /^3 Chapter/ }).click());
+  check((await pageNumber(page)) === 7, "a chapter leads to its page", await where(page));
+  check(await until(() => button(page, /^Back to page/).count(), 2000), "with the way back");
+  await turning(page, () => side.getByRole("button", { name: /^1 Chapter/ }).click());
+  check(await until(async () => (await button(page, /^Back to page/).count()) === 0, 2000), "which goes when one is back by oneself");
+  await turning(page, () => side.getByRole("button", { name: /^3 Chapter/ }).click());
+  await page.keyboard.press("Escape");
+  check(!(await side.count()) && (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Contents", "Escape closes it, and the focus is back on its button");
+
+  await page.keyboard.press("/");
+  const search = page.getByRole("complementary", { name: "Search in this document" });
+  await search.getByRole("textbox").fill("zephyr1");
+  check(await until(() => search.getByText(/^\d+ places?$|^1 place$/).count(), 5000), "search finds words while typing");
+  await turning(page, () => search.getByRole("listitem").first().getByRole("button").click());
+  check((await words(page)).some((w) => w.startsWith("zephyr1")), "and leads to them");
+  check(await until(() => button(page, /^Back to page/).count(), 2000), "with the way back");
+  await search.getByRole("textbox").fill("nowhere to be found");
+  check(await until(() => search.getByText(/^Nothing found/).count(), 4000), "and says when there is nothing");
+  await page.keyboard.press("Escape");
+
+  await button(page, "More").click();
+  const menu = page.getByRole("dialog", { name: "More" });
+  await menu.getByRole("button", { name: "Go to page…" }).click();
+  await page.getByLabel("Page", { exact: true }).fill("99");
+  await button(page, "Go").click();
+  check((await page.getByRole("alert").filter({ hasText: "pages 1–12" }).count()) > 0, "a page that isn't there is explained");
+  await page.getByLabel("Page", { exact: true }).fill("5");
+  await turning(page, () => page.keyboard.press("Enter"));
+  check((await pageNumber(page)) === 5, "Go to page goes there", await where(page));
+
+  await button(page, "More").click();
+  await menu.getByRole("button", { name: "Catch me up" }).click();
+  const recap = page.getByRole("complementary", { name: "Catch me up" });
+  check(await until(() => recap.getByText("Only from what comes before this page.").count(), 15000), "Catch me up gives a recap", (await recap.innerText().catch(() => "")).slice(0, 160));
+
+  await button(page, "More").click();
+  await menu.getByRole("button", { name: "Original pages" }).click();
+  const picture = page.getByRole("img", { name: "Page 5 of 12" });
+  check(await until(() => picture.evaluate((x) => x.naturalWidth > 0).catch(() => false), 15000), "Original pages shows the page one is on");
+  check((await page.locator('img[alt^="Page "]').count()) <= 3, "and only its neighbours are loaded");
+  await sleep(1800);
+  const read = (await progress(PAPER))?.lastWordIndex;
+  await button(page, "Next page").click();
+  await page.keyboard.press("ArrowRight");
+  check(await until(() => page.getByText("Page 7 of 12").count(), 3000), "they turn with the button and the keys");
+  await button(page, "Larger").click();
+  await sleep(1700);
+  check((await progress(PAPER))?.lastWordIndex === read, "looking at them doesn't move the reading place");
+  await button(page, "Read from page 7").click();
+  check(await until(async () => (await pageNumber(page).catch(() => 0)) === 7, 4000), "Read from page 7 goes on there", await where(page).catch(String));
+
+  await button(page, "More").click();
+  await menu.getByRole("button", { name: /^About/ }).click();
+  check(await until(() => page.getByText("Opens: it is saved on this device").count(), 8000), "About says that it is saved on this device");
+  await page.keyboard.press("Escape");
+  noErrors(v, "panels");
+  await v.close();
+});
+
+await part("display", async () => {
+  await fresh(PAPER);
+  const v = await open(browser);
+  const { page } = v;
+  await show(page, PAPER);
+  const style = async () => (await chapter(page)).frame.evaluate(() => {
+    const s = getComputedStyle(document.body);
+    return { size: parseFloat(s.fontSize), font: s.fontFamily, line: parseFloat(s.lineHeight) / parseFloat(s.fontSize), page: getComputedStyle(document.documentElement).backgroundColor, columns: Number(s.columnCount) || 0, scrolls: document.documentElement.scrollHeight > innerHeight + 200 };
+  });
+  const was = await style();
+  await page.keyboard.press("d");
+  const panel = page.getByRole("complementary", { name: "Display options" });
+  await panel.getByRole("button", { name: "Text size: more" }).click();
+  await panel.getByRole("button", { name: "Text size: more" }).click();
+  check(await until(async () => (await style()).size > was.size, 3000), "the text grows");
+  await panel.getByRole("button", { name: "OpenDyslexic" }).click();
+  check(await until(async () => /dyslexic/i.test((await style()).font), 3000), "the font changes", (await style()).font);
+  await panel.getByRole("button", { name: "Line spacing: more" }).click();
+  check(await until(async () => (await style()).line > was.line, 3000), "the lines move apart");
+  await panel.getByRole("button", { name: "One page" }).click();
+  check(await until(async () => (await style()).columns <= 1, 3000), "one page instead of two", (await style()).columns);
+  await panel.getByRole("button", { name: "Scroll", exact: true }).click();
+  check(await until(async () => (await style()).scrolls, 3000), "or scrolling");
+  await panel.getByRole("tab", { name: "Light" }).click();
+  await panel.getByRole("button", { name: /Sepia/ }).click();
+  check(await until(async () => (await style()).page !== was.page, 3000), "the page's colour changes", (await style()).page);
+  await page.reload();
+  const now = await until(async () => {
+    const s = await style().catch(() => null);
+    return s && s.scrolls && /dyslexic/i.test(s.font) ? s : null;
+  }, 6000);
+  check(Boolean(now) && now.size > was.size && now.page !== was.page, "all of it stays after a reload");
+  await page.keyboard.press("d");
+  await panel.getByRole("button", { name: "Reset" }).click();
+  check(await until(async () => (await style()).size === was.size && (await style()).page === was.page, 3000), "Reset brings the usual look back");
+  noErrors(v, "display");
+  await v.close();
+});
+
+await part("phone", async () => {
+  await fresh(PAPER);
+  const v = await open(browser, { size: "phone" });
+  const { page } = v;
+  await show(page, PAPER);
+  check((await button(page, "Display options").count()) === 0, "reading: nothing but the page, one line and Listen");
+  await page.touchscreen.tap(195, 380);
+  check(await until(() => button(page, "Display options").count(), 3000), "a tap in the middle brings the controls");
+  check((await page.getByRole("slider", { name: "Place in the document" }).count()) === 1, "with the slider over the whole document");
+  await button(page, "Contents").click();
+  const sheet = page.getByRole("dialog", { name: "Contents" });
+  await sheet.waitFor();
+  await sheet.getByRole("tab", { name: "Chapters" }).click();
+  await turning(page, () => sheet.getByRole("button", { name: /^2 Chapter/ }).click());
+  check(!(await sheet.count()), "choosing a chapter closes the list");
+  await page.touchscreen.tap(195, 380);
+  await until(async () => !(await button(page, "Display options").count()), 3000);
+  check(!(await button(page, "Display options").count()), "a tap on the page puts them away again");
+  await sleep(500); // (the tap's own click may still come: the page doesn't take it for another)
+  check(Boolean(await turning(page, () => page.touchscreen.tap(375, 420))), "a tap at the right edge turns the page");
+  check(Boolean(await turning(page, () => page.touchscreen.tap(14, 420))), "and at the left edge back");
+
+  // Listening: one tap still calls the controls, two on a word send the voice there.
+  const controls = () => button(page, "Display options").count();
+  const away = async () => {
+    if (await controls()) await page.touchscreen.tap(195, 380);
+    await until(async () => !(await controls()), 3000);
+    await sleep(500);
+  };
+  const said = () => page.evaluate(() => window.qaSaid().map((x) => x.text));
+  await button(page, "Listen").first().click();
+  await until(async () => (await said()).length > 0, 4000);
+  await away();
+  /** Some words well inside the page: at its sides a tap turns it. */
+  const inside = async () => {
+    for (let from = 25; from < 80; from++) {
+      const text = await phrase(page, from, 3);
+      const b = text && (await boxOf(page, text));
+      if (b && b.x1 > 100 && b.x1 < 270) return { text, x: b.x1 + 6, y: b.y1 };
+    }
+    throw new Error("no words in the middle of the page");
+  };
+  let to = await inside();
+  await page.touchscreen.tap(to.x, to.y);
+  check(await until(controls, 3000), "while listening, too, one tap brings the controls");
+  check(!(await said()).some((t) => t.startsWith(to.text)), "and the voice stays where it is");
+  await away();
+  to = await inside();
+  await page.touchscreen.tap(to.x, to.y);
+  await page.touchscreen.tap(to.x, to.y);
+  check(await until(async () => (await said()).some((t) => t.startsWith(to.text)), 4000), "two taps on a word send the voice there", `“${to.text}”, said: ${(await said()).at(-1).slice(0, 40)}`);
+  check(!(await controls()), "without the controls");
+  noErrors(v, "phone");
+  await v.close();
+});
+
+await part("states", async () => {
+  const v = await open(browser);
+  const { page, context } = v;
+  await page.goto(`${WEB}/app/read/?doc=0123456789abcdef01234567`);
+  check(await until(() => page.getByRole("heading", { name: /isn’t in your library/ }).count(), 8000), "a document that is gone says so");
+  check((await page.getByRole("link", { name: "Back to the library" }).count()) > 0, "and leads back to the library");
+  await page.goto(`${WEB}/app/read/?doc=${id("scan_0042")}`);
+  check(await until(() => button(page, "Try again").count(), 8000), "a failed document says so and offers to try again");
+  await page.goto(`${WEB}/app/read/?doc=${id("Hong–Ou")}`);
+  check(await until(() => page.getByText(/^Preparing/).count(), 8000), "one that is being prepared says how far it is");
+  await context.route(`**/documents/${PLAIN}**`, (r) => r.abort());
+  await page.goto(`${WEB}/app/read/?doc=${PLAIN}`);
+  check(await until(() => page.getByRole("heading", { name: /isn’t on this device yet/ }).count(), 15000), "without the server: what to do");
+  await context.unroute(`**/documents/${PLAIN}**`);
+  await button(page, "Try again").click();
+  check(Boolean(await chapter(page).catch(() => null)), "and Try again opens it");
+  check((await button(page, "Contents").count()) === 1 && /of 40/.test(await where(page)), "a text without chapters has its pages", await where(page));
+  await v.close();
+});
+
+await part("offline", async () => {
+  if (BROWSER === "firefox") return section("  (Playwright's Firefox has no service workers)");
+  await fresh(PAPER);
+  const v = await open(browser, { worker: true });
+  const { page, context } = v;
+  await show(page, PAPER);
+  const ready = await until(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated" && Boolean(navigator.serviceWorker.controller)).catch(() => false), 20000, 250);
+  check(ready, "the app is kept for opening without a connection");
+  const kept = (doc) => page.evaluate((id) => new Promise((ok) => {
+    const o = indexedDB.open("np-offline");
+    o.onsuccess = () => {
+      const g = o.result.transaction("documents").objectStore("documents").get(id);
+      g.onsuccess = () => ok(Boolean(g.result?.complete));
+      g.onerror = () => ok(false);
     };
-    try {
-      await chapterShows(1);
-      pass("the book opens with a reading pass");
-      await page.getByRole("navigation", { name: "App" }).getByRole("link", { name: "Settings", exact: true }).click();
-      await page.getByRole("button", { name: "Change password" }).click();
-      await page.getByLabel("Current password").fill(password);
-      await page.getByLabel("New password").fill(`${password}-new`);
-      await page.getByRole("button", { name: "Save new password" }).click();
-      await page.getByText("Password changed. Every other device was signed out.").waitFor({ timeout: 10000 });
-      await page.goBack();
-      await chapterShows(1);
-      check((await page.getByText(/This chapter couldn’t be loaded/).count()) === 0, "after a password change in this tab, the book opens again", "after a password change, the chapter didn't load");
-      await page.getByRole("button", { name: "Next chapter" }).click();
-      await chapterShows(2);
-      pass("…and turning the page works with the fresh pass");
-    } catch (e) {
-      fail(`an EPUB after a password change: ${String(e).split("\n")[0]}`);
-      await page.screenshot({ path: `${OUT}/FAILED-epub-password.png` }).catch(() => undefined);
-    }
-    const real = errors.filter((e) => !/Download the React DevTools|\[HMR\]|\[Fast Refresh\]/.test(e));
-    if (real.length) fail(`console errors an EPUB after a password change: ${real.slice(0, 6).join(" | ")}`);
-    else pass("no console errors an EPUB after a password change");
-    await page.close();
-    await context.close();
+    o.onerror = () => ok(false);
+  }), doc);
+  check(await until(() => kept(PAPER), 15000, 250), "and so is the document");
+  await show(page, EPUB);
+  check(await until(() => kept(EPUB), 20000, 250), "and a whole book, in the background");
+  await context.setOffline(true);
+  await page.goto(`${WEB}/app/read/?doc=${PAPER}`).catch(() => undefined);
+  check(Boolean(await chapter(page).catch(() => null)) && (await words(page)).length > 50, "without a connection the document opens");
+  await turning(page, () => page.keyboard.press("ArrowRight"));
+  const some = await phrase(page, 10);
+  await select(page, some);
+  await page.getByRole("toolbar", { name: "Selected words" }).getByRole("button", { name: "Blue" }).click();
+  const mark = await pageMark(page);
+  await sleep(400);
+  await page.reload().catch(() => undefined);
+  check(await until(async () => (await pageMark(page).catch(() => "")) === mark, 8000), "the place is kept");
+  check(await until(async () => (await painted(page)).includes("blue"), 4000), "and the highlight");
+  await page.goto(`${WEB}/app/read/?doc=${EPUB}`).catch(() => undefined);
+  check(Boolean(await chapter(page).catch(() => null)), "so does the EPUB");
+  await page.keyboard.press("t");
+  await page.getByRole("button", { name: /^1\. The first light/ }).click();
+  check(await until(() => pictureShown(page), 8000), "with its pictures");
+  await page.goto(`${WEB}/app/library/`).catch(() => undefined);
+  check(await until(() => page.getByText("Twelve pages on two detectors").count(), 8000), "and the library");
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  check(await until(async () => (await marksOf(PAPER)).some((a) => a.color === "blue"), 20000), "with a connection again, what was marked is sent");
+  await v.close();
+
+  // Not signed in to stay: nothing is left behind.
+  const w = await open(browser, { kept: false });
+  await show(w.page, PAPER);
+  await sleep(1500);
+  const left = await w.page.evaluate(async () => (await indexedDB.databases?.())?.some((d) => d.name === "np-offline") ?? false);
+  check(!left, "without “Keep me signed in” no document is stored");
+  await w.close();
+});
+
+await part("waiting", async () => {
+  // Read here while the server can't say what was read elsewhere.
+  await fresh(PAPER);
+  await api(`/documents/${PAPER}/progress`, { token, method: "PATCH", json: { progress: 0.61, lastWordIndex: 3000, lastPage: 8, at: new Date().toISOString() } });
+  const v = await open(browser);
+  const { page } = v;
+  const away = (r) => (r.request().method() === "GET" ? r.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, body: "{}" }) : r.continue());
+  await page.route(`**/documents/${PAPER}/progress`, away);
+  await show(page, PAPER);
+  await turning(page, () => page.keyboard.press("ArrowRight"));
+  await sleep(500);
+  await page.goto(`${WEB}/app/library/`);
+  await page.unroute(`**/documents/${PAPER}/progress`);
+  await page.reload();
+  await sleep(4000);
+  check((await progress(PAPER))?.lastWordIndex === 3000, "a page turned without knowing doesn't write over the place reached elsewhere");
+  await show(page, PAPER);
+  const offer = button(page, /^Back to page/);
+  check(await until(() => offer.count(), 5000), "and once it is open again both places are there");
+  await turning(page, () => offer.click());
+  check((await pageNumber(page)) >= 7, "a tap leads to the other one", await where(page));
+
+  // A document that is gone doesn't hold up what waits for others.
+  await page.goto(`${WEB}/app/library/`);
+  await page.evaluate(
+    ({ id }) =>
+      new Promise((ok) => {
+        const o = indexedDB.open("np-offline");
+        o.onsuccess = () => {
+          const tx = o.result.transaction("places", "readwrite");
+          tx.objectStore("places").put({ id, kind: "text", position: 5, at: new Date().toISOString(), unsent: true, heard: null, body: { progress: 0.1, lastWordIndex: 5, lastPage: 1 } });
+          tx.oncomplete = () => (o.result.close(), ok());
+        };
+      }),
+    { id: "0123456789abcdef01234567" },
+  );
+  const asked = [];
+  page.on("request", (r) => r.method() === "GET" && /0123456789abcdef01234567/.test(r.url()) && asked.push(r.url()));
+  for (let i = 0; i < 2; i += 1) {
+    await page.reload();
+    await sleep(3000);
   }
+  check(asked.length === 1, "the place of a deleted document is asked for once and then forgotten", asked.length);
 
-  // Leave the dev library as it was: remove what this run added.
-  for (const d of await api("/documents", { token })) if (!known.has(d._id)) created.add(d._id);
-  for (const id of created) await api(`/documents/${id}`, { token, method: "DELETE" }).catch(() => undefined);
-} finally {
-  await browser.close();
-}
+  // A note is kept while it is typed, whichever way the page goes.
+  for (const how of ["Back to the library", "reload", "the tab closes"]) {
+    await fresh(PAPER);
+    const w = await open(browser, { kept: false });
+    await show(w.page, PAPER);
+    await select(w.page, await phrase(w.page, 30));
+    await w.page.getByRole("toolbar", { name: "Selected words" }).getByRole("button", { name: "Note", exact: true }).click();
+    await w.page.getByLabel("Your note").pressSequentially(`half a thought, ${how}`, { delay: 5 });
+    if (how === "reload") await w.page.reload();
+    else if (how === "the tab closes") await w.page.close({ runBeforeUnload: false });
+    else await w.page.goto(`${WEB}/app/library/`);
+    check(await until(async () => (await marksOf(PAPER)).some((a) => a.note === `half a thought, ${how}`), 6000), `a note that is being typed survives: ${how}`);
+    await w.close();
+  }
+  // Signed in for the tab only, and the server away: a highlight waits in the tab.
+  await fresh(PAPER);
+  const t = await open(browser, { kept: false });
+  await show(t.page, PAPER);
+  await sleep(800);
+  await t.page.route(`${API}/**`, (r) => r.abort());
+  await select(t.page, await phrase(t.page, 30));
+  await t.page.getByRole("toolbar", { name: "Selected words" }).getByRole("button", { name: "Blue" }).click();
+  await sleep(300);
+  await t.page.getByRole("link", { name: "Back to the library" }).first().click();
+  await t.page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
+  await t.page.unroute(`${API}/**`);
+  await t.page.reload();
+  check(await until(async () => (await marksOf(PAPER)).some((a) => a.color === "blue"), 8000), "what a tab couldn't send waits in it");
+  check(await until(() => t.page.evaluate(() => sessionStorage.getItem("np.app.waiting.v1") === null), 3000), "and only until it is sent");
+  await t.close();
+  noErrors(v, "waiting");
+  await v.close();
+});
 
-console.log(failures ? `\n${failures} check(s) failed. Screenshots: ${OUT}` : `\nAll checks passed. Screenshots: ${OUT}`);
-process.exit(failures ? 1 : 0);
+await part("fit", async () => {
+  await fresh(PAPER);
+  const panels = [
+    ["contents", (p) => p.keyboard.press("t")],
+    ["search", (p) => p.keyboard.press("/")],
+    ["display options", (p) => p.keyboard.press("d")],
+    ["study", (p) => p.keyboard.press("s")],
+  ];
+  for (const [size, look] of [["phone", "signal"], ["phone", "classic-light"], ["desktop", "classic"], ["desktop", "signal-light"]]) {
+    const v = await open(browser, { size, look });
+    const { page } = v;
+    await show(page, PAPER);
+    await axe(page, `${size}, ${look}: reading`);
+    if (size === "phone") {
+      await page.touchscreen.tap(195, 380);
+      await button(page, "Display options").waitFor();
+      await axe(page, `${size}, ${look}: with the controls`);
+    }
+    for (const [name, act] of panels) {
+      await act(page);
+      await sleep(350);
+      await axe(page, `${size}, ${look}: ${name}`);
+      await page.keyboard.press("Escape");
+      await sleep(120);
+    }
+    await button(page, "Listen").click();
+    await sleep(250);
+    await axe(page, `${size}, ${look}: reading aloud`);
+    await v.close();
+  }
+  for (const [name, viewport, big] of [["200 % text on a phone", { width: 390, height: 844 }, true], ["320 × 256", { width: 320, height: 256 }], ["a phone lying down", { width: 844, height: 390 }], ["200 % text on a desktop", { width: 1280, height: 800 }, true]]) {
+    const v = await open(browser, { size: "phone", context: { viewport, hasTouch: true, isMobile: false } });
+    const { page } = v;
+    if (big) await v.context.addInitScript(() => window.top === window && document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = "200%")));
+    await show(page, PAPER);
+    check((await words(page)).length > 10, `${name}: there are words on the page`, (await words(page)).length);
+    await page.keyboard.press("Enter");
+    await sleep(300);
+    await fits(page, name);
+    const cut = await page.evaluate(() => [...document.querySelectorAll("button, a[href], input")].filter((x) => x.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false && !x.closest("[inert]")).filter((x) => { const b = x.getBoundingClientRect(); return b.width > 2 && (b.right > innerWidth + 1 || b.left < -1 || b.bottom > innerHeight + 1 || b.top < -1); }).map((x) => x.getAttribute("aria-label") || x.textContent.slice(0, 30)));
+    check(cut.length === 0, `${name}: every control is on the screen`, cut.join(", "));
+    await page.keyboard.press("d");
+    await sleep(300);
+    await fits(page, `${name}, display options`);
+    await page.screenshot({ path: `${OUT}/fit-${viewport.width}x${viewport.height}${big ? "-200" : ""}.png` });
+    await v.close();
+  }
+});
+
+await part("speed", async () => {
+  if (!CHROMIUM) return section("  (measured in Chromium)");
+  await fresh(PAPER);
+  await fresh(BOOK);
+  // When the first page is there: the moment its frame is no longer hidden.
+  const watch = () => {
+    if (window.top !== window) return;
+    window.qaLong = [];
+    new PerformanceObserver((l) => window.qaLong.push(...l.getEntries().map((e) => [Math.round(e.startTime), Math.round(e.duration)]))).observe({ type: "longtask", buffered: true });
+    new MutationObserver(() => {
+      if (!window.qaFirst && document.querySelector('iframe.np-frame:not([aria-hidden="true"])')) window.qaFirst = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-hidden"] });
+  };
+  const time = async (doc, slow) => {
+    const v = await open(browser, { size: "phone" });
+    await v.context.addInitScript(watch);
+    if (slow) await (await v.context.newCDPSession(v.page)).send("Emulation.setCPUThrottlingRate", { rate: slow });
+    await v.page.goto(`${WEB}/app/read/?doc=${doc}`);
+    const ms = await until(() => v.page.evaluate(() => window.qaFirst), 20000, 30);
+    return { v, ms: Math.round(ms) };
+  };
+  const paper = await time(PAPER);
+  check(paper.ms < 1000, `a 12-page paper: ${paper.ms} ms to its first page (at most 1000)`, paper.ms);
+  await paper.v.close();
+  const book = await time(BOOK, 4);
+  check(book.ms < 2500, `a 700-page text on a slow phone (4 × slower): ${book.ms} ms (at most 2500)`, book.ms);
+  await book.v.close();
+
+  const quick = await time(BOOK);
+  const { page } = quick.v;
+  await sleep(1500);
+  const from = await page.evaluate(() => performance.now());
+  for (let i = 0; i < 40; i++) await turning(page, () => page.keyboard.press("ArrowRight"), 3000);
+  const longest = await page.evaluate((from) => Math.max(0, ...window.qaLong.filter(([at]) => at > from).map(([, ms]) => ms)), from);
+  check(longest <= 50, `40 page turns: the longest wait is ${longest || "under 50"} ms (at most 50)`, longest);
+  await quick.v.close();
+});
+
+await browser.close();
+finish();

@@ -23,6 +23,7 @@ class NpPressable extends StatefulWidget {
     super.key,
     required this.onTap,
     required this.builder,
+    this.onLongPress,
     this.semanticLabel,
     this.tooltip,
     this.selected,
@@ -30,10 +31,14 @@ class NpPressable extends StatefulWidget {
     this.focusRadius = 8,
     this.minSize = const Size(kNpTarget, kNpTarget),
     this.excludeChildSemantics = false,
+    this.stretch = false,
   });
 
   /// Null disables the control (and announces it as disabled).
   final VoidCallback? onTap;
+
+  /// A shortcut to something that has a button of its own, too.
+  final VoidCallback? onLongPress;
   final PressableBuilder builder;
 
   /// What a screen reader announces. Leave null when the child's own text
@@ -51,6 +56,9 @@ class NpPressable extends StatefulWidget {
 
   /// Hide the child's semantics (when [semanticLabel] says it all).
   final bool excludeChildSemantics;
+
+  /// As wide as its place (a row of a list), not as its content.
+  final bool stretch;
 
   @override
   State<NpPressable> createState() => _NpPressableState();
@@ -75,7 +83,9 @@ class _NpPressableState extends State<NpPressable> {
         minWidth: widget.minSize.width,
         minHeight: widget.minSize.height,
       ),
-      child: Center(widthFactor: 1, heightFactor: 1, child: child),
+      child: widget.stretch
+          ? child
+          : Center(widthFactor: 1, heightFactor: 1, child: child),
     );
 
     // Focus ring: drawn outside the control, never shifts layout.
@@ -111,6 +121,7 @@ class _NpPressableState extends State<NpPressable> {
         onTapUp: enabled ? (_) => _setPressed(false) : null,
         onTapCancel: enabled ? () => _setPressed(false) : null,
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         child: child,
       ),
     );

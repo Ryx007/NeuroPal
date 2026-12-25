@@ -29,6 +29,31 @@ jobs:
         run: npm test
       - name: Generated copies are in sync (Expo, platform, backend, Dart, Swift, CSS)
         run: node packages/tokens/scripts/sync.js --check
+      - name: Reader rules tests
+        working-directory: packages/reader
+        run: node --test test/*.test.js
+      - name: Generated reader copies are up to date
+        run: node packages/reader/scripts/sync.js --check
+      - name: Crisis check tests
+        working-directory: packages/care
+        run: node --test test/*.test.js
+      - name: Generated copies of the crisis check are up to date
+        run: node packages/care/scripts/sync.js --check
+
+  reader-page:
+    name: Reading page (Chrome, WebKit, Firefox)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: packages/reader/e2e
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium-headless-shell webkit firefox
+      - run: npm test
 
   backend:
     name: Backend

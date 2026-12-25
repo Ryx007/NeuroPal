@@ -11,8 +11,14 @@ const { runChildJob } = require('./childJobs');
 // The first open of a book triggers the unpack (deduplicated per document);
 // reading never waits for ingest.
 
-const LAYOUT_VERSION = 1;
+// 2: word counts, contents entries located, cover, authors, .words.json.
+// Books unpacked by an older version are unpacked again when next opened.
+const LAYOUT_VERSION = 2;
 const inflight = new Map(); // docId -> Promise<{dir, manifest}>
+// A book that can't be opened isn't tried again on every request (each try
+// unpacks it again): docId -> { at, err }
+const failed = new Map();
+const RETRY_AFTER_MS = 10 * 60 * 1000;
 
 function storageRoot() {
     return process.env.STORAGE_ROOT || './storage';
@@ -29,12 +35,31 @@ async function ensureEpub(doc) {
         return { dir, manifest: doc.epub.manifest };
     }
     const id = String(doc._id);
+    const before = failed.get(id);
+    if (before) {
+        if (Date.now() - before.at < RETRY_AFTER_MS) throw before.err;
+        failed.delete(id);
+    }
     if (!inflight.has(id)) {
         const src = path.resolve(storageRoot(), doc.file.relativePath);
         const job = (async () => {
             await fs.promises.access(src); // ENOENT → the route's "file not on disk"
             fs.mkdirSync(path.dirname(dir), { recursive: true });
-            const r = await runChildJob({ kind: 'epub-unpack', src, dest: dir }, { timeoutMs: 3 * 60 * 1000 });
+            let r;
+            try {
+                r = await runChildJob({ kind: 'epub-unpack', src, dest: dir }, { timeoutMs: 3 * 60 * 1000 });
+            } catch (err) {
+                // The child may have been stopped in the middle of writing.
+                await removeHalves(dir);
+                if (!err.status) {
+                    err.status = 422;
+                    err.expose = true;
+                    err.message = 'this book is damaged and can’t be opened';
+                }
+                if (failed.size > 1000) failed.clear();
+                failed.set(id, { at: Date.now(), err });
+                throw err;
+            }
             await Document.updateOne(
                 { _id: doc._id },
                 {
@@ -49,6 +74,12 @@ async function ensureEpub(doc) {
                     },
                 },
             );
+            if (r.manifest.meta?.authors?.length) {
+                await Document.updateOne(
+                    { _id: doc._id, 'meta.authors.0': { $exists: false } },
+                    { $set: { 'meta.authors': r.manifest.meta.authors } },
+                );
+            }
             return { dir, manifest: r.manifest };
         })().finally(() => inflight.delete(id));
         inflight.set(id, job);
@@ -82,8 +113,14 @@ async function resolveEntry(dir, requestPath) {
     return null;
 }
 
-async function removeUnpacked(docId) {
-    await fs.promises.rm(unpackDir(docId), { recursive: true, force: true }).catch(() => {});
+// <dir>.tmp-<pid> and <dir>.old-<pid>, see epubUnpack.js
+async function removeHalves(dir) {
+    const names = await fs.promises.readdir(path.dirname(dir)).catch(() => []);
+    for (const n of names) {
+        if (n.startsWith(`${path.basename(dir)}.`)) {
+            await fs.promises.rm(path.join(path.dirname(dir), n), { recursive: true, force: true }).catch(() => {});
+        }
+    }
 }
 
-module.exports = { ensureEpub, resolveEntry, removeUnpacked, unpackDir };
+module.exports = { ensureEpub, resolveEntry, unpackDir };

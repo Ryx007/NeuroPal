@@ -1,6 +1,8 @@
 import CoreGraphics
 import CoreText
 import Foundation
+import ImageIO
+import NPReading
 #if canImport(PDFKit)
 import PDFKit
 #endif
@@ -9,8 +11,8 @@ import PDFKit
 // session. Uploads walk through the ingest stages over ~13 s (pending →
 // parsing → chunking → embedding → ready) and txt/md/pdf uploads get their
 // real text (PDFKit), so the reader works on your own files without a server.
-// The sample paper and review have an "original PDF" (drawn on demand), and
-// an uploaded PDF keeps its own.
+// The sample papers have original pages and covers (drawn on demand), and an
+// uploaded PDF keeps its own.
 extension MockNeuroPalAPI {
     public func documents(query: String?) async throws -> [NPDocument] {
         await pause()
@@ -96,21 +98,53 @@ extension MockNeuroPalAPI {
     public func readingProgress(id: String) async throws -> ReadingProgress {
         await pause()
         try requireSession()
-        if let saved = MockIngest.shared.progress(for: id) { return saved }
-        let d = lock.withLock { documentsStore.first { $0.id == id } }
-        return ReadingProgress(progress: d?.readingProgress, lastWordIndex: nil, lastPage: nil, lastOpenedAt: d?.lastReadAt)
+        return MockIngest.shared.progress(for: id) ?? MockFixtures.places[id] ?? ReadingProgress()
     }
 
-    public func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws {
+    @discardableResult
+    public func saveReadingProgress(id: String, _ update: ReadingProgressUpdate) async throws -> ReadingProgress {
         try requireSession()
-        MockIngest.shared.save(id, ReadingProgress(progress: update.progress, lastWordIndex: update.lastWordIndex,
-                                                   lastPage: update.lastPage, lastOpenedAt: Date()))
+        var p = MockIngest.shared.progress(for: id) ?? MockFixtures.places[id] ?? ReadingProgress()
+        let at = update.at.flatMap(NPDateFormat.parse) ?? Date()
+        // An older place never replaces a newer one.
+        if let held = p.positionAt, held > at { return p }
+        p.progress = update.progress ?? p.progress
+        p.lastWordIndex = update.lastWordIndex.map(Double.init) ?? p.lastWordIndex
+        p.lastPage = update.lastPage.map(Double.init) ?? p.lastPage
+        p.positionAt = at
+        p.lastOpenedAt = Date()
+        MockIngest.shared.save(id, p)
         lock.withLock {
             if let i = documentsStore.firstIndex(where: { $0.id == id }) {
-                documentsStore[i].readingProgress = update.progress
+                documentsStore[i].readingProgress = p.progress
                 documentsStore[i].lastReadAt = Date()
             }
         }
+        return p
+    }
+
+    public func syncAnnotations(documentID: String, _ items: [ReadingAnnotation]) async throws -> [ReadingAnnotation] {
+        await pause()
+        try requireSession()
+        return MockIngest.shared.merge(items, documentID: documentID)
+    }
+
+    public func study(documentID: String, _ request: StudyRequest) async throws -> QueryAnswer {
+        try await Task.sleep(for: latency * 4)
+        try requireSession()
+        return MockFixtures.study(request, documentID: documentID)
+    }
+
+    public func flashcards(documentID: String, count: Int) async throws -> [StudyDeck.Card] {
+        try await Task.sleep(for: latency * 4)
+        try requireSession()
+        return MockFixtures.cards
+    }
+
+    public func recap(documentID: String, chapter: Int?, word: Int) async throws -> Recap {
+        try await Task.sleep(for: latency * 2)
+        try requireSession()
+        return MockFixtures.recap
     }
 
     public func ask(documentID: String, question: String, threadID: String?) async throws -> QueryAnswer {
@@ -146,53 +180,100 @@ extension MockNeuroPalAPI {
         DocTicket(ticket: "mock-ticket", expiresAt: Date().addingTimeInterval(12 * 3600))
     }
 
+    /// The bundled sample book (Mock/MockBook): real files.
     public func epubManifest(documentID: String) async throws -> EpubManifest {
         await pause()
         try requireSession()
         guard documentID == MockFixtures.bookID else {
             throw APIError.server(status: 400, message: "Offline, only the sample book opens as an EPUB.")
         }
-        return EpubManifest(
-            id: documentID, title: "Quantum Light, Gently",
-            spine: [.init(index: 0, href: "ch1.xhtml"), .init(index: 1, href: "ch2.xhtml"), .init(index: 2, href: "ch3.xhtml")],
-            toc: [
-                .init(title: "1. Light, counted one photon at a time", href: "ch1.xhtml", anchor: "c1"),
-                .init(title: "2. Pairs from a crystal", href: "ch2.xhtml", anchor: "c2", children: [
-                    .init(title: "2.1 What the split conserves", href: "ch2.xhtml#s21", anchor: "s21"),
-                    .init(title: "2.2 Heralding", href: "ch2.xhtml#s22", anchor: "s22"),
-                ]),
-                .init(title: "3. Images from correlations", href: "ch3.xhtml", anchor: "c3"),
-            ],
-            pageList: [
-                .init(page: "1", href: "ch1.xhtml", anchor: "page1"), .init(page: "2", href: "ch1.xhtml", anchor: "page2"),
-                .init(page: "3", href: "ch2.xhtml", anchor: "page3"), .init(page: "4", href: "ch2.xhtml", anchor: "page4"),
-                .init(page: "5", href: "ch3.xhtml", anchor: "page5"),
-            ])
+        return MockBook.manifest
     }
 
-    /// No page renders offline: the reader shows "Page image not available offline".
-    public func pageImageURL(documentID: String, page: Int, ticket: String?) -> URL {
-        host.appending(path: "/api/documents/\(documentID)/page/\(page)")
+    public func epubFile(documentID: String, path: String) async throws -> Data {
+        try requireSession()
+        guard documentID == MockFixtures.bookID, let data = MockBook.file(path) else { throw APIError.notFound }
+        return data
     }
 
-    /// The original PDF: uploaded PDFs keep theirs; the sample paper and
-    /// review get one drawn from their text (a page per pageMap page).
-    public func downloadOriginalFile(documentID: String) async throws -> URL {
+    public func epubFolder(documentID: String, of path: String, ticket: String?) -> URL {
+        host.appending(path: "/api/documents/\(documentID)/epub/")
+    }
+
+    public func epubSearch(documentID: String, query: String) async throws -> BookSearch {
         await pause()
         try requireSession()
-        if let kept = MockIngest.shared.original(for: documentID) { return kept }
-        guard documentID == MockFixtures.paperID || documentID == MockFixtures.spadID,
-              let text = MockFixtures.texts[documentID] else { throw APIError.notFound }
-        let url = FileManager.default.temporaryDirectory.appending(path: "np-original-\(documentID).pdf")
-        guard MockPDF.write(text, to: url) else { throw APIError.notFound }
-        return url
+        let q = ReadingText.searchQuery(query)
+        var hits: [BookSearch.Hit] = []
+        for c in MockBook.chapters.indices {
+            let words = MockBook.words(c)
+            for h in ReadingText.search(ReadingText.searchIndex(words), for: q) {
+                let s = ReadingText.snippet(words, start: h.start, end: h.end)
+                hits.append(.init(chapter: c, start: h.start, end: h.end, before: s.before, match: s.match, after: s.after))
+            }
+        }
+        return BookSearch(hits: hits)
     }
 
-    /// The bundled sample book (Mock/MockBook): real files, so the EPUB view works offline.
-    public func epubBaseURL(documentID: String, ticket: String?) -> URL {
-        guard let folder = Bundle.module.url(forResource: "MockBook", withExtension: nil) else { return host }
-        return URL(fileURLWithPath: folder.path, isDirectory: true)
+    public func pageImage(documentID: String, page: Int) async throws -> Data {
+        await pause()
+        try requireSession()
+        guard let pdf = original(documentID), let data = MockPDF.picture(of: pdf, page: page, width: 1240) else { throw APIError.notFound }
+        return data
     }
+
+    public func cover(documentID: String, width: Int) async throws -> Data {
+        await pause()
+        try requireSession()
+        if documentID == MockFixtures.bookID { return MockPDF.jacket(width: width) }
+        guard let pdf = original(documentID), let data = MockPDF.picture(of: pdf, page: 1, width: width) else { throw APIError.notFound }
+        return data
+    }
+
+    /// Uploaded PDFs keep theirs; the sample papers get one drawn from their
+    /// text (a page per pageMap page).
+    private func original(_ id: String) -> URL? {
+        if let kept = MockIngest.shared.original(for: id) { return kept }
+        guard let text = MockFixtures.texts[id], !text.pageMap.isEmpty else { return nil }
+        let url = FileManager.default.temporaryDirectory.appending(path: "np-mock-original-\(id).pdf")
+        return FileManager.default.fileExists(atPath: url.path) || MockPDF.write(text, to: url) ? url : nil
+    }
+}
+
+/// The sample book's files, read from the bundle.
+enum MockBook {
+    static let chapters = ["cover.xhtml", "ch1.xhtml", "ch2.xhtml", "ch3.xhtml"]
+
+    static func file(_ name: String) -> Data? {
+        guard !name.contains(".."), let folder = Bundle.module.url(forResource: "MockBook", withExtension: nil) else { return nil }
+        return try? Data(contentsOf: folder.appending(path: name))
+    }
+
+    private static func text(_ chapter: Int) -> String { file(chapters[chapter]).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    static func words(_ chapter: Int) -> [String] { ChapterWords(xhtml: text(chapter)).words }
+
+    /// The first word at or after the element with this id.
+    private static func word(_ chapter: Int, _ id: String) -> Int {
+        let t = text(chapter)
+        return t.range(of: "id=\"\(id)\"").map { ChapterWords(xhtml: String(t[..<$0.lowerBound])).words.count } ?? 0
+    }
+
+    static let manifest = EpubManifest(
+        title: "Quantum Light, Gently",
+        spine: chapters.indices.map { .init(href: chapters[$0], words: words($0).count) },
+        toc: [
+            .init(title: "Cover", chapter: 0),
+            .init(title: "1. Light, counted one photon at a time", chapter: 1),
+            .init(title: "2. Pairs from a crystal", chapter: 2, children: [
+                .init(title: "2.1 What the split conserves", chapter: 2, word: word(2, "s21")),
+                .init(title: "2.2 Heralding", chapter: 2, word: word(2, "s22")),
+            ]),
+            .init(title: "3. Images from correlations", chapter: 3),
+        ],
+        pageList: [(1, "page1", "1"), (1, "page2", "2"), (2, "page3", "3"), (2, "page4", "4"), (3, "page5", "5")].map {
+            .init(page: $0.2, chapter: $0.0, word: word($0.0, $0.1))
+        },
+        language: "en")
 }
 
 /// Simulated ingest and saved reading positions for the mock (process-wide).
@@ -203,6 +284,7 @@ final class MockIngest: @unchecked Sendable {
     private var texts: [String: DocumentText] = [:]
     private var positions: [String: ReadingProgress] = [:]
     private var originals: [String: URL] = [:]
+    private var marks: [String: [ReadingAnnotation]] = [:]
 
     func begin(_ id: String, text: DocumentText?) {
         lock.withLock {
@@ -233,6 +315,14 @@ final class MockIngest: @unchecked Sendable {
     func progress(for id: String) -> ReadingProgress? { lock.withLock { positions[id] } }
     func save(_ id: String, _ p: ReadingProgress) { lock.withLock { positions[id] = p } }
 
+    func merge(_ items: [ReadingAnnotation], documentID: String) -> [ReadingAnnotation] {
+        lock.withLock {
+            let merged = ReadingAnnotations.merge(marks[documentID] ?? MockFixtures.marks[documentID] ?? [], items)
+            marks[documentID] = merged
+            return merged
+        }
+    }
+
     /// The document as the server would report it right now.
     func current(_ doc: NPDocument) -> NPDocument {
         guard let start = lock.withLock({ started[doc.id] }) else { return doc }
@@ -254,6 +344,7 @@ final class MockIngest: @unchecked Sendable {
         default:
             d.status = .ready
             d.progress = 1
+            d.ingestFinishedAt = start.addingTimeInterval(13)
         }
         return d
     }
@@ -355,6 +446,52 @@ enum MockPDF {
         return true
     }
 
+    private static func jpeg(_ image: CGImage?) -> Data? {
+        let out = NSMutableData()
+        guard let image, let to = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(to, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(to) ? out as Data : nil
+    }
+
+    private static func canvas(_ width: Int, _ height: Int) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    }
+
+    static func picture(of url: URL, page: Int, width: Int) -> Data? {
+        guard let page = CGPDFDocument(url as CFURL)?.page(at: page) else { return nil }
+        let box = page.getBoxRect(.mediaBox)
+        let k = CGFloat(width) / box.width
+        guard let c = canvas(width, Int(box.height * k)) else { return nil }
+        c.setFillColor(gray: 1, alpha: 1)
+        c.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: box.height * k))
+        c.scaleBy(x: k, y: k)
+        c.drawPDFPage(page)
+        return jpeg(c.makeImage())
+    }
+
+    /// The sample book's own cover, like the one in its first file.
+    static func jacket(width: Int) -> Data {
+        let k = CGFloat(width) / 400
+        guard let c = canvas(width, Int(600 * k)) else { return Data() }
+        c.scaleBy(x: k, y: k)
+        c.setFillColor(red: 0x17 / 255, green: 0x26 / 255, blue: 0x3f / 255, alpha: 1)
+        c.fill(CGRect(x: 0, y: 0, width: 400, height: 600))
+        c.setStrokeColor(red: 0xf3 / 255, green: 0xe9 / 255, blue: 0xd2 / 255, alpha: 0.6)
+        c.setLineWidth(2.4)
+        for x in [150.0, 250] { for r in stride(from: 24.0, through: 144, by: 24) { c.strokeEllipse(in: CGRect(x: x - r, y: 410 - r, width: 2 * r, height: 2 * r)) } }
+        let ink = CGColor(red: 0xf3 / 255, green: 0xe9 / 255, blue: 0xd2 / 255, alpha: 1)
+        for (line, size, y) in [("Quantum Light,", 42.0, 170.0), ("Gently", 42, 120), ("A sample book", 20, 52)] {
+            let text = NSAttributedString(string: line, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Georgia" as CFString, size, nil),
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): ink,
+            ])
+            c.textPosition = CGPoint(x: 40, y: y)
+            CTLineDraw(CTLineCreateWithAttributedString(text as CFAttributedString), c)
+        }
+        return jpeg(c.makeImage()) ?? Data()
+    }
+
     /// The fixtures' few LaTeX islands, as they'd be typeset.
     static func unicodeMath(_ s: String) -> String {
         s.replacingOccurrences(of: "$$\\Gamma(\\rho_1, \\rho_2) = \\langle \\Delta I_1(\\rho_1)\\, \\Delta I_2(\\rho_2) \\rangle$$",
@@ -373,24 +510,39 @@ public extension MockFixtures {
     static let failedID = "64f0c0ffee00000000000005"
     static let spadID = "64f0c0ffee00000000000006"
 
+    static let longID = "64f0c0ffee00000000000007"
+
+    private static func ago(_ seconds: Double) -> Date { Date().addingTimeInterval(-seconds) }
+    private static let hour = 3600.0, day = 86_400.0
+
     static let documents: [NPDocument] = [
         NPDocument(id: paperID, title: "Correlation plenoptic imaging with entangled photons",
-                   subtitle: "Reading group · week 3", type: .pdf, status: .ready, progress: 1, pageCount: 6, wordCount: 563,
-                   readingProgress: 0.42, lastReadAt: Date().addingTimeInterval(-3600 * 5),
-                   createdAt: Date().addingTimeInterval(-86400 * 3)),
-        NPDocument(id: bookID, title: "Quantum Light, Gently", subtitle: "A sample book", type: .epub, status: .ready,
-                   progress: 1, pageCount: 0, wordCount: 443, readingProgress: 0.1,
-                   lastReadAt: Date().addingTimeInterval(-86400), createdAt: Date().addingTimeInterval(-86400 * 9)),
-        NPDocument(id: spadID, title: "Single-photon avalanche diode arrays for quantum imaging",
-                   subtitle: "Review · detectors", type: .arxiv, status: .ready, progress: 1, pageCount: 4, wordCount: 186,
-                   readingProgress: 0.08, lastReadAt: Date().addingTimeInterval(-86400 * 4),
-                   createdAt: Date().addingTimeInterval(-86400 * 6)),
+                   subtitle: "Reading group, week 3", type: .pdf, status: .ready, progress: 1, pageCount: 6, wordCount: 563,
+                   readingProgress: 0.42, lastReadAt: ago(5 * hour), createdAt: ago(3 * day),
+                   authors: ["Anna Rossi", "Ben Okafor", "Chiara Longo"], ingestFinishedAt: ago(3 * day), hasCover: true),
+        NPDocument(id: longID, title: "Light in Pairs: A Working Introduction", type: .pdf, status: .ready, progress: 1,
+                   pageCount: MockFixtures.longText.pageCount, wordCount: MockFixtures.longText.wordCount, readingProgress: 0.31,
+                   lastReadAt: ago(27 * hour), createdAt: ago(12 * day), authors: ["Maya Lindqvist"], ingestFinishedAt: ago(12 * day)),
+        NPDocument(id: bookID, title: "Quantum Light, Gently", type: .epub, status: .ready,
+                   progress: 1, pageCount: 0, wordCount: 443, readingProgress: 0.3, lastReadAt: ago(2 * day), createdAt: ago(9 * day),
+                   authors: ["Ida Sørensen"], ingestFinishedAt: ago(9 * day), hasCover: true),
+        NPDocument(id: spadID, title: "Single-photon avalanche diode arrays for quantum imaging", type: .arxiv, status: .ready, progress: 1,
+                   pageCount: 4, wordCount: 186, readingProgress: 1, lastReadAt: ago(4 * day), createdAt: ago(6 * day),
+                   authors: ["L. Moreau", "T. Haas"], finishedAt: ago(4 * day), ingestFinishedAt: ago(6 * day), hasCover: true),
         NPDocument(id: notesID, title: "PhD exam notes — second quantisation", type: .md, status: .ready, progress: 1,
-                   wordCount: 120, readingProgress: 0, createdAt: Date().addingTimeInterval(-86400 * 14)),
+                   wordCount: 120, readingProgress: 0, createdAt: ago(14 * day), ingestFinishedAt: ago(14 * day)),
         NPDocument(id: processingID, title: "Hong–Ou–Mandel interference, revisited", type: .pdf, status: .embedding,
-                   progress: 0.62, createdAt: Date().addingTimeInterval(-120)),
+                   progress: 0.62, createdAt: ago(120)),
         NPDocument(id: failedID, title: "scan_0042.djvu", type: .djvu, status: .failed, progress: 0,
-                   createdAt: Date().addingTimeInterval(-86400 * 2), ingestError: "No text found in this file."),
+                   createdAt: ago(2 * day), ingestError: "No text found in this file."),
+    ]
+
+    /// Where the person was in each.
+    static let places: [String: ReadingProgress] = [
+        paperID: ReadingProgress(progress: 0.42, lastWordIndex: 236, lastPage: 3, lastOpenedAt: ago(5 * hour), positionAt: ago(5 * hour)),
+        longID: ReadingProgress(progress: 0.31, lastWordIndex: Double(longText.wordCount ?? 0) * 0.31, lastPage: 20, lastOpenedAt: ago(27 * hour), positionAt: ago(27 * hour)),
+        bookID: ReadingProgress(progress: 0.3, lastWordIndex: 98, lastPage: 1, lastOpenedAt: ago(2 * day), positionAt: ago(2 * day)),
+        spadID: ReadingProgress(progress: 1, lastWordIndex: 185, lastPage: 4, lastOpenedAt: ago(4 * day), positionAt: ago(4 * day)),
     ]
 
     static let paperText = """
@@ -470,6 +622,7 @@ public extension MockFixtures {
     """
 
     static let texts: [String: DocumentText] = [
+        longID: longText,
         paperID: DocumentText(
             id: paperID, title: "Correlation plenoptic imaging with entangled photons", text: paperText, pageCount: 6,
             wordCount: 563,

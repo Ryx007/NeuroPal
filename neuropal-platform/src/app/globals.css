@@ -12,8 +12,20 @@
  */
 
 /* ------------------------------------------------------------ skins ---- */
+:root {
+  /* For the first paint; the resolved palette brings its own (lib/appearance.ts). */
+  --np-selected: color-mix(in srgb, var(--np-accent-fill) 20%, var(--np-surface-container));
+  --np-selected-ink: var(--np-on-surface);
+  --np-selected-line: var(--np-accent-text);
+  --np-calm: #8fd9b6;
+  --np-calm-ink: #141416;
+}
+
 :root,
 [data-skin="signal"] {
+  --title-weight: 700;
+  --title-wdth: 100;
+  --title-ls: -0.01em;
   --font-display: var(--font-archivo), "Archivo", "Arial Black", system-ui, sans-serif;
   --font-body: var(--font-atkinson-next), "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-label: var(--font-atkinson-mono), "Atkinson Hyperlegible Mono", ui-monospace, monospace;
@@ -21,9 +33,6 @@
   --display-wdth: 112;
   --display-ls: -0.025em;
   --wordmark-wdth: 125;
-  --label-weight: 700;
-  --label-ls: 0.14em;
-  --label-color: var(--np-outline);
   --panel-bg: color-mix(in srgb, var(--np-panel-color) calc(var(--np-panel-alpha) * 100%), transparent);
   --panel-solid: var(--np-surface-container);
   --panel-border: var(--np-border) solid var(--np-line);
@@ -52,6 +61,7 @@
 }
 
 [data-skin="signal"][data-type="Condensed"] {
+  --title-wdth: 75;
   --display-wdth: 68;
   --display-weight: 800;
   --display-ls: -0.005em;
@@ -60,6 +70,7 @@
 
 [data-skin="signal"][data-type="Grotesk"] {
   --font-display: var(--font-space-grotesk), "Space Grotesk", system-ui, sans-serif;
+  --title-weight: 600;
   --display-wdth: 100;
   --display-weight: 700;
   --display-ls: -0.02em;
@@ -85,6 +96,9 @@
 }
 
 [data-skin="classic"] {
+  --title-weight: 600;
+  --title-wdth: 100;
+  --title-ls: -0.015em;
   --font-display: var(--font-space-grotesk), "Space Grotesk", system-ui, sans-serif;
   --font-body: var(--font-inter), "Inter", system-ui, sans-serif;
   --font-label: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
@@ -92,9 +106,6 @@
   --display-wdth: 100;
   --display-ls: -0.015em;
   --wordmark-wdth: 100;
-  --label-weight: 500;
-  --label-ls: 0.2em;
-  --label-color: var(--np-accent-text);
   --panel-bg:
     linear-gradient(
       135deg,
@@ -152,20 +163,14 @@ html[data-dark="false"] {
   color-scheme: light;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  html {
-    scroll-behavior: smooth;
-  }
-}
-
 body {
   margin: 0;
   min-height: 100vh;
   background: var(--np-surface);
   color: var(--np-on-surface);
   font-family: var(--font-body);
-  font-size: 1.0625rem;
-  line-height: 1.6;
+  font-size: 1rem;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
@@ -268,26 +273,7 @@ main:focus {
   padding-block: clamp(2rem, 1.5rem + 2vw, 3.5rem) clamp(3rem, 2rem + 4vw, 5rem);
 }
 
-/* ------------------------------------------------------- background ---- */
-.np-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.np-backdrop__glow,
-.np-backdrop__grid,
-.np-backdrop__scan {
-  position: absolute;
-  inset: 0;
-}
-
-.np-backdrop__glow {
-  background: var(--glow);
-}
-
-.np-backdrop__grid,
+/* An engineering grid, for the preview of a look. */
 .np-grid-layer {
   background-image:
     linear-gradient(var(--grid-color) 1px, transparent 1px),
@@ -296,22 +282,8 @@ main:focus {
   background-position: -1px -1px;
 }
 
-.np-backdrop__grain {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  opacity: var(--grain-op);
-  mix-blend-mode: overlay;
-}
-
-.np-backdrop__scan {
-  opacity: var(--scan-op);
-  background: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px);
-}
-
 /* ------------------------------------------------------- typography ---- */
+/* The skin's wide face, for the one big line of the landing page. */
 .np-display {
   margin: 0;
   font-family: var(--font-display);
@@ -322,15 +294,42 @@ main:focus {
   text-wrap: balance;
 }
 
+/* A page's title, a section's title (docs/DESIGN.md, "Measures"). */
+.np-title,
+.np-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: var(--title-weight);
+  font-variation-settings: "wdth" var(--title-wdth);
+  letter-spacing: var(--title-ls);
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.np-title {
+  font-size: 1.75rem;
+  line-height: 1.215;
+}
+
+.np-heading {
+  font-size: 1.1875rem;
+  line-height: 1.37;
+}
+
+@media (min-width: 1024px) {
+  .np-title {
+    font-size: 2.125rem;
+    line-height: 1.18;
+  }
+}
+
+/* The name of a control or a group: small, plain, never a heading. */
 .np-label {
   margin: 0;
-  font-family: var(--font-label);
-  font-size: 0.75rem;
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-ls);
-  line-height: 1.4;
-  text-transform: uppercase;
-  color: var(--label-color);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.43;
+  color: var(--np-on-surface-variant);
 }
 
 .np-mono {
@@ -354,25 +353,18 @@ main:focus {
   line-height: 1.5;
 }
 
-.np-h1 {
-  font-size: clamp(2.5rem, 1.5rem + 4.4vw, 4.75rem);
-}
-
-.np-h2 {
-  font-size: clamp(2rem, 1.3rem + 2.8vw, 3.375rem);
-}
-
-.np-h3 {
-  font-size: clamp(1.375rem, 1.1rem + 0.9vw, 1.75rem);
-  line-height: 1.05;
+/* The public pages have more air: their title is a step larger. */
+.np-page-title {
+  font-size: clamp(2.125rem, 1.6rem + 2.2vw, 3.25rem);
+  line-height: 1.1;
 }
 
 .np-section-head {
   display: flex;
   flex-direction: column;
-  gap: 0.875rem;
-  max-width: 46rem;
-  margin-bottom: clamp(1.75rem, 1rem + 2vw, 2.75rem);
+  gap: 0.75rem;
+  max-width: 44rem;
+  margin-bottom: 1.5rem;
 }
 
 @keyframes np-stretch {
@@ -403,41 +395,22 @@ main:focus {
   box-shadow: var(--panel-shadow);
 }
 
-.np-led {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--np-accent-fill);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--np-accent-fill) 60%, transparent);
-}
-
 .np-tag {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.1875rem 0.5rem;
-  border-radius: 4px;
-  background: var(--panel-solid);
+  padding: 0.125rem 0.5rem;
+  border-radius: 6px;
+  background: var(--np-surface-high);
   color: var(--np-on-surface);
-  font-family: var(--font-label);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-size: 0.8125rem;
+  font-weight: 600;
   line-height: 1.4;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .np-tag--accent {
   background: var(--np-accent-fill);
   color: var(--np-accent-ink);
-}
-
-.np-tag--outline {
-  background: transparent;
-  border: 1.5px solid var(--np-control);
 }
 
 .np-btn {
@@ -497,10 +470,67 @@ main:focus {
   box-shadow: none;
 }
 
+/* Words that can be pressed, without a box. */
+.np-btn--quiet {
+  background: transparent;
+  color: var(--np-on-surface);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.np-btn--quiet:hover {
+  color: var(--np-on-surface);
+  background: color-mix(in srgb, var(--np-on-surface) 8%, transparent);
+  transform: none;
+}
+
+.np-btn--quiet:active {
+  transform: none;
+  background: color-mix(in srgb, var(--np-on-surface) 14%, transparent);
+}
+
 .np-btn--small {
-  min-height: 44px;
   padding: 0 0.875rem;
   font-size: 0.9375rem;
+}
+
+/* One icon, 48 px. Its name is its aria-label; the tooltip can add the key. */
+.np-icon-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--np-radius-control);
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.np-icon-btn > .np-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.np-icon-btn:hover {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.np-icon-btn[aria-pressed="true"],
+.np-icon-btn[aria-expanded="true"] {
+  background: var(--np-selected);
+  color: var(--np-selected-ink);
+}
+
+.np-icon-btn:disabled,
+.np-icon-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .np-icon {
@@ -509,52 +539,52 @@ main:focus {
   height: 1.125em;
 }
 
-/* Toggle chip (aria-pressed). Pressed = filled + a solid dot; unpressed =
-   outline + a hollow ring, so the state never depends on colour alone. */
+/* One of a few (aria-pressed). Chosen = the quiet tint and a tick: never
+   colour alone, never the accent of the one main button. */
 .np-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  padding: 0 0.75rem;
-  border: var(--ctl-border);
+  gap: 0.375rem;
+  min-height: 48px;
+  padding: 0 0.875rem;
+  border: 1.5px solid var(--np-outline-variant);
   border-radius: var(--np-radius-control);
   background: transparent;
   color: var(--np-on-surface);
   font-size: 0.9375rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
 }
 
-.np-chip::before {
-  content: "";
-  flex-shrink: 0;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-}
-
-.np-chip--plain::before {
-  display: none;
-}
-
 .np-chip:hover {
-  background: color-mix(in srgb, var(--np-on-surface) 8%, transparent);
+  border-color: var(--np-control);
 }
 
 .np-chip[aria-pressed="true"],
+.np-chip[aria-checked="true"],
 .np-chip.is-on {
-  background: var(--np-accent-fill);
-  color: var(--np-accent-ink);
-  border-color: var(--pressed-border);
+  background: var(--np-selected);
+  color: var(--np-selected-ink);
+  border-color: var(--np-selected-line);
 }
 
 .np-chip[aria-pressed="true"]::before,
+.np-chip[aria-checked="true"]::before,
 .np-chip.is-on::before {
-  background: currentColor;
+  content: "";
+  flex-shrink: 0;
+  width: 0.4em;
+  height: 0.75em;
+  margin: -0.15em 0.15em 0 0;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+
+.np-chip--plain::before {
+  display: none !important;
 }
 
 .np-chip:disabled,
@@ -583,7 +613,7 @@ main:focus {
 .np-field-label {
   display: block;
   margin-bottom: 0.375rem;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.9375rem;
 }
 
@@ -594,51 +624,54 @@ main:focus {
   color: var(--np-on-surface-variant);
 }
 
-/* Range slider with a 44px hit area. */
+/* Range slider with a 48px hit area. --fill (0…1) colours what is behind the knob. */
 .np-range {
+  --track: linear-gradient(to right, var(--np-control) calc(var(--fill, 0) * 100%), color-mix(in srgb, var(--np-on-surface) 22%, transparent) 0);
   -webkit-appearance: none;
   appearance: none;
   display: block;
   width: 100%;
-  height: 44px;
+  height: 48px;
   margin: 0;
   background: transparent;
   cursor: pointer;
 }
 
+.np-range:dir(rtl) {
+  --track: linear-gradient(to left, var(--np-control) calc(var(--fill, 0) * 100%), color-mix(in srgb, var(--np-on-surface) 22%, transparent) 0);
+}
+
 .np-range::-webkit-slider-runnable-track {
-  height: 10px;
-  border: 1.5px solid var(--np-control);
-  border-radius: 4px;
-  background:
-    repeating-linear-gradient(90deg, color-mix(in srgb, var(--np-on-surface) 30%, transparent) 0 1px, transparent 1px 12px),
-    var(--panel-solid);
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
 }
 
 .np-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 22px;
-  height: 32px;
-  margin-top: -12.5px;
-  border: 2px solid var(--np-on-surface);
-  border-radius: 5px;
-  background: var(--np-accent-fill);
-  box-shadow: 2px 2px 0 var(--np-shadow-color);
+  height: 22px;
+  margin-top: -9px;
+  border: 3px solid var(--panel-solid);
+  border-radius: max(5px, min(50%, var(--np-radius-control)));
+  background: var(--np-on-surface);
+  box-shadow: 0 0 0 1.5px var(--np-on-surface);
 }
 
 .np-range::-moz-range-track {
-  height: 10px;
-  border: 1.5px solid var(--np-control);
-  border-radius: 4px;
-  background: var(--panel-solid);
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
 }
 
 .np-range::-moz-range-thumb {
+  box-sizing: border-box;
   width: 22px;
-  height: 32px;
-  border: 2px solid var(--np-on-surface);
-  border-radius: 5px;
-  background: var(--np-accent-fill);
+  height: 22px;
+  border: 3px solid var(--panel-solid);
+  border-radius: max(5px, min(50%, var(--np-radius-control)));
+  background: var(--np-on-surface);
+  box-shadow: 0 0 0 1.5px var(--np-on-surface);
 }
 
 .np-sr-only {
@@ -674,26 +707,7 @@ main:focus {
   color: var(--np-accent-ink);
 }
 
-/* Hazard callout: warnings use stripes + words, never red alone. */
-.np-hazard {
-  display: flex;
-  align-items: stretch;
-  overflow: hidden;
-  border: 2px solid var(--np-on-surface);
-  border-radius: var(--radius-box);
-  background: var(--panel-solid);
-}
-
-.np-hazard::before {
-  content: "";
-  flex: 0 0 18px;
-  background: repeating-linear-gradient(-45deg, #ffc54d 0 6px, #141416 6px 12px);
-}
-
-.np-hazard > * {
-  padding: 0.625rem 0.875rem;
-}
-
+/* Something to know before going on: words beside a line, never red alone. */
 /* Pal: the companion's pebble body with an accent visor. */
 .np-pal {
   position: relative;
@@ -715,6 +729,31 @@ main:focus {
   height: 26%;
   border-radius: 6px;
   background: var(--np-accent-fill);
+}
+
+/* Windows' contrast themes take tints away: what is chosen keeps a mark, a
+   slider its line, and an icon the colour of its words. */
+@media (forced-colors: active) {
+  .np-chip[aria-pressed="true"],
+  .np-chip[aria-checked="true"],
+  .np-icon-btn[aria-pressed="true"] {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+
+  [aria-current]:not([aria-current="false"]),
+  [role="tab"][aria-selected="true"] {
+    text-decoration: underline 3px;
+    text-underline-offset: 0.35em;
+  }
+
+  .np-range {
+    --track: CanvasText;
+  }
+
+  svg {
+    color: inherit !important;
+  }
 }
 
 /* -------------------------------------------------- reduced motion ---- */

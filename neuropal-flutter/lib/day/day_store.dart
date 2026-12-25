@@ -362,9 +362,39 @@ class DayStore extends ChangeNotifier {
     _save();
   }
 
-  /// Another account: this day is cleared first (with its `gen`), so one
+  static String _awayKey(String account) => '$storageKey.of.$account';
+
+  /// Another account: this day is put away as it is (what hasn't been synced
+  /// yet is in it), and [account]'s own day comes back, or a fresh one. One
   /// person's check-ins never reach another person's account.
-  void resetFor(String account) {
+  void switchTo(String account) {
+    if (_owner == account) return;
+    final owner = _owner;
+    if (owner != null) {
+      unawaited(prefs.setString(_awayKey(owner), jsonEncode(_toStorage())));
+    }
+    final away = _readSaved(_awayKey(account));
+    if (away == null) {
+      _clear();
+    } else {
+      _restore(away);
+    }
+    _owner = account;
+    _save();
+    unawaited(prefs.remove(_awayKey(account)));
+    notifyListeners();
+  }
+
+  /// Forgets [account]'s day on this phone (the account was deleted).
+  void forget(String account) {
+    unawaited(prefs.remove(_awayKey(account)));
+    if (_owner != account) return;
+    _clear();
+    _save();
+    notifyListeners();
+  }
+
+  void _clear() {
     _state = null;
     _level = null;
     _checkins = const [];
@@ -373,9 +403,7 @@ class DayStore extends ChangeNotifier {
     _dump = const [];
     _gen = null;
     _syncedAt = null;
-    _owner = account;
-    _save();
-    notifyListeners();
+    _owner = null;
   }
 
   /// Sync switched on again: the next sync counts as a first one (§8).
@@ -609,18 +637,17 @@ class DayStore extends ChangeNotifier {
         return false;
       });
 
-  void _load() {
-    Object? saved;
-    final raw = prefs.getString(storageKey);
-    if (raw != null) {
-      try {
-        saved = jsonDecode(raw);
-      } on FormatException {
-        // A broken save starts a fresh day rather than crash the app.
-        saved = null;
-      }
+  void _load() => _restore(_readSaved(storageKey));
+
+  /// Null when there is none, or a broken one (a fresh day rather than a
+  /// crash).
+  Map<String, Object?>? _readSaved(String key) {
+    try {
+      final saved = jsonDecode(prefs.getString(key) ?? 'null');
+      return saved is Map ? saved.cast<String, Object?>() : null;
+    } on FormatException {
+      return null;
     }
-    _restore(saved is Map ? saved.cast<String, Object?>() : null);
   }
 
   void _restore(Map<String, Object?>? src) {

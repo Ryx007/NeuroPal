@@ -30,23 +30,17 @@ export function InterferenceLesson() {
             <li aria-current="page">Two-source interference</li>
           </ol>
         </nav>
-        <p className="np-label">Physics · Waves · Lesson 1</p>
-        <h1 id="lesson-title" className="np-display np-h1">
+        <h1 id="lesson-title" className="np-title np-page-title">
           Two-source interference
         </h1>
         <p className="np-lead">Why two sets of ripples make stripes, and what the stripes tell you about waves.</p>
-        <ul className={styles.meta} aria-label="About this lesson">
-          <li>About 10 minutes</li>
-          <li>4 steps</li>
-          <li>Nothing is scored</li>
-          <li>Stop whenever you like</li>
-        </ul>
+        <p className="np-muted">About 10 minutes. Nothing is scored, and you can stop whenever you like.</p>
         <nav aria-label="Lesson steps" className={styles.steps}>
           <ol>
             {STEPS.map((s, i) => (
               <li key={s.id}>
                 <a href={`#${s.id}`}>
-                  <span className={`np-mono ${styles.stepNum}`} aria-hidden="true">
+                  <span className={styles.stepNum} aria-hidden="true">
                     {i + 1}
                   </span>
                   {s.label}
@@ -58,8 +52,7 @@ export function InterferenceLesson() {
       </header>
 
       <section id="see-it" className={styles.step} aria-labelledby="see-it-title">
-        <p className="np-label">Step 1 of 4</p>
-        <h2 id="see-it-title" className="np-display np-h2">
+        <h2 id="see-it-title" className="np-title">
           See it
         </h2>
         <p className={styles.stepIntro}>
@@ -70,8 +63,7 @@ export function InterferenceLesson() {
       </section>
 
       <section id="understand-it" className={styles.step} aria-labelledby="understand-it-title">
-        <p className="np-label">Step 2 of 4</p>
-        <h2 id="understand-it-title" className="np-display np-h2">
+        <h2 id="understand-it-title" className="np-title">
           Understand it
         </h2>
         <fieldset className={styles.seg}>
@@ -95,12 +87,11 @@ export function InterferenceLesson() {
             ))}
           </div>
         </fieldset>
-        <div className={`np-panel ${styles.explain}`}>{EXPLANATIONS[prefs.level]}</div>
+        <div className={styles.explain}>{EXPLANATIONS[prefs.level]}</div>
       </section>
 
       <section id="through-interests" className={styles.step} aria-labelledby="through-interests-title">
-        <p className="np-label">Step 3 of 4</p>
-        <h2 id="through-interests-title" className="np-display np-h2">
+        <h2 id="through-interests-title" className="np-title">
           Through your interests
         </h2>
         <fieldset className={styles.seg}>
@@ -123,15 +114,14 @@ export function InterferenceLesson() {
             ))}
           </div>
         </fieldset>
-        <div className={`np-panel ${styles.explain}`}>
-          <h3 className={styles.explainTitle}>{interest.title}</h3>
+        <div className={styles.explain}>
+          <h3 className="np-heading">{interest.title}</h3>
           {interest.body}
         </div>
       </section>
 
       <section id="check-yourself" className={styles.step} aria-labelledby="check-yourself-title">
-        <p className="np-label">Step 4 of 4</p>
-        <h2 id="check-yourself-title" className="np-display np-h2">
+        <h2 id="check-yourself-title" className="np-title">
           Check yourself
         </h2>
         <p className={styles.stepIntro}>Try first. A hint is there if you want one, and the answer when you ask.</p>
@@ -139,8 +129,8 @@ export function InterferenceLesson() {
       </section>
 
       <section className={styles.step} aria-labelledby="remember-title">
-        <div className={`np-panel ${styles.remember}`}>
-          <h2 id="remember-title" className="np-display np-h3">
+        <div className={styles.remember}>
+          <h2 id="remember-title" className="np-heading">
             What to remember
           </h2>
           <ul>

@@ -7,18 +7,21 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:neuropal/calm/help_lines.dart';
+import 'package:neuropal/data/session_store.dart';
 import 'package:neuropal/data/settings_controller.dart';
 import 'package:neuropal/library/document_picker.dart';
 import 'package:neuropal/reader/speech_engine.dart';
 
-/// The default backend addresses, as hosts and base URLs.
+/// The server a build starts with, and one at home that a person typed.
 const cloudHost = 'api.ryx007.work';
 const cloudBase = 'https://api.ryx007.work';
-const tailscaleHost = 'ryx-mac-mini.tail73ed8.ts.net';
-const tailscaleBase = 'http://ryx-mac-mini.tail73ed8.ts.net:4000';
+const homeHost = 'mac-mini.local';
+const homeBase = 'http://mac-mini.local:4000';
 
 /// A speech engine the test drives by hand: it records what it was asked
 /// to say, and the test fires the engine's events (start, ranges, done).
@@ -28,6 +31,12 @@ class FakeSpeechEngine extends SpeechEngine {
   double? rate;
   double? pitch;
   VoiceChoice? voice;
+
+  /// The language of the last voice that was asked for.
+  String? lang;
+
+  /// Languages this phone has a voice for.
+  Set<String> speaks = {'en', 'it'};
   List<TtsVoice> voiceList = const [
     TtsVoice(name: 'en-us-x-iol-local', locale: 'en-US', quality: 'very high'),
     TtsVoice(name: 'it-it-x-kda-local', locale: 'it-IT', quality: 'high'),
@@ -36,16 +45,17 @@ class FakeSpeechEngine extends SpeechEngine {
   String get last => spoken.last;
 
   @override
-  Future<void> init() async {}
-
-  @override
   Future<void> setRate(double rate) async => this.rate = rate;
 
   @override
   Future<void> setPitch(double pitch) async => this.pitch = pitch;
 
   @override
-  Future<void> setVoice(VoiceChoice? voice) async => this.voice = voice;
+  Future<bool> setVoice(VoiceChoice? voice, String lang) async {
+    this.voice = voice;
+    this.lang = lang;
+    return speaks.contains(lang);
+  }
 
   @override
   Future<void> speak(String text) async => spoken.add(text);
@@ -62,6 +72,16 @@ class FakeSpeechEngine extends SpeechEngine {
   void fireRange(int start, int end, {String? text}) =>
       onProgress?.call(text ?? last, start, end);
   void fireError(String message) => onError?.call(message);
+
+  /// Reaches the [n]th word of what is being spoken (from 0).
+  void reach(int n) {
+    fireStart();
+    var at = 0;
+    for (var i = 0; i < n; i++) {
+      at = last.indexOf(' ', at) + 1;
+    }
+    fireRange(at, at + 1);
+  }
 }
 
 /// The JSON answer the backend's /healthz gives.
@@ -84,7 +104,7 @@ final Map<String, Handler> localModeAuth = {
 /// and refuses connections to every other host. [requests] (if given)
 /// records every request that reached a host.
 http.Client fakeBackend({
-  Set<String> reachableHosts = const {tailscaleHost},
+  Set<String> reachableHosts = const {cloudHost},
   Map<String, Handler> routes = const {},
   Duration delay = Duration.zero,
   List<http.Request>? requests,
@@ -254,6 +274,19 @@ class FakeAccountsServer {
     return jsonResponse({'token': issue(email), 'user': _user(email)}, 201);
   }
 }
+
+/// A phone (or a window of [size]) on which nothing animates by itself.
+void quietPhone(WidgetTester tester, {Size size = const Size(412, 915)}) {
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  tester.view.physicalSize = size * 3;
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+}
+
+/// A saved session, for an app that opens without asking the server.
+SessionStore signedIn() => SessionStore.memory({cloudBase: 'tok'});
 
 /// A client for which every host is unreachable.
 http.Client offlineBackend() => MockClient(
@@ -604,7 +637,7 @@ class FakeUploadServer {
   /// Completes when the server has paused (pauseAfter reached).
   Completer<void> paused = Completer<void>();
 
-  http.Client client({Set<String> reachableHosts = const {tailscaleHost}}) {
+  http.Client client({Set<String> reachableHosts = const {cloudHost}}) {
     return MockClient.streaming((request, body) async {
       if (!reachableHosts.contains(request.url.host)) {
         throw http.ClientException('Connection refused', request.url);

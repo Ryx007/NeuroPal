@@ -1,56 +1,75 @@
-// Plain data classes for what the backend returns (BRAIN.md §4).
-// Each `fromJson` is forgiving: missing fields get safe defaults, so an
-// older or newer backend never crashes the app.
+// Plain data classes for what the server returns (BRAIN.md §4). Each
+// `fromJson` is forgiving: missing fields get safe defaults, so an older or
+// newer server never crashes the app.
 
-String? _str(Object? v) => v is String ? v : null;
+String? _str(Object? v) => v is String && v.trim().isNotEmpty ? v : null;
 double _num(Object? v, [double fallback = 0]) =>
-    v is num ? v.toDouble() : fallback;
-int? _int(Object? v) => v is num ? v.toInt() : null;
-DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v) : null;
+    v is num && v.isFinite ? v.toDouble() : fallback;
+int? _int(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+List<Map<String, Object?>> _rows(Object? v) => [
+  if (v is List)
+    for (final e in v)
+      if (e is Map) e.cast<String, Object?>(),
+];
+List<String> _strings(Object? v) => [
+  if (v is List)
+    for (final e in v)
+      if (_str(e) != null) (e! as String).trim(),
+];
 
-/// The ingest states a document moves through on the backend.
-const List<String> kProcessingStatuses = [
+/// The states a document moves through while the server prepares it.
+const Set<String> kProcessingStatuses = {
   'pending',
   'parsing',
   'chunking',
   'embedding',
-];
+};
 
-/// One row of the library (`GET /api/documents`).
+/// One document of the library (`GET /api/documents`, `/api/documents/:id`).
 class DocumentSummary {
   const DocumentSummary({
     required this.id,
     required this.title,
-    required this.status,
+    this.status = 'ready',
     this.subtitle,
     this.type = 'txt',
+    this.authors = const [],
     this.ingestProgress = 0,
+    this.ingestStage,
     this.ingestError,
+    this.ingestFinishedAt,
     this.readingProgress = 0,
     this.lastReadAt,
+    this.finishedAt,
     this.pageCount,
     this.wordCount,
     this.createdAt,
-    this.mathUpgrade,
+    this.hasCover = false,
+    this.sizeBytes,
   });
 
   factory DocumentSummary.fromJson(Map<String, Object?> json) {
+    final meta = json['meta'];
+    final file = json['file'];
     return DocumentSummary(
       id: _str(json['_id']) ?? _str(json['id']) ?? '',
-      title: _str(json['title'])?.trim().isNotEmpty == true
-          ? (json['title'] as String).trim()
-          : 'Untitled',
+      title: _str(json['title'])?.trim() ?? 'Untitled',
       subtitle: _str(json['subtitle']),
       type: _str(json['type']) ?? 'txt',
       status: _str(json['status']) ?? 'pending',
+      authors: meta is Map ? _strings(meta['authors']) : const [],
       ingestProgress: _num(json['progress']).clamp(0, 1),
+      ingestStage: _str(json['ingestStage']),
       ingestError: _str(json['ingestError']),
+      ingestFinishedAt: _str(json['ingestFinishedAt']),
       readingProgress: _num(json['readingProgress']).clamp(0, 1),
-      lastReadAt: _date(json['lastReadAt']),
+      lastReadAt: _str(json['lastReadAt']),
+      finishedAt: _str(json['finishedAt']),
       pageCount: _int(json['pageCount']),
       wordCount: _int(json['wordCount']),
-      createdAt: _date(json['createdAt']),
-      mathUpgrade: _str(json['mathUpgrade']),
+      createdAt: _str(json['createdAt']),
+      hasCover: json['hasCover'] == true,
+      sizeBytes: file is Map ? _int(file['sizeBytes']) : null,
     );
   }
 
@@ -63,147 +82,262 @@ class DocumentSummary {
 
   /// pending | parsing | chunking | embedding | ready | failed.
   final String status;
+  final List<String> authors;
 
-  /// INGEST progress 0–1 (how far the backend got processing the file).
+  /// How far the server got preparing it, 0–1.
   final double ingestProgress;
+  final String? ingestStage;
   final String? ingestError;
 
-  /// READING progress 0–1 (how far the user has read/listened).
+  /// Changes when the text does (a note edited, processed again).
+  final String? ingestFinishedAt;
+
+  /// How far the person has read, 0–1.
   final double readingProgress;
-  final DateTime? lastReadAt;
+
+  /// ISO 8601, like every time here.
+  final String? lastReadAt;
+  final String? finishedAt;
   final int? pageCount;
   final int? wordCount;
-  final DateTime? createdAt;
+  final String? createdAt;
 
-  /// "queued" | "running" | "done" | "failed" (background math upgrade).
-  final String? mathUpgrade;
+  /// The server has a picture of its cover.
+  final bool hasCover;
+  final int? sizeBytes;
 
+  bool get isEpub => type == 'epub';
   bool get isReady => status == 'ready';
   bool get isFailed => status == 'failed';
   bool get isProcessing => kProcessingStatuses.contains(status);
+  bool get isFinished => finishedAt != null || readingProgress >= 0.995;
+
+  /// The pages can be looked at as they were printed.
+  bool get hasPages => type == 'pdf' || type == 'arxiv';
+  String get author => authors.join(', ');
+
+  DocumentSummary copyWith({
+    String? title,
+    double? readingProgress,
+    String? lastReadAt,
+    ({String? at})? finished,
+  }) => DocumentSummary(
+    id: id,
+    title: title ?? this.title,
+    status: status,
+    subtitle: subtitle,
+    type: type,
+    authors: authors,
+    ingestProgress: ingestProgress,
+    ingestStage: ingestStage,
+    ingestError: ingestError,
+    ingestFinishedAt: ingestFinishedAt,
+    readingProgress: readingProgress ?? this.readingProgress,
+    lastReadAt: lastReadAt ?? this.lastReadAt,
+    finishedAt: finished == null ? finishedAt : finished.at,
+    pageCount: pageCount,
+    wordCount: wordCount,
+    createdAt: createdAt,
+    hasCover: hasCover,
+    sizeBytes: sizeBytes,
+  );
+
+  Map<String, Object?> toJson() => {
+    '_id': id,
+    'title': title,
+    'subtitle': subtitle,
+    'type': type,
+    'status': status,
+    'meta': {'authors': authors},
+    'progress': ingestProgress,
+    'ingestStage': ingestStage,
+    'ingestError': ingestError,
+    'ingestFinishedAt': ingestFinishedAt,
+    'readingProgress': readingProgress,
+    'lastReadAt': lastReadAt,
+    'finishedAt': finishedAt,
+    'pageCount': pageCount,
+    'wordCount': wordCount,
+    'createdAt': createdAt,
+    'hasCover': hasCover,
+    'file': {'sizeBytes': sizeBytes},
+  };
 }
 
-/// A chapter anchor from the backend's real table of contents.
-class TocEntry {
-  const TocEntry({required this.title, this.startParagraph, this.startPage});
+/// An entry of a book's contents. [chapter] is null when it points nowhere.
+class BookEntry {
+  const BookEntry({
+    required this.title,
+    required this.chapter,
+    required this.word,
+    this.children = const [],
+  });
 
-  factory TocEntry.fromJson(Map<String, Object?> json) => TocEntry(
-    title: _str(json['title']) ?? '',
-    startParagraph: _int(json['startParagraph']),
-    startPage: _int(json['startPage']),
+  factory BookEntry.fromJson(Map<String, Object?> json) => BookEntry(
+    title: _str(json['title'])?.trim() ?? 'Untitled',
+    chapter: _int(json['chapter']),
+    word: _int(json['word']) ?? 0,
+    children: [
+      for (final c in _rows(json['children'])) BookEntry.fromJson(c),
+    ],
   );
 
   final String title;
-
-  /// Index into the /text paragraph list (split on blank lines).
-  final int? startParagraph;
-  final int? startPage;
+  final int? chapter;
+  final int word;
+  final List<BookEntry> children;
 }
 
-/// The reader/TTS source (`GET /api/documents/:id/text`).
-class DocumentText {
-  const DocumentText({
-    required this.id,
-    required this.title,
-    required this.text,
-    this.pageCount,
-    this.wordCount,
+/// `GET /api/documents/:id/epub-manifest`: a book's chapters, contents and
+/// printed pages.
+class BookManifest {
+  const BookManifest({
+    required this.spine,
     this.toc = const [],
-    this.source = 'chunks',
+    this.pages = const [],
+    this.authors = const [],
+    this.language,
+    this.raw = const {},
   });
 
-  factory DocumentText.fromJson(Map<String, Object?> json) {
-    final toc = json['toc'];
-    return DocumentText(
-      id: _str(json['id']) ?? _str(json['_id']) ?? '',
-      title: _str(json['title']) ?? 'Untitled',
-      text: _str(json['text']) ?? '',
-      pageCount: _int(json['pageCount']),
-      wordCount: _int(json['wordCount']),
-      toc: toc is List
-          ? [
-              for (final e in toc)
-                if (e is Map) TocEntry.fromJson(e.cast<String, Object?>()),
-            ]
-          : const [],
-      source: _str(json['source']) ?? 'chunks',
+  factory BookManifest.fromJson(Map<String, Object?> json) {
+    final meta = json['meta'];
+    return BookManifest(
+      raw: json,
+      spine: [
+        for (final s in _rows(json['spine']))
+          (
+            href: '${s['href'] ?? ''}',
+            title: _str(s['title']),
+            words: _int(s['words']) ?? 0,
+          ),
+      ],
+      toc: [for (final e in _rows(json['toc'])) BookEntry.fromJson(e)],
+      pages: [
+        for (final p in _rows(json['pageList']))
+          if (_int(p['chapter']) != null && p['page'] != null)
+            (
+              label: '${p['page']}',
+              chapter: _int(p['chapter'])!,
+              word: _int(p['word']) ?? 0,
+            ),
+      ],
+      authors: meta is Map ? _strings(meta['authors']) : const [],
+      language: meta is Map ? _str(meta['language']) : null,
     );
   }
 
-  final String id;
-  final String title;
-  final String text;
-  final int? pageCount;
-  final int? wordCount;
-  final List<TocEntry> toc;
+  final List<({String href, String? title, int words})> spine;
+  final List<BookEntry> toc;
+  final List<({String label, int chapter, int word})> pages;
+  final List<String> authors;
+  final String? language;
 
-  /// "chunks" (clean, ingested) or "raw-file" (ingest not finished).
-  final String source;
-}
-
-/// The resume point (`GET /api/documents/:id/progress`).
-class ReadingProgress {
-  const ReadingProgress({this.progress = 0, this.lastWordIndex = 0});
-
-  factory ReadingProgress.fromJson(Map<String, Object?> json) =>
-      ReadingProgress(
-        progress: _num(json['progress']).clamp(0, 1),
-        lastWordIndex: _int(json['lastWordIndex']) ?? 0,
-      );
-
-  final double progress;
-  final int lastWordIndex;
+  /// The answer as it came, for the copy on this phone.
+  final Map<String, Object?> raw;
 }
 
 /// A source passage an answer was built from.
 class Citation {
-  const Citation({required this.excerpt, this.page, this.chunkId});
+  const Citation({required this.excerpt, this.page, this.section});
 
   factory Citation.fromJson(Map<String, Object?> json) => Citation(
     excerpt: _str(json['excerpt'])?.trim() ?? '',
     page: _int(json['page']),
-    chunkId: _str(json['chunkId']),
+    section: _str(json['sectionHeading']),
   );
 
   final String excerpt;
 
-  /// Real page number, or null when the ingest knew no pages.
+  /// Real page number, or null when the server knew no pages.
   final int? page;
-  final String? chunkId;
+  final String? section;
 }
 
-/// `POST /api/documents/:id/query` → grounded answer + citations.
+/// `POST /api/documents/:id/query` → an answer and its sources.
 class AskAnswer {
   const AskAnswer({
     required this.answer,
     this.citations = const [],
-    this.mode = 'rag',
-    this.model,
-    this.provider,
+    this.crisis = false,
   });
 
-  factory AskAnswer.fromJson(Map<String, Object?> json) {
-    final cites = json['citations'];
-    return AskAnswer(
-      answer: _str(json['answer']) ?? '',
-      citations: cites is List
-          ? [
-              for (final c in cites)
-                if (c is Map) Citation.fromJson(c.cast<String, Object?>()),
-            ]
-          : const [],
-      mode: _str(json['mode']) ?? _str(json['method']) ?? 'rag',
-      model: _str(json['model']),
-      provider: _str(json['provider']),
-    );
-  }
+  factory AskAnswer.fromJson(Map<String, Object?> json) => AskAnswer(
+    answer: _str(json['answer']) ?? '',
+    citations: [
+      for (final c in _rows(json['citations'])) Citation.fromJson(c),
+    ],
+    crisis: json['crisis'] == true,
+  );
 
   /// Markdown.
   final String answer;
   final List<Citation> citations;
 
-  /// "rag" (searched the document) or "fallback" (read the raw text).
-  final String mode;
-  final String? model;
-  final String? provider;
+  /// The question was about the person: the server's careful reply.
+  final bool crisis;
+}
+
+/// One line of an earlier conversation about a document.
+typedef ChatLine = ({bool question, AskAnswer answer});
+
+typedef Flashcard = ({String front, String back});
+
+/// Cards with two sides that say something; the server makes 40 at most.
+List<Flashcard> flashcardsFrom(Object? json) => [
+  for (final c in _rows(json))
+    if ((_str(c['front'])?.trim() ?? '').isNotEmpty &&
+        (_str(c['back'])?.trim() ?? '').isNotEmpty)
+      (front: _str(c['front'])!.trim(), back: _str(c['back'])!.trim()),
+].take(40).toList();
+
+/// `POST /api/documents/:id/recap`: what came before a place.
+class Recap {
+  const Recap({required this.where, required this.points, required this.terms});
+
+  factory Recap.fromJson(Map<String, Object?> json) => Recap(
+    where: _str(json['where']) ?? '',
+    points: _strings(json['points']),
+    terms: [
+      for (final t in _rows(json['terms']))
+        if (_str(t['term']) != null)
+          (term: _str(t['term'])!, meaning: _str(t['meaning']) ?? ''),
+    ],
+  );
+
+  final String where;
+  final List<String> points;
+  final List<({String term, String meaning})> terms;
+}
+
+typedef BookHit = ({
+  int chapter,
+  int start,
+  int end,
+  String before,
+  String match,
+  String after,
+});
+
+/// `GET /api/documents/:id/epub-search`, word numbers within the chapter.
+class BookHits {
+  const BookHits({required this.hits, required this.more});
+
+  factory BookHits.fromJson(Map<String, Object?> json) => BookHits(
+    hits: [
+      for (final h in _rows(json['hits']))
+        (
+          chapter: _int(h['chapter']) ?? 0,
+          start: _int(h['start']) ?? 0,
+          end: _int(h['end']) ?? 0,
+          before: _str(h['before']) ?? '',
+          match: _str(h['match']) ?? '',
+          after: _str(h['after']) ?? '',
+        ),
+    ],
+    more: json['more'] == true,
+  );
+
+  final List<BookHit> hits;
+  final bool more;
 }

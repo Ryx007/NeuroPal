@@ -5,7 +5,7 @@
 // links — only absolute http(s) ones, opened safely. "[1]"-style markers
 // become buttons for the answer's sources when there are any.
 import type { ReactNode } from "react";
-import { latexToUnicode } from "./math";
+import { equationText } from "@/lib/reader-core/text.js";
 
 export interface MarkdownProps {
   text: string;
@@ -121,7 +121,7 @@ function inline(text: string, opts: Opts, key: string, depth = 0): ReactNode[] {
         flush();
         out.push(
           <span key={k()} className={opts.mathClassName} title={latex}>
-            {latexToUnicode(latex)}
+            {equationText(latex)}
           </span>,
         );
         i = end + 1;
@@ -393,7 +393,7 @@ function blocks(src: string, opts: Opts, key: string, depth = 0): ReactNode[] {
       const latex = body.join(" ").trim();
       out.push(
         <p key={k()} className={opts.mathClassName} title={latex}>
-          {latexToUnicode(latex)}
+          {equationText(latex)}
         </p>,
       );
       i = j + 1;

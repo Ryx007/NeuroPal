@@ -1,34 +1,53 @@
-// The Reader: the document's text with the spoken word highlighted, and
-// the player docked at the bottom.
+// The reader: the page, and around it only what is needed now
+// (docs/READER-UX.md). reader_session.dart decides what happens; this puts it
+// on the screen and passes on what the person does.
 //
-// AUTO-FOLLOW: while the voice plays, the text scrolls just enough to keep
-// the spoken word in view. If you scroll yourself, following pauses and a
-// "Follow voice" button appears; pressing play or seeking resumes it.
+// The frame has the same three parts in every size of window: a slot above,
+// the stage with a slot beside it, a slot below. A phone leaves the slots
+// empty and lays its bars over the stage, so the reading page (a web view)
+// keeps its place in the tree when the phone is turned.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-import '../app_routes.dart';
-import '../ask/ask_sheet.dart';
-import '../data/models.dart';
-import '../data/settings_controller.dart';
+import '../ask/ask_panel.dart';
+import '../platform/phone.dart';
+import '../services.dart';
+import '../study/study_panel.dart';
+import '../shell/places.dart';
+import '../shell/toasts.dart';
+import '../theme/css_color.dart';
 import '../theme/np_style.dart';
-import '../theme/np_type.dart';
-import '../widgets/np_banner.dart';
-import '../widgets/np_busy.dart';
+import '../widgets/hush.dart';
 import '../widgets/np_buttons.dart';
-import '../widgets/np_panel.dart';
-import '../widgets/np_pressable.dart';
-import '../widgets/np_scaffold.dart';
-import '../widgets/np_text.dart';
+import '../widgets/np_controls.dart';
+import '../widgets/np_sheet.dart';
 import '../widgets/size_reporter.dart';
-import 'karaoke_text.dart';
-import 'reader_controller.dart';
-import 'reader_document.dart';
-import 'reader_player.dart';
-import 'reader_sheets.dart';
+import 'core/reader_core.dart';
+import 'original_pages.dart';
+import 'panels/contents_panel.dart';
+import 'panels/display_panel.dart';
+import 'panels/small_panels.dart';
+import 'reader_bars.dart';
+import 'reader_host.dart';
+import 'reader_look.dart';
+import 'reader_session.dart';
+import 'reader_states.dart';
+import 'reading_page.dart';
+import 'selection_bar.dart';
+
+/// Below this height the bars are one slim row.
+const double _low = 480;
+
+/// From this width a panel stands beside the page.
+const double _roomForPanel = 840;
+const double _panelWidth = 400;
 
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({super.key});
@@ -38,555 +57,710 @@ class ReaderScreen extends StatefulWidget {
 }
 
 class _ReaderScreenState extends State<ReaderScreen> {
-  final ScrollController _scroll = ScrollController();
-  final ParagraphRegistry _registry = ParagraphRegistry();
-  final GlobalKey _viewportKey = GlobalKey();
-  late final ReaderController _reader = context.read<ReaderController>();
+  late final ReaderHost _host = context.read<ReaderHost>();
+  late final AppServices _services = context.read<AppServices>();
+  late final ReaderSession? _session = _host.session;
+  final FocusNode _focus = FocusNode(debugLabel: 'Reader');
 
-  double _playerHeight = 0;
-  bool _follow = true;
-  bool _animating = false;
-  bool _wasPlaying = false;
-  String? _positionedFor;
+  /// The panel beside the page.
+  final ValueNotifier<ReaderPanel?> _beside = ValueNotifier(null);
+
+  /// The highlight whose note is open.
+  String? _noteOn;
+  bool _wide = false;
+  bool _mouse = false;
+
+  // How tall what lies over the stage is.
+  double _zone = 64;
+  double _skimTop = 64;
+  double _skimBottom = 150;
 
   @override
   void initState() {
     super.initState();
-    _reader.addListener(_onReaderChanged);
-    _reader.cursor.addListener(_onCursorMoved);
-    _wasPlaying = _reader.playing;
-    _onReaderChanged();
+    final r = _session;
+    if (r == null) return;
+    r
+      ..onOpen = _openNamed
+      ..onLink = _follow;
+    _services.settings.addListener(_setPhone);
+    r.voice.addListener(_setPhone);
+    _setPhone();
+    final tracker = RendererBinding.instance.mouseTracker;
+    _mouse = tracker.mouseIsConnected;
+    tracker.addListener(_lookForMouse);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final asked = _host.takeAsked();
+      if (mounted && asked != null) _openNamed(asked);
+    });
   }
 
   @override
   void dispose() {
-    _reader.removeListener(_onReaderChanged);
-    _reader.cursor.removeListener(_onCursorMoved);
-    _scroll.dispose();
+    final r = _session;
+    if (r != null) {
+      r
+        ..onOpen = null
+        ..onLink = null;
+      r.voice.removeListener(_setPhone);
+      _services.settings.removeListener(_setPhone);
+      RendererBinding.instance.mouseTracker.removeListener(_lookForMouse);
+      unawaited(const Phone().setBrightness(null));
+      unawaited(const Phone().takeVolumeKeys(null));
+      // The voice goes on in the other screens; a book that is only open
+      // is closed.
+      scheduleMicrotask(() {
+        if (identical(_host.session, r) && !r.voice.value.on) _host.close();
+      });
+    }
+    _beside.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  void _onReaderChanged() {
-    final doc = _reader.document;
-    // First time a document is ready on screen: jump to the resume point.
-    if (_reader.phase == ReaderPhase.ready && doc != null && _positionedFor != doc.id) {
-      _positionedFor = doc.id;
-      _follow = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(jump: true));
-    }
-    // Pressing play always brings the voice back into view.
-    if (_reader.playing && !_wasPlaying) {
-      if (!_follow && mounted) setState(() => _follow = true);
-      unawaited(_reveal());
-    }
-    _wasPlaying = _reader.playing;
+  void _lookForMouse() {
+    final now = RendererBinding.instance.mouseTracker.mouseIsConnected;
+    if (now != _mouse && mounted) setState(() => _mouse = now);
   }
 
-  void _onCursorMoved() {
-    if (_follow && mounted) unawaited(_reveal());
+  double? _brightness;
+  bool _keys = false;
+
+  /// The brightness and the volume keys are the reader's while it is open.
+  void _setPhone() {
+    final settings = _services.settings;
+    if (settings.brightness != _brightness) {
+      _brightness = settings.brightness;
+      unawaited(const Phone().setBrightness(_brightness));
+    }
+    // While the voice reads they change how loud it is.
+    final keys = settings.reader.volumeKeys && !_session!.isSpeaking;
+    if (keys != _keys) {
+      _keys = keys;
+      unawaited(const Phone().takeVolumeKeys(keys ? _session.turn : null));
+    }
   }
 
-  /// The part of the text area not covered by the player (screen coords).
-  Rect? _visibleRect() {
-    final box = _viewportKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return null;
-    final origin = box.localToGlobal(Offset.zero);
-    return Rect.fromLTRB(
-      origin.dx,
-      origin.dy + 8,
-      origin.dx + box.size.width,
-      origin.dy + box.size.height - _playerHeight - 8,
+  // ---- what opens ----------------------------------------------------------------------
+
+  void _openNamed(String name) {
+    if (!mounted) return;
+    if (name == 'calm') return _calm();
+    if (name == 'note') {
+      _noteOn = _session!.noteTarget();
+      if (_noteOn == null) return;
+    }
+    _open(ReaderPanel.values.byName(name));
+  }
+
+  void _open(ReaderPanel panel) {
+    if (_wide && panel.beside) {
+      _beside.value = _beside.value == panel ? null : panel;
+      return;
+    }
+    unawaited(
+      showNpSheet<void>(
+        context,
+        title: panel.title,
+        heightFactor: panel.height,
+        dim: panel != ReaderPanel.display,
+        builder: (sheet) => _WithToast(
+          session: _session!,
+          child: _panel(
+            panel,
+            done: () {
+              if (sheet.mounted) Navigator.of(sheet).pop();
+            },
+            gone: () {
+              if (sheet.mounted) Navigator.of(sheet).pop();
+            },
+          ),
+        ),
+      ),
     );
   }
 
-  /// Scrolls so the spoken word is visible (a quarter down from the top).
-  Future<void> _reveal({bool jump = false}) async {
-    final content = _reader.content;
-    if (content == null || content.isEmpty || _animating) return;
-    final index = _reader.cursor.index;
-    final p = content.paragraphIndexForWord(index);
-    final local = index - content.paragraphs[p].startWord;
-    final animate = !jump && !NpStyle.of(context).still;
-
-    for (var attempt = 0; attempt < 6; attempt++) {
-      if (!mounted || !_scroll.hasClients) return;
-      final view = _visibleRect();
-      final rect = _registry[p]?.tokenRect(local);
-      final position = _scroll.position;
-      if (view != null && rect != null) {
-        final visible = rect.top >= view.top && rect.bottom <= view.bottom;
-        if (visible && !jump) return; // leave the reader's view alone
-        final desired = view.top + view.height * 0.25;
-        final to = (position.pixels + rect.top - desired).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        );
-        if ((to - position.pixels).abs() < 1) return;
-        if (animate) {
-          _animating = true;
-          await _scroll.animateTo(
-            to,
-            duration: const Duration(milliseconds: 320),
-            curve: Curves.easeOutCubic,
-          );
-          _animating = false;
-        } else {
-          _scroll.jumpTo(to);
-        }
-        return;
-      }
-      // The paragraph isn't built yet (far away): jump to an estimate so
-      // the list builds it, then measure again next frame.
-      final fraction = p / content.paragraphs.length;
-      final estimate =
-          (position.maxScrollExtent + position.viewportDimension) * fraction -
-          position.viewportDimension * 0.25;
-      _scroll.jumpTo(
-        estimate.clamp(position.minScrollExtent, position.maxScrollExtent),
-      );
-      await WidgetsBinding.instance.endOfFrame;
+  /// [done] closes the panel; [gone]: the page moved, so a panel over it
+  /// closes and one beside it stays.
+  Widget _panel(
+    ReaderPanel panel, {
+    required VoidCallback done,
+    required VoidCallback gone,
+  }) {
+    final r = _session!;
+    Future<bool> cite(source) async {
+      final found = await r.cite(source);
+      if (found) gone();
+      return found;
     }
+
+    return switch (panel) {
+      ReaderPanel.more => MorePanel(
+        session: r,
+        open: (next) {
+          done();
+          _open(next);
+        },
+        onCalm: () {
+          done();
+          _calm();
+        },
+        onDone: done,
+      ),
+      ReaderPanel.contents => ContentsPanel(session: r, onGo: gone),
+      ReaderPanel.search => SearchPanel(session: r, onGo: gone),
+      ReaderPanel.display => DisplayPanel(
+        session: r,
+        dress: _dress(NpStyle.of(context)),
+      ),
+      ReaderPanel.ask => AskPanel(id: r.id, source: r.source, onCite: cite),
+      ReaderPanel.study => StudyPanel(
+        id: r.id,
+        source: r.source,
+        shelf: r.shelf,
+        sentenceHere: r.sentenceHere,
+        onCite: cite,
+      ),
+      ReaderPanel.recap => RecapPanel(session: r, onGo: gone),
+      ReaderPanel.about => AboutPanel(session: r),
+      ReaderPanel.goTo => GoToPanel(session: r, onGo: done),
+      ReaderPanel.note => NotePanel(session: r, mark: _noteOn!, onDone: done),
+      ReaderPanel.speed => SpeedPanel(session: r),
+      ReaderPanel.sleep => SleepPanel(session: r, onDone: done),
+      ReaderPanel.voice => VoicePanel(session: r, onDone: done),
+    };
   }
 
-  Future<void> _seek(int wordIndex) async {
-    if (!_follow) setState(() => _follow = true);
-    await _reader.seekTo(wordIndex);
-    unawaited(_reveal());
-  }
+  void _calm() => openCalm(context);
 
-  bool _onScroll(ScrollNotification n) {
-    // A finger drag (not our own animation) pauses auto-follow.
-    if (n is ScrollStartNotification && n.dragDetails != null && _follow) {
-      setState(() => _follow = false);
+  void _follow(Uri link) =>
+      unawaited(launchUrl(link, mode: LaunchMode.externalApplication));
+
+  void _leave() => unawaited(Navigator.of(context).maybePop());
+
+  /// Out of the reader, whatever is open in it.
+  void _toLibrary() => Navigator.of(context).pop();
+
+  /// Closes the innermost thing that is open. False when nothing is.
+  bool _back() {
+    if (_session!.selection.value == null && _beside.value != null) {
+      _beside.value = null;
+      return true;
     }
-    return false;
+    return _session.escape();
   }
+
+  // ---- keys ----------------------------------------------------------------------------------
+
+  static final Map<LogicalKeyboardKey, String> _named = {
+    LogicalKeyboardKey.arrowLeft: 'ArrowLeft',
+    LogicalKeyboardKey.arrowRight: 'ArrowRight',
+    LogicalKeyboardKey.arrowUp: 'ArrowUp',
+    LogicalKeyboardKey.arrowDown: 'ArrowDown',
+    LogicalKeyboardKey.pageUp: 'PageUp',
+    LogicalKeyboardKey.pageDown: 'PageDown',
+    LogicalKeyboardKey.home: 'Home',
+    LogicalKeyboardKey.end: 'End',
+    LogicalKeyboardKey.enter: 'Enter',
+    LogicalKeyboardKey.space: ' ',
+    LogicalKeyboardKey.escape: 'Escape',
+  };
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final board = HardwareKeyboard.instance;
+    if (board.isControlPressed || board.isAltPressed || board.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context?.widget;
+    if (focused is EditableText) return KeyEventResult.ignored;
+    final named = _named[e.logicalKey];
+    // A focused button keeps Space, Enter and the arrows.
+    if (named != null &&
+        named != 'Escape' &&
+        !named.startsWith('Page') &&
+        !_focus.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    if (named == 'Escape') {
+      return _back() ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    final key = named ?? e.character;
+    if (key == null || (key.length == 1 && key != ' ' && e is KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    return _session!.key(key, shift: board.isShiftPressed)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  // ---- the look --------------------------------------------------------------------------------
+
+  static PageDress _dress(NpStyle s) => PageDress(
+    background: s.palette.surface,
+    text: s.palette.onSurface,
+    dim: s.palette.onSurfaceVariant,
+    link: s.palette.accentText,
+    accent: s.palette.accentFill,
+    accentInk: s.palette.accentInk,
+    desk: s.palette.surfaceHigh,
+    dark: s.dark,
+    signal: s.isSignal,
+    still: s.still,
+  );
+
+  /// The session hears of the window after the frame: what it changes may
+  /// repaint this one.
+  void _tellWindow({
+    required PageDress dress,
+    required double width,
+    required bool barsBeside,
+    required bool screenReader,
+    required double top,
+    required double bottom,
+  }) => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    _session!
+      ..setWindow(barsBeside: barsBeside, screenReader: screenReader)
+      ..setInsets(top, bottom)
+      ..setSkimBars(_skimTop + 12, _skimBottom + 12)
+      ..setDress(dress, width);
+  });
 
   @override
   Widget build(BuildContext context) {
-    final reader = context.watch<ReaderController>();
-    final doc = reader.document;
-
-    return NpScaffold(
-      route: AppRoutes.reader,
-      header: NpHeader(
-        title: _ReaderTitle(doc: doc, playing: reader.playing),
-        actions: [
-          if (reader.phase == ReaderPhase.ready)
-            NpIconButton(
-              icon: Icons.text_fields_rounded,
-              semanticLabel: 'Text settings',
-              onPressed: () => showTextSettingsSheet(context),
-            ),
-          if (doc != null) _AskButton(onPressed: () => showAskSheet(context)),
-        ],
-      ),
-      body: KeyedSubtree(key: _viewportKey, child: _body(context, reader)),
-    );
-  }
-
-  Widget _body(BuildContext context, ReaderController reader) {
-    final doc = reader.document;
-    switch (reader.phase) {
-      case ReaderPhase.idle:
-        return _Centered(
-          child: _Message(
-            title: 'Nothing open',
-            message: 'Pick a document in the Library to read and listen.',
-            action: NpButton(
-              label: 'Open the Library',
-              icon: Icons.library_books_outlined,
-              onPressed: () =>
-                  goToRoute(context, AppRoutes.library, from: AppRoutes.reader),
-            ),
-          ),
-        );
-      case ReaderPhase.loading:
-        return const _Centered(child: _Loading());
-      case ReaderPhase.processing:
-        return _Centered(child: _Processing(doc: doc!));
-      case ReaderPhase.failed:
-        return _Centered(
-          child: NpBanner(
-            title: 'This document failed to process',
-            message:
-                '${doc?.ingestError ?? 'The backend could not extract its text.'} '
-                'Re-ingest it from the Expo app or the backend.',
-            actions: [
-              NpButton(
-                label: 'Back to the Library',
-                kind: NpButtonKind.ghost,
-                onPressed: () => goToRoute(
-                  context,
-                  AppRoutes.library,
-                  from: AppRoutes.reader,
-                ),
-              ),
-            ],
-          ),
-        );
-      case ReaderPhase.error:
-        return _Centered(
-          child: NpBanner(
-            title: 'Couldn’t open the document',
-            message: reader.error,
-            actions: [
-              NpButton(
-                label: 'Retry',
-                icon: Icons.refresh_rounded,
-                onPressed: reader.retry,
-              ),
-            ],
-          ),
-        );
-      case ReaderPhase.ready:
-        return _readerBody(context, reader);
-    }
-  }
-
-  Widget _readerBody(BuildContext context, ReaderController reader) {
+    final r = _session;
     final s = NpStyle.of(context);
-    final settings = context.watch<SettingsController>();
-    final content = reader.content!;
-    if (content.isEmpty) {
-      return const _Centered(
-        child: _Message(
-          title: 'No readable text',
-          message:
-              'The backend found no text in this document (a scan without '
-              'OCR, or an image-only file). Re-ingest it to try again.',
+    if (r == null) {
+      return Scaffold(
+        backgroundColor: s.surface,
+        body: NpMessage(
+          text: 'No document is open.',
+          actions: [NpButton(label: 'Back', onPressed: _leave)],
         ),
       );
     }
-    final textStyle = TextStyle(
-      fontFamily: readerFontFamily(settings.readerFont, s),
-      // Greek letters and math symbols inside prose and equations.
-      fontFamilyFallback: kGlyphFallback,
-      fontSize: settings.readerFontSize,
-      height: settings.readerLineHeight,
-      color: s.text,
+    return Watch(
+      of: [r.selection, r.finished, r.original, r.skim, _beside],
+      builder: (context) {
+        final open =
+            _beside.value != null ||
+            r.selection.value != null ||
+            r.finished.value ||
+            r.original.value != null ||
+            r.skim.value;
+        return PopScope(
+          canPop: !open,
+          onPopInvokedWithResult: (left, _) {
+            if (!left) _back();
+          },
+          child: Hush(
+            child: Focus(
+              focusNode: _focus,
+              autofocus: true,
+              onKeyEvent: _onKey,
+              child: Watch(
+                of: [r.phase, r.book, r.voice, r.bars, _services.settings],
+                builder: (context) => LayoutBuilder(
+                  builder: (context, box) => _frame(context, r, s, box),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
-    final mathStyle = textStyle.copyWith(
-      fontFamily: 'Fraunces',
-      color: s.tertiary,
+  }
+
+  Widget _frame(
+    BuildContext context,
+    ReaderSession r,
+    NpStyle s,
+    BoxConstraints box,
+  ) {
+    final media = MediaQuery.of(context);
+    final low = box.maxHeight < _low;
+    final screenReader = media.accessibleNavigation;
+    final barsBeside = screenReader || (box.maxWidth >= 1024 && !low && _mouse);
+    _wide = box.maxWidth >= _roomForPanel;
+
+    final phase = r.phase.value;
+    final reading = phase == ReadingPhase.open;
+    final original = r.original.value != null;
+    final finished = r.finished.value && !original;
+    final covered = !reading || original || finished;
+    final skim = r.skim.value && !covered;
+    final bars = barsBeside && (r.bars.value || covered);
+    final panel = _wide ? _beside.value : null;
+    final listening = r.voice.value.on;
+
+    // The page's own colours, for what lies on it.
+    final dress = _dress(s);
+    final settings = _services.settings.reader;
+    final colours = pageColours(settings, dress);
+    final warmth = warmthNow(settings, _services.clock());
+    Color page(String css) => parseCssColor(warmColor(css, warmth));
+    final ground = page(colours.background);
+    final ink = page(colours.text);
+    final dim = page(colours.dim);
+
+    final pad = media.padding;
+    final zoned = !covered && (listening || !bars);
+    final stageWidth =
+        box.maxWidth - pad.horizontal - (panel == null ? 0 : _panelWidth);
+    _tellWindow(
+      dress: dress,
+      width: stageWidth,
+      barsBeside: barsBeside,
+      screenReader: screenReader,
+      top: bars ? 16 : pad.top + 10,
+      bottom: zoned ? _zone : 12 + (bars ? 0 : pad.bottom),
     );
 
-    return ChangeNotifierProvider<WordCursor>.value(
-      value: reader.cursor,
+    // Above a page that isn't one (its pictures, a problem) stands the bar
+    // that leads back.
+    Widget under(Widget child) => Column(
+      children: [
+        if (!bars) ReaderTopBar(session: r, open: _open, onBack: _leave),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: child,
+          ),
+        ),
+      ],
+    );
+
+    final stage = MediaQuery.removePadding(
+      context: context,
+      removeLeft: true,
+      removeRight: true,
+      removeTop: bars,
+      removeBottom: bars && !original,
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          Positioned.fill(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: Scrollbar(
-                controller: _scroll,
-                child: ListView.builder(
-                  controller: _scroll,
-                  padding: EdgeInsets.fromLTRB(20, 18, 20, _playerHeight + 28),
-                  itemCount: content.paragraphs.length + 1,
-                  itemBuilder: (context, i) {
-                    if (i == 0) {
-                      return _DocHeader(doc: reader.document!, content: content);
-                    }
-                    final p = content.paragraphs[i - 1];
-                    return Padding(
-                      key: ValueKey(p.index),
-                      padding: EdgeInsets.only(
-                        bottom: settings.readerFontSize * 0.9,
-                      ),
-                      child: p.kind == ParagraphKind.equation
-                          ? EquationCard(
-                              paragraph: p,
-                              mathStyle: mathStyle,
-                              registry: _registry,
-                              onSeek: _seek,
-                            )
-                          : KaraokeParagraph(
-                              paragraph: p,
-                              textStyle: textStyle,
-                              mathStyle: mathStyle,
-                              registry: _registry,
-                              onSeek: _seek,
-                            ),
-                    );
-                  },
+          Hush(
+            key: const ValueKey('page'),
+            covered: covered,
+            child: IgnorePointer(
+              ignoring: covered,
+              child: context.read<ReadingPageBuilder>()(r, ground),
+            ),
+          ),
+          if (!covered && !barsBeside && !skim)
+            Align(
+              alignment: Alignment.topLeft,
+              child: Semantics(
+                container: true,
+                button: true,
+                label: 'Show controls',
+                onTap: r.toggleBars,
+                child: const SizedBox.square(dimension: 48),
+              ),
+            ),
+          if (!covered) _PreparingLine(session: r, ground: ground, ink: dim),
+          if (zoned)
+            Align(
+              alignment: Alignment.bottomCenter,
+              // Not seen in skim mode, but measured: the page keeps its size.
+              child: IgnorePointer(
+                ignoring: skim,
+                child: Opacity(
+                  opacity: skim ? 0 : 1,
+                  child: Hush(
+                    covered: skim,
+                    child: SizeReporter(
+                      onChange: (size) => _measured(() => _zone = size.height),
+                      child: ReaderZone(session: r, open: _open, ink: dim),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-          if (!_follow)
-            Positioned(
-              right: 16,
-              bottom: _playerHeight + 12,
-              child: _FollowChip(
-                onPressed: () {
-                  setState(() => _follow = true);
-                  unawaited(_reveal());
-                },
+          if (!covered && !skim) SelectionBar(session: r, open: _open),
+          if (phase == ReadingPhase.opening && !original)
+            OpeningPage(ground: ground, ink: dim, onLeave: _toLibrary),
+          if (phase == ReadingPhase.preparing && !original)
+            under(PreparingPage(session: r, onLeave: _toLibrary)),
+          if (phase == ReadingPhase.problem && !original)
+            under(ProblemPage(session: r, onLeave: _toLibrary)),
+          if (original) under(OriginalPages(session: r)),
+          if (finished)
+            EndPage(
+              session: r,
+              ground: ground,
+              ink: ink,
+              onStudy: () => _open(ReaderPanel.study),
+              onLeave: _toLibrary,
+            ),
+          if (skim) ...[
+            Align(
+              alignment: Alignment.topCenter,
+              child: SizeReporter(
+                onChange: (size) => _measured(() => _skimTop = size.height),
+                child: ReaderTopBar(
+                  session: r,
+                  open: _open,
+                  onBack: _toLibrary,
+                ),
               ),
             ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SizeReporter(
-              onChange: (size) {
-                if (mounted && size.height != _playerHeight) {
-                  setState(() => _playerHeight = size.height);
-                }
-              },
-              child: ReaderPlayer(
-                onSeek: _seek,
-                onChooseVoice: () => showVoicePicker(context),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: SizeReporter(
+                onChange: (size) => _measured(() => _skimBottom = size.height),
+                child: SkimPanel(session: r, open: _open, slim: low),
+              ),
+            ),
+          ],
+          _PinchSize(session: r),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                12 +
+                    (skim
+                        ? _skimBottom
+                        : zoned
+                        ? _zone
+                        : pad.bottom),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (listening && r.voice.value.away && !covered)
+                    ReaderChip(
+                      icon: Icons.graphic_eq_rounded,
+                      label: 'Back to the voice',
+                      onTap: r.backToVoice,
+                    ),
+                  ToastView(toasts: r.toasts),
+                ],
               ),
             ),
           ),
         ],
       ),
     );
-  }
-}
 
-class _ReaderTitle extends StatelessWidget {
-  const _ReaderTitle({required this.doc, required this.playing});
-
-  final DocumentSummary? doc;
-  final bool playing;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    return Semantics(
-      header: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Led(on: playing, live: playing),
-              const SizedBox(width: 7),
-              Flexible(
-                child: NpLabel(playing ? 'Now playing' : 'Reader', size: 10),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            doc?.title ?? 'Reader',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: s.fonts.body(15, s.text, weight: FontWeight.w700),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AskButton extends StatelessWidget {
-  const _AskButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    return NpPressable(
-      onTap: onPressed,
-      semanticLabel: 'Ask about this document',
-      focusRadius: s.isSignal ? s.radiusMedium : 22,
-      builder: (context, pressed, focused) => NpPanel(
-        radius: s.isSignal ? s.radiusMedium : s.radiusControl,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        shadow: false,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+    final darkAbove = covered || skim || bars ? s.dark : colours.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: darkAbove ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: skim ? s.surfaceHigh : ground,
+        // The keyboard belongs to a panel; the page isn't laid out for it.
+        resizeToAvoidBottomInset: false,
+        body: Column(
           children: [
-            Icon(Icons.auto_awesome_outlined, size: 17, color: s.accentText),
-            const SizedBox(width: 7),
-            Text(
-              'Ask',
-              style: s.fonts.body(14, s.accentText, weight: FontWeight.w700),
+            if (bars)
+              ReaderTopBar(session: r, open: _open, onBack: _leave)
+            else
+              const SizedBox.shrink(),
+            // The key keeps the page when the bars above and below it come
+            // or go at once: without it, it would be a new page, empty until
+            // the document is laid out again.
+            Expanded(
+              key: const ValueKey('stage'),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: pad.left,
+                        right: panel == null ? pad.right : 0,
+                      ),
+                      child: stage,
+                    ),
+                  ),
+                  if (panel != null)
+                    _SidePanel(
+                      panel: panel,
+                      onClose: () => _beside.value = null,
+                      underBar: bars,
+                      child: _panel(
+                        panel,
+                        done: () => _beside.value = null,
+                        gone: () {},
+                      ),
+                    ),
+                ],
+              ),
             ),
+            if (bars && !covered)
+              SkimPanel(session: r, open: _open, slim: true, turnButtons: true)
+            else
+              const SizedBox.shrink(),
           ],
         ),
       ),
     );
   }
-}
 
-class _FollowChip extends StatelessWidget {
-  const _FollowChip({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return NpButton(
-      label: 'Follow voice',
-      icon: Icons.my_location_rounded,
-      semanticLabel: 'Scroll back to the spoken word and follow the voice',
-      onPressed: onPressed,
-    );
+  void _measured(VoidCallback change) {
+    if (mounted) setState(change);
   }
 }
 
-class _DocHeader extends StatelessWidget {
-  const _DocHeader({required this.doc, required this.content});
+extension on ReaderPanel {
+  /// Stands beside the page where there is room.
+  bool get beside => switch (this) {
+    ReaderPanel.contents ||
+    ReaderPanel.search ||
+    ReaderPanel.display ||
+    ReaderPanel.ask ||
+    ReaderPanel.study ||
+    ReaderPanel.recap ||
+    ReaderPanel.about ||
+    ReaderPanel.voice => true,
+    _ => false,
+  };
 
-  final DocumentSummary doc;
-  final ReaderDocument content;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    final minutes = (content.wordCount / 225).ceil();
-    final meta = [
-      doc.type.toUpperCase(),
-      if (doc.pageCount != null && doc.pageCount! > 0) '${doc.pageCount} pages',
-      '${formatCount(content.wordCount)} words',
-      '≈ $minutes min at 225 wpm',
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          NpLabel(meta),
-          const SizedBox(height: 8),
-          Semantics(
-            header: true,
-            child: Text(
-              doc.title,
-              style: s.isSignal
-                  ? s.fonts.display(28, s.text)
-                  : s.fonts.display(26, s.text),
-            ),
-          ),
-          if (doc.subtitle != null && doc.subtitle!.trim().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(doc.subtitle!, style: s.fonts.body(14.5, s.textMuted)),
-          ],
-          const SizedBox(height: 10),
-          Text(
-            'Tap any word to read aloud from there.',
-            style: s.fonts.body(13, s.textFaint),
-          ),
-        ],
-      ),
-    );
-  }
+  /// How much of the screen its sheet takes; null = as much as it needs.
+  double? get height => switch (this) {
+    ReaderPanel.contents || ReaderPanel.search => 0.9,
+    ReaderPanel.ask || ReaderPanel.study => 0.94,
+    ReaderPanel.recap || ReaderPanel.voice => 0.8,
+    // The page stays in view.
+    ReaderPanel.display => 0.56,
+    _ => null,
+  };
 }
 
-class _Centered extends StatelessWidget {
-  const _Centered({required this.child});
+class _SidePanel extends StatelessWidget {
+  const _SidePanel({
+    required this.panel,
+    required this.onClose,
+    required this.underBar,
+    required this.child,
+  });
 
+  final ReaderPanel panel;
+  final VoidCallback onClose;
+  final bool underBar;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.all(20),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: child,
-      ),
-    ),
-  );
-}
-
-class _Message extends StatelessWidget {
-  const _Message({required this.title, required this.message, this.action});
-
-  final String title;
-  final String message;
-  final Widget? action;
-
-  @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
-    return NpPanel(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: s.fonts.displaySemi(19, s.text)),
-          const SizedBox(height: 6),
-          Text(message, style: s.fonts.body(15, s.textMuted)),
-          if (action != null) ...[const SizedBox(height: 14), action!],
-        ],
+    return Container(
+      width: _panelWidth,
+      decoration: BoxDecoration(
+        color: s.surfaceLow,
+        border: Border(left: BorderSide(color: s.line)),
       ),
-    );
-  }
-}
-
-class _Loading extends StatelessWidget {
-  const _Loading();
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    return Semantics(
-      liveRegion: true,
-      label: 'Preparing the text',
-      excludeSemantics: true,
-      child: Column(
-        children: [
-          const SizedBox(height: 40),
-          const NpBusy(),
-          const SizedBox(height: 16),
-          Text('Preparing the text…', style: s.fonts.body(15, s.textMuted)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Processing extends StatelessWidget {
-  const _Processing({required this.doc});
-
-  final DocumentSummary doc;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    final pct = (doc.ingestProgress * 100).round();
-    return Semantics(
-      liveRegion: true,
-      child: NpPanel(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const NpLabel('Processing on the backend'),
-            const SizedBox(height: 8),
-            Text(doc.title, style: s.fonts.displaySemi(19, s.text)),
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                // Indeterminate (animated) only when motion is allowed.
-                value: doc.ingestProgress > 0
-                    ? doc.ingestProgress
-                    : (s.still ? 0 : null),
-                minHeight: 6,
-              ),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          left: false,
+          top: !underBar,
+          child: Semantics(
+            container: true,
+            explicitChildNodes: true,
+            namesRoute: true,
+            label: panel.title,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NpPanelTitle(title: panel.title, onClose: onClose),
+                Expanded(
+                  child: KeyedSubtree(key: ValueKey(panel), child: child),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Stage: ${doc.status}${pct > 0 ? ' · $pct%' : ''}',
-              style: s.fonts.mono(13, s.textMuted),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'The text opens here automatically when it is ready. Big books '
-              'can take a few minutes.',
-              style: s.fonts.body(14.5, s.textMuted),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// The document is read while the server still works on it.
+class _PreparingLine extends StatelessWidget {
+  const _PreparingLine({
+    required this.session,
+    required this.ground,
+    required this.ink,
+  });
+  final ReaderSession session;
+  final Color ground;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: session.doc,
+    builder: (context, doc, _) => !doc.isProcessing
+        ? const SizedBox.shrink()
+        : Align(
+            alignment: Alignment.topCenter,
+            child: SafeArea(
+              child: ColoredBox(
+                color: ground,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    'Preparing: ${(doc.ingestProgress * 100).round()}%',
+                    style: NpStyle.of(context).fonts.body(13, ink),
+                  ),
+                ),
+              ),
+            ),
+          ),
+  );
+}
+
+/// The size of the type while two fingers change it.
+class _PinchSize extends StatelessWidget {
+  const _PinchSize({required this.session});
+  final ReaderSession session;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: session.pinching,
+    builder: (context, size, _) {
+      if (size == null) return const SizedBox.shrink();
+      final s = NpStyle.of(context);
+      return Center(
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            decoration: BoxDecoration(
+              color: s.text,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              '$size',
+              textScaler: TextScaler.noScaling,
+              style: s.fonts.title(30, 36, s.surface),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// A sheet covers the page's own messages, so it shows them itself.
+class _WithToast extends StatelessWidget {
+  const _WithToast({required this.session, required this.child});
+  final ReaderSession session;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      child,
+      Positioned(
+        left: 16,
+        right: 16,
+        bottom: math.max(12, MediaQuery.paddingOf(context).bottom),
+        child: Center(child: ToastView(toasts: session.toasts)),
+      ),
+    ],
+  );
 }

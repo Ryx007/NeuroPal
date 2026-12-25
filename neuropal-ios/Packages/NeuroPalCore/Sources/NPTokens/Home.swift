@@ -103,16 +103,6 @@ public extension Tokens {
         return h
     }
 
-    /// patchTile(home, id, patch): changes one tile's size and/or visibility.
-    static func patchTile(_ home: Appearance.Home, _ id: String, size: String? = nil, hidden: Bool? = nil) -> Appearance.Home {
-        var h = normalizeHome(home)
-        for i in h.tiles.indices where h.tiles[i].id == id {
-            if let size { h.tiles[i].size = size }
-            if let hidden { h.tiles[i].hidden = hidden }
-        }
-        return h
-    }
-
     /// ordinal(n): "1st", "2nd", "3rd", "4th", "11th"…
     static func ordinal(_ n: Int) -> String {
         let m100 = n % 100

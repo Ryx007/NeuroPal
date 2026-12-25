@@ -1,103 +1,81 @@
 import NPCore
 import NPDay
+import NPDayViews
 import NPTheme
+import NPTokens
 import SwiftUI
 import WidgetKit
 
-// The widgets' content, drawn here so the widget extension (which links
-// NPHome) and the app's widget gallery (-NPScreen widgets) show exactly the
-// same thing. The extension adds the container background, the timeline
-// and the App Intent buttons; these views only draw.
+// What the widgets show. The extension adds the timelines, the backgrounds
+// and what the buttons do; the app's widget gallery (-NPScreen widgets) draws
+// these same views.
 //
-// Privacy: on the Lock Screen and in StandBy a widget can show while the
-// device is locked. Everything personal — how you checked in, anchor
-// titles and times, what you're reading — is `.privacySensitive()`, so a
-// locked device redacts it (and VoiceOver says "hidden while locked"
-// instead). Redaction only blanks text and images, so what is drawn — the
-// state glyph, the gauge, the progress squares, Pal's mood — is left out
-// or neutral whenever `redactionReasons` holds `.privacy`. The check-in
-// buttons stay, without showing which one is current; Overwhelmed stays a
-// plain link to the calming steps. (The gallery's "While locked" row shows it.)
-
-private extension View {
-    /// The words VoiceOver hears for a private part: what it is, or that
-    /// it's hidden while the device is locked.
-    func privateLabel(_ hidden: Bool, _ what: String, _ label: String) -> some View {
-        accessibilityLabel(hidden ? "\(what), hidden while locked" : label)
-    }
-}
-
-/// A group VoiceOver reads as one: its words, or "hidden while locked".
-private struct PrivateGroup: ViewModifier {
-    let hidden: Bool
-    let what: String
-
-    func body(content: Content) -> some View {
-        if hidden {
-            content.accessibilityElement(children: .ignore).accessibilityLabel("\(what), hidden while locked")
-        } else {
-            content.accessibilityElement(children: .combine)
-        }
-    }
-}
+// On a locked device (Lock Screen, StandBy) everything personal is hidden.
+// `.privacySensitive()` only blanks text, so what is drawn (a state's shape,
+// the gauge, a cover, a progress line, Pal's mood) is left out by hand
+// whenever `redactionReasons` holds `.privacy`. The check-in buttons stay,
+// without showing which one is chosen.
 
 /// Everything a widget shows, from the shared container.
 public struct HomeWidgetModel: Sendable {
-    public var state: NervousState?
-    /// Slider level of the current state (for the lock-screen gauge).
-    public var level: Double?
+    public var checkIn: CheckIn?
+    public var since: Date?
     public var next: DayAnchor?
     public var later: [DayAnchor]
     public var reading: PalLogic.ReadingItem?
+    public var cover: UIImage?
     public var appearance: Appearance
     public var now: Date
-    /// False until the app has saved a day (the widget asks to open it once).
-    public var synced: Bool
+    /// False until the app was opened once: there is no day yet.
+    public var started: Bool
 
-    public init(day: DayData?, appearance: Appearance, reading: PalLogic.ReadingItem?, now: Date = Date()) {
-        var d = day ?? .starter
-        d.rollOver(now: now) // yesterday's done/skipped don't count
-        state = d.state
-        level = d.sliderLevel
+    public init(day: DayData?, appearance: Appearance, reading: PalLogic.ReadingItem?, cover: UIImage? = nil, now: Date = Date()) {
+        let d = day ?? .starter
+        checkIn = d.currentCheckIn(now: now)
+        since = d.stateSince(now: now)
         next = d.nextAnchor(now: now)
-        later = d.anchorsAfterNext(now: now, limit: 2)
+        later = d.anchorsAfterNext(now: now, limit: 3)
         self.reading = reading
+        self.cover = cover
         self.appearance = appearance
         self.now = now
-        synced = day != nil
+        started = day != nil
     }
 
-    /// From the App Group: day.json, appearance.json, reading.json.
+    /// From the App Group: day.json, appearance.json, reading.json and its cover.
     public static func load(now: Date = Date()) -> HomeWidgetModel {
         let look = SharedContainer.read(JSONValue.self, from: ThemeStore.fileName).map { Tokens.normalizeAppearance($0) }
-        let reading = ReadingSnapshot.load().map {
-            PalLogic.ReadingItem(id: $0.documentID, title: $0.title, progress: $0.progress, lastReadAt: $0.updatedAt)
-        }
-        return HomeWidgetModel(day: DayFile.load(), appearance: look ?? .default, reading: reading, now: now)
+        let reading = ReadingSnapshot.load().map(PalLogic.ReadingItem.init)
+        return HomeWidgetModel(day: DayFile.load(), appearance: look ?? .default, reading: reading,
+                               cover: reading.flatMap { ReadingCover.saved(for: $0.id) }, now: now)
     }
 
-    public var theme: NPTheme { NPTheme(palette: Tokens.palette(for: appearance), appearance: appearance) }
+    /// The same day a little later.
+    public func at(_ date: Date, day: DayData?) -> HomeWidgetModel {
+        HomeWidgetModel(day: day, appearance: appearance, reading: reading, cover: cover, now: date)
+    }
 
-    /// Minutes until the next anchor (negative once it has started).
-    public var nextMinutes: Int? { next.map { DayData.minutesUntil($0, now: now) } }
+    public var theme: NPTheme { NPTheme(appearance: appearance) }
 
-    /// When the widget should next redraw: the next whole 5 minutes, an
-    /// anchor time, or midnight — whichever comes first.
-    public var refreshDates: [Date] {
-        let cal = Calendar.current
-        var dates: [Date] = []
-        for k in 1...24 {
-            if let d = cal.date(byAdding: .minute, value: 5 * k, to: now) { dates.append(d) }
-        }
-        return dates
+    fileprivate var noAnchor: String { started ? "No more anchors today" : "Open NeuroPal once, then your day shows here." }
+    fileprivate func spoken(_ a: DayAnchor) -> String {
+        "Next anchor: \(a.title) at \(DayWords.clock(a, on: now)). \(DayWords.until(a, now: now))"
     }
 }
 
 /// How a check-in button behaves: the widget wraps the label in an App
-/// Intent button (or a Link for Overwhelmed); the gallery in a plain Button.
+/// Intent button (or a link for Overwhelmed), the gallery in a plain one.
 public typealias WidgetCheckInAction = (NervousState, AnyView) -> AnyView
 
 public enum WidgetFamilySize: Sendable { case small, medium }
+
+private extension View {
+    /// The words VoiceOver hears for a private part: what it says, or that it
+    /// is hidden while the device is locked.
+    func privateLabel(_ hidden: Bool, _ what: String, _ label: String) -> some View {
+        accessibilityElement(children: .ignore).accessibilityLabel(hidden ? "\(what), hidden while locked" : label)
+    }
+}
 
 // MARK: - Check-in
 
@@ -115,157 +93,76 @@ public struct CheckInWidgetView: View {
 
     public var body: some View {
         let theme = model.theme
-        // Pal's face mirrors the check-in, so a locked device shows it calm.
-        let mood = redaction.contains(.privacy) ? PalMood.okay : PalMood(model.state)
-        Group {
-            if size == .small {
-                VStack(spacing: 6) {
-                    ForEach(NervousState.allCases, id: \.self) { s in
-                        action(s, AnyView(StateWidgetButton(state: s, selected: model.state == s, compact: true, theme: theme)))
-                    }
-                }
-            } else {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            PalFigure(pal: model.appearance.pal, palette: theme.palette, mood: mood, size: 42)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(model.appearance.pal.name)
-                                    .font(theme.font(.displaySemi, size: 15, relativeTo: .headline))
-                                    .foregroundStyle(theme.onSurface)
-                                    .lineLimit(1)
-                                StateLine(state: model.state, theme: theme)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        AnchorLine(model: model, theme: theme)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(spacing: 6) {
-                        ForEach(NervousState.allCases, id: \.self) { s in
-                            action(s, AnyView(StateWidgetButton(state: s, selected: model.state == s, compact: false,
-                                                                 theme: theme)))
-                        }
-                    }
-                    .frame(width: 168)
+        HStack(spacing: 16) {
+            if size == .medium { beside.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+            VStack(spacing: 6) {
+                ForEach(NervousState.allCases, id: \.self) { s in
+                    action(s, AnyView(StateWidgetButton(state: s, chosen: model.checkIn?.state == s, theme: theme)))
                 }
             }
+            .frame(maxWidth: size == .medium ? 160 : .infinity)
         }
-        .environment(\.npTheme, theme)
+        .npThemeOverride(theme)
+    }
+
+    /// Pal and how it is; the next anchor under it.
+    private var beside: some View {
+        let theme = model.theme
+        let hidden = redaction.contains(.privacy)
+        let state = model.checkIn?.state
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                // His face follows the check-in, so on a locked device it is the calm one.
+                PalFigure(pal: model.appearance.pal, palette: theme.palette, mood: hidden ? .okay : PalMood(state), size: 40)
+                    .accessibilityHidden(true)
+                Text(state.map { s in "\(s.label) since \((model.since ?? model.now).formatted(date: .omitted, time: .shortened))" }
+                     ?? "How are you right now?")
+                    .font(theme.font(.bodySemi, size: 14, relativeTo: .subheadline)).foregroundStyle(theme.onSurface)
+                    .lineLimit(2)
+                    .privacySensitive(state != nil)
+                    .privateLabel(hidden && state != nil, "Check-in", state.map { "Checked in as \($0.label)" } ?? "How are you right now?")
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 1) {
+                if let a = model.next {
+                    Text(a.title).font(theme.font(.bodySemi, size: 14, relativeTo: .subheadline)).foregroundStyle(theme.onSurface).lineLimit(1)
+                    Text("At \(DayWords.clock(a, on: model.now))").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
+                } else {
+                    Text(model.noAnchor).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).lineLimit(3)
+                }
+            }
+            .privacySensitive(model.next != nil)
+            .privateLabel(hidden && model.next != nil, "Next anchor", model.next.map(model.spoken) ?? model.noAnchor)
+        }
     }
 }
 
-/// One check-in button as drawn on a widget: glyph + word, the current
-/// one filled and ticked (never colour alone). On a locked device none is
-/// marked current: the buttons still work, the state stays private.
-struct StateWidgetButton: View {
+/// One check-in button: shape and word, the chosen one tinted and ticked.
+private struct StateWidgetButton: View {
     let state: NervousState
-    let selected: Bool
-    let compact: Bool
+    let chosen: Bool
     let theme: NPTheme
     @Environment(\.redactionReasons) private var redaction
 
     var body: some View {
-        let on = selected && !redaction.contains(.privacy)
-        let fg = on ? theme.accentInk : theme.onSurface
-        let r: CGFloat = theme.isSignal ? max(3, theme.radiusControl * 0.5) : 12
-        HStack(spacing: 7) {
-            StateGlyph(state, color: fg, size: 10)
-            Text(compact ? state.label : state.buttonLabel)
-                .font(theme.font(theme.isSignal ? .bodyBold : .bodySemi, size: 13, relativeTo: .subheadline))
+        let on = chosen && !redaction.contains(.privacy)
+        HStack(spacing: 8) {
+            StateGlyph(state, color: on ? theme.selectedInk : theme.tint(state), size: 12)
+            Text(state.label)
+                .font(theme.font(on ? .bodySemi : .bodyMedium, size: 14, relativeTo: .subheadline))
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            if on {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
-            }
+            if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)) }
         }
-        .foregroundStyle(fg)
+        .foregroundStyle(on ? theme.selectedInk : theme.onSurface)
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(minHeight: 36)
-        .background(on ? theme.accentFill : theme.surfaceContainer, in: RoundedRectangle(cornerRadius: r, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: r, style: .continuous)
-            .strokeBorder(on ? theme.shadowColor : theme.line, lineWidth: 1.5))
+        .background(on ? theme.selected : theme.surfaceContainer, in: theme.controlShape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(state == .red ? "\(state.spokenLabel). Opens the calming steps" : "Check in: \(state.spokenLabel)")
+        .accessibilityLabel(state == .red ? "\(state.label). Opens the calming steps" : "Check in: \(state.label)")
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
-}
-
-private struct StateLine: View {
-    let state: NervousState?
-    let theme: NPTheme
-    @Environment(\.redactionReasons) private var redaction
-
-    var body: some View {
-        let hidden = redaction.contains(.privacy)
-        HStack(spacing: 5) {
-            if let state {
-                // A drawn shape isn't redacted like text: leave it out entirely.
-                if !hidden { StateGlyph(state, color: theme.homeTint(state), size: 9) }
-                Text(state.label)
-            } else {
-                Text("How are you?")
-            }
-        }
-        .font(theme.font(.bodyMedium, size: 12, relativeTo: .caption))
-        .foregroundStyle(theme.onSurfaceVariant)
-        .lineLimit(1)
-        .privacySensitive()
-        .accessibilityElement(children: .ignore)
-        .privateLabel(hidden, "Check-in", state.map { "Checked in as \($0.label)" } ?? "No check-in yet")
-    }
-}
-
-private struct AnchorLine: View {
-    let model: HomeWidgetModel
-    let theme: NPTheme
-    @Environment(\.redactionReasons) private var redaction
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            if let a = model.next, let m = model.nextMinutes {
-                Text(theme.isSignal ? "NEXT" : "Next")
-                    .font(theme.isSignal ? theme.font(.label, size: 10, relativeTo: .caption2)
-                          : theme.font(.bodyMedium, size: 11, relativeTo: .caption2))
-                    .foregroundStyle(theme.onSurfaceVariant)
-                Group {
-                    Text(a.title)
-                        .font(theme.font(.bodySemi, size: 13, relativeTo: .footnote))
-                        .foregroundStyle(theme.onSurface)
-                        .lineLimit(1)
-                    Text("\(a.clock) · \(widgetRelative(m))")
-                        .font(theme.font(.mono, size: 11, relativeTo: .caption2))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .lineLimit(1)
-                }
-                .privacySensitive()
-            } else {
-                Text(model.synced ? "No more anchors today" : "Open NeuroPal once to sync your day")
-                    .font(theme.font(.bodyMedium, size: 12, relativeTo: .caption))
-                    .foregroundStyle(theme.onSurfaceVariant)
-                    .lineLimit(2)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .privateLabel(redaction.contains(.privacy) && model.next != nil, "Next anchor",
-                      model.next.map { "Next anchor: \($0.title) at \($0.clock), \(widgetRelative(model.nextMinutes ?? 0, spoken: true))" }
-                          ?? (model.synced ? "No more anchors today" : "Open NeuroPal once to sync your day"))
-    }
-}
-
-/// "in 20 min" / "in 1 h 5 min" / "now" (relativeIn / relativeSpeech in widgets/model.js).
-func widgetRelative(_ minutes: Int, spoken: Bool = false) -> String {
-    if minutes <= 0 { return "now" }
-    func unit(_ n: Int, _ short: String, _ long: String) -> String {
-        spoken ? "\(n) \(long)\(n == 1 ? "" : "s")" : "\(n) \(short)"
-    }
-    if minutes < 60 { return "in " + unit(minutes, "min", "minute") }
-    let h = minutes / 60
-    let m = minutes % 60
-    return m == 0 ? "in " + unit(h, "h", "hour") : "in " + unit(h, "h", "hour") + " " + unit(m, "min", "minute")
 }
 
 // MARK: - Next anchor
@@ -282,90 +179,57 @@ public struct NextAnchorWidgetView: View {
 
     public var body: some View {
         let theme = model.theme
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    WidgetLabel("Next anchor", theme: theme)
-                    Spacer(minLength: 4)
-                    if let a = model.next {
-                        Image(systemName: a.kind.symbol)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(theme.accentText)
-                            .privacySensitive() // the kind says something too (meds)
-                            .accessibilityHidden(true)
-                    }
-                }
-                if let a = model.next, let m = model.nextMinutes {
-                    let big = m <= 0 ? "NOW" : m < 100 ? "\(m)" : a.clock
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(big)
-                            .font(theme.font(.display, size: m >= 100 ? 30 : 38, relativeTo: .largeTitle))
-                            .foregroundStyle(theme.onSurface)
-                            .minimumScaleFactor(0.6)
-                            .lineLimit(1)
-                        if m > 0 && m < 100 {
-                            Text("MIN").font(theme.font(.label, size: 11, relativeTo: .caption2)).foregroundStyle(theme.onSurfaceVariant)
-                        }
-                    }
-                    .padding(.top, 2)
-                    .privacySensitive()
-                    Spacer(minLength: 0)
-                    Group {
-                        Text(a.title)
-                            .font(theme.font(.bodySemi, size: 14, relativeTo: .footnote))
-                            .foregroundStyle(theme.onSurface)
-                            .lineLimit(2)
-                        Text(m >= 100 ? widgetRelative(m) : "\(a.clock) · \(windowLabel(a.flexMinutes))")
-                            .font(theme.font(.mono, size: 11, relativeTo: .caption2))
-                            .foregroundStyle(theme.onSurfaceVariant)
-                            .lineLimit(1)
-                    }
-                    .privacySensitive()
-                } else {
-                    Spacer(minLength: 0)
-                    Text(model.synced ? "No more anchors today" : "Open NeuroPal once to sync your day")
-                        .font(theme.font(.bodySemi, size: 14, relativeTo: .footnote))
-                        .foregroundStyle(theme.onSurface)
-                    if model.synced {
-                        Text("Rest counts too.")
-                            .font(theme.font(.body, size: 12, relativeTo: .caption))
-                            .foregroundStyle(theme.onSurfaceVariant)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .accessibilityElement(children: .ignore)
-            .privateLabel(redaction.contains(.privacy) && model.next != nil, "Next anchor", spoken)
-            if size == .medium {
-                VStack(alignment: .leading, spacing: 8) {
-                    WidgetLabel("Later", theme: theme)
-                    if model.later.isEmpty {
-                        Text("Nothing else timed today")
-                            .font(theme.font(.body, size: 12, relativeTo: .caption))
-                            .foregroundStyle(theme.onSurfaceVariant)
-                    }
-                    ForEach(model.later) { a in
-                        HStack(spacing: 8) {
-                            Text(a.clock).font(theme.font(.mono, size: 12, relativeTo: .caption)).foregroundStyle(theme.onSurfaceVariant)
-                            Text(a.title).font(theme.font(.bodySemi, size: 13, relativeTo: .footnote)).foregroundStyle(theme.onSurface)
-                                .lineLimit(1)
-                        }
-                        .privacySensitive()
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .modifier(PrivateGroup(hidden: redaction.contains(.privacy) && !model.later.isEmpty, what: "Later"))
+        HStack(alignment: .top, spacing: 16) {
+            next.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if size == .medium && !model.later.isEmpty {
+                later.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .environment(\.npTheme, theme)
+        .npThemeOverride(theme)
     }
 
-    private var spoken: String {
-        guard let a = model.next, let m = model.nextMinutes else {
-            return model.synced ? "No more anchors today" : "Open NeuroPal once to sync your day"
+    @ViewBuilder private var next: some View {
+        let theme = model.theme
+        if let a = model.next {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .top) {
+                    Text(DayWords.clock(a, on: model.now))
+                        .font(theme.font(.displaySemi, size: 28, relativeTo: .title)).tracking(theme.displayTracking)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .privacySensitive()
+                    Spacer(minLength: 4)
+                    if !redaction.contains(.privacy) { // what kind it is says something too
+                        Image(systemName: a.kind.symbol).font(.system(size: 17)).foregroundStyle(theme.onSurfaceVariant)
+                    }
+                }
+                Spacer(minLength: 0)
+                Text(a.title).font(theme.font(.bodySemi, size: 15, relativeTo: .subheadline)).lineLimit(2).privacySensitive()
+                Text(DayWords.until(a, now: model.now)).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
+                    .lineLimit(2).minimumScaleFactor(0.9)
+                    .privacySensitive()
+            }
+            .foregroundStyle(theme.onSurface)
+            .privateLabel(redaction.contains(.privacy), "Next anchor", model.spoken(a))
+        } else {
+            Text(model.noAnchor).font(theme.font(.bodySemi, size: 15, relativeTo: .subheadline)).foregroundStyle(theme.onSurface)
+                .frame(maxHeight: .infinity, alignment: .bottomLeading)
         }
-        return "Next anchor: \(a.title) at \(a.clock), \(widgetRelative(m, spoken: true)). Window \(windowLabel(a.flexMinutes))."
+    }
+
+    private var later: some View {
+        let theme = model.theme
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Later").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
+            ForEach(model.later) { a in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(a.title).font(theme.font(.bodyMedium, size: 14, relativeTo: .subheadline)).foregroundStyle(theme.onSurface).lineLimit(1)
+                    Text(DayWords.clock(a, on: model.now)).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
+                }
+                .privacySensitive()
+            }
+        }
+        .privateLabel(redaction.contains(.privacy), "Later",
+                      "Later: " + model.later.map { "\($0.title) at \(DayWords.clock($0, on: model.now))" }.joined(separator: ", "))
     }
 }
 
@@ -385,100 +249,61 @@ public struct ReadingWidgetView: View {
         let theme = model.theme
         Group {
             if let r = model.reading {
-                let pct = Int((min(1, max(0, r.progress)) * 100).rounded())
-                HStack(alignment: .top, spacing: 12) {
-                    if size == .medium {
-                        Image(systemName: "book.fill")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(theme.accentInk)
-                            .frame(width: 52, height: 64)
-                            .background(theme.accentFill, in: RoundedRectangle(cornerRadius: theme.isSignal ? 6 : 10,
-                                                                              style: .continuous))
-                            .accessibilityHidden(true)
-                    }
+                let hidden = redaction.contains(.privacy)
+                let left = r.timeLeft ?? "\(Int((r.progress * 100).rounded())) % read"
+                let row = size == .small ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                row {
+                    cover(r, hidden: hidden).frame(width: size == .small ? 48 : 92)
                     VStack(alignment: .leading, spacing: 4) {
-                        WidgetLabel("Continue reading", theme: theme)
                         Text(r.title)
-                            .font(theme.font(.displaySemi, size: size == .small ? 15 : 17, relativeTo: .headline))
+                            .font(theme.font(.displaySemi, size: size == .small ? 14 : 17, relativeTo: .headline))
                             .foregroundStyle(theme.onSurface)
-                            .lineLimit(size == .small ? 3 : 2)
+                            .lineLimit(size == .small ? 2 : 3)
                             .privacySensitive()
-                        Spacer(minLength: 0)
-                        Group {
-                            // Drawn squares aren't redacted like text: empty while locked.
-                            Segments(progress: redaction.contains(.privacy) ? 0 : r.progress, count: size == .small ? 8 : 12,
-                                     theme: theme)
-                            Text("\(pct)% read")
-                                .font(theme.font(.mono, size: 11, relativeTo: .caption2))
-                                .foregroundStyle(theme.onSurfaceVariant)
+                        if size == .medium, let chapter = r.chapter {
+                            Text(chapter).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).lineLimit(1).privacySensitive()
                         }
-                        .privacySensitive()
+                        Spacer(minLength: 0)
+                        Text(left).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).lineLimit(1).privacySensitive()
+                        if size == .medium { line(hidden ? 0 : r.progress) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .accessibilityElement(children: .ignore)
-                .privateLabel(redaction.contains(.privacy), "Continue reading", "Continue reading \(r.title), \(pct) percent read")
+                .privateLabel(hidden, "Continue reading", "Continue reading \(r.title). \(left)")
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    WidgetLabel("Continue reading", theme: theme)
-                    Spacer(minLength: 0)
-                    Text("Nothing open yet")
-                        .font(theme.font(.displaySemi, size: 15, relativeTo: .headline))
-                        .foregroundStyle(theme.onSurface)
-                    Text("Open a paper or a book in NeuroPal.")
-                        .font(theme.font(.body, size: 12, relativeTo: .caption))
-                        .foregroundStyle(theme.onSurfaceVariant)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nothing open yet").font(theme.font(.displaySemi, size: 16, relativeTo: .headline)).foregroundStyle(theme.onSurface)
+                    Text("Open a paper or a book in NeuroPal.").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .accessibilityElement(children: .combine)
             }
         }
-        .environment(\.npTheme, theme)
+        .npThemeOverride(theme)
     }
-}
 
-private struct Segments: View {
-    let progress: Double
-    let count: Int
-    let theme: NPTheme
-
-    var body: some View {
-        let filled = Int((min(1, max(0, progress)) * Double(count)).rounded())
-        HStack(spacing: 2) {
-            ForEach(0..<count, id: \.self) { k in
-                Rectangle()
-                    .fill(k < filled ? theme.accentFill : Color.clear)
-                    .overlay(Rectangle().strokeBorder(theme.outline, lineWidth: k < filled ? 0 : 1))
-                    .frame(width: 8, height: 8)
-            }
+    /// The title stands on a drawn cover: on a locked device only its shape is left.
+    @ViewBuilder private func cover(_ r: PalLogic.ReadingItem, hidden: Bool) -> some View {
+        if hidden {
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(model.theme.surfaceHigh).aspectRatio(CGFloat(2.0 / 3.0), contentMode: .fit)
+        } else {
+            CoverView(title: r.title, author: r.author, picture: model.cover)
         }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct WidgetLabel: View {
-    let text: String
-    let theme: NPTheme
-    init(_ text: String, theme: NPTheme) {
-        self.text = text
-        self.theme = theme
     }
 
-    var body: some View {
-        Text(text)
-            .textCase(.uppercase)
-            .font(theme.isSignal ? theme.font(.label, size: 10, relativeTo: .caption2) : theme.font(.bodySemi, size: 10,
-                                                                                                   relativeTo: .caption2))
-            .tracking(theme.isSignal ? 1.4 : 1.2)
-            .foregroundStyle(theme.isSignal ? theme.outline : theme.accentText)
-            .lineLimit(1)
+    private func line(_ progress: Double) -> some View {
+        Capsule().fill(model.theme.surfaceHighest)
+            .overlay(alignment: .leading) {
+                GeometryReader { geo in Capsule().fill(model.theme.accentText).frame(width: geo.size.width * CGFloat(min(1, max(0, progress)))) }
+            }
+            .frame(height: 4)
     }
 }
 
 // MARK: - Lock Screen
 
-/// Lock Screen, circular: the check-in as a gauge, with its glyph —
-/// private, so a locked device redacts it.
+/// Circular: the check-in as a gauge around its shape (the slot is too small
+/// for the word; VoiceOver says it). Locked: an empty gauge with a lock.
 public struct StateAccessoryView: View {
     let model: HomeWidgetModel
     @Environment(\.redactionReasons) private var redaction
@@ -486,29 +311,25 @@ public struct StateAccessoryView: View {
 
     public var body: some View {
         let hidden = redaction.contains(.privacy)
-        // The arc shows the slider level; the centre the state's shape (the
-        // slot is too small for the words — VoiceOver says them). The arc and
-        // the shape are drawn, not text, so redaction can't hide them: while
-        // locked the gauge is empty, with a lock.
-        Gauge(value: hidden ? 0 : model.level ?? 0) {
+        let state = model.checkIn?.state
+        Gauge(value: hidden ? 0 : NervousState.sliderLevel(state: state, level: model.checkIn?.level) ?? 0) {
             EmptyView()
         } currentValueLabel: {
             if hidden {
                 Image(systemName: "lock.fill")
-            } else if let s = model.state {
-                StateGlyphShape(s.shape).fill(.primary).frame(width: 18, height: 18)
+            } else if let state {
+                StateGlyphShape(state.shape).fill(.primary).frame(width: 18, height: 18)
             } else {
                 Image(systemName: "questionmark")
             }
         }
         .gaugeStyle(.accessoryCircular)
-        .privacySensitive(!hidden) // private; while hidden, the lock above is all there is
-        .accessibilityElement(children: .ignore)
-        .privateLabel(hidden, "Check-in", model.state.map { "Checked in as \($0.label)" } ?? "No check-in yet")
+        .privacySensitive(!hidden) // while hidden, the lock above is all there is
+        .privateLabel(hidden, "Check-in", state.map { "Checked in as \($0.label)" } ?? "No check-in yet")
     }
 }
 
-/// Lock Screen, rectangular: the next anchor — its title and time private.
+/// Rectangular: the next anchor.
 public struct AnchorAccessoryView: View {
     let model: HomeWidgetModel
     @Environment(\.redactionReasons) private var redaction
@@ -516,26 +337,19 @@ public struct AnchorAccessoryView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if let a = model.next, let m = model.nextMinutes {
-                Label("Next anchor", systemImage: redaction.contains(.privacy) ? "clock" : a.kind.symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .widgetAccentable()
+            if let a = model.next {
                 Group {
-                    Text(a.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                    Text("\(a.clock) · \(widgetRelative(m))").font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(a.title).font(.system(size: 16, weight: .semibold)).lineLimit(1).widgetAccentable()
+                    Text("At \(DayWords.clock(a, on: model.now))").font(.system(size: 14))
+                    // One line's room: the give or take is for VoiceOver and the app.
+                    Text(DayWords.when(a, now: model.now)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .privacySensitive()
             } else {
-                Label("Anchors", systemImage: "checkmark.circle")
-                    .font(.system(size: 12, weight: .semibold))
-                Text(model.synced ? "No more anchors today" : "Open NeuroPal once").font(.system(size: 14, weight: .semibold))
-                    .lineLimit(2)
+                Text(model.started ? model.noAnchor : "Open NeuroPal once").font(.system(size: 14, weight: .semibold)).lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .privateLabel(redaction.contains(.privacy) && model.next != nil, "Next anchor",
-                      model.next.map { "Next anchor: \($0.title) at \($0.clock)" }
-                          ?? (model.synced ? "No more anchors today" : "Open NeuroPal once to sync your day"))
+        .privateLabel(redaction.contains(.privacy) && model.next != nil, "Next anchor", model.next.map(model.spoken) ?? model.noAnchor)
     }
 }

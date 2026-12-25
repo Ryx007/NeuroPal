@@ -26,8 +26,18 @@ const AnnotationSchema = new Schema(
             required: true,
         },
 
-        // Word-index anchor (global index into the reader's word array).
-        // For bookmarks wordEnd === wordStart.
+        // The id the device made for it (a UUID), so a phone can create,
+        // edit and delete while offline and sync later. Rows from before
+        // that go by their _id.
+        clientId: { type: String, maxlength: 64 },
+        // When the person changed it, by the device's clock: the newer copy
+        // wins a merge (packages/reader newerAnnotation). `updatedAt` is only
+        // when this row was last written.
+        changedAt: { type: Date },
+
+        // Word-index anchor: the word's index in a text document; in an EPUB
+        // chapter × 1 000 000 + the word's index in that chapter (spine
+        // order). For bookmarks wordEnd === wordStart.
         wordStart: { type: Number, required: true, min: 0 },
         wordEnd: { type: Number, required: true, min: 0 },
 
@@ -43,6 +53,8 @@ const AnnotationSchema = new Schema(
 
         // Original-pages context, when known.
         page: { type: Number, min: 1 },
+        // The printed page as the reader shows it ("12", "xiv").
+        pageLabel: { type: String, trim: true, maxlength: 20 },
 
         deletedAt: { type: Date, default: null },
     },
@@ -50,5 +62,9 @@ const AnnotationSchema = new Schema(
 );
 
 AnnotationSchema.index({ userId: 1, documentId: 1, wordStart: 1 });
+AnnotationSchema.index(
+    { userId: 1, documentId: 1, clientId: 1 },
+    { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } },
+);
 
 module.exports = model('Annotation', AnnotationSchema);

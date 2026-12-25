@@ -48,8 +48,10 @@ struct SessionTests {
         let server = StubServer(always: .json(401, #"{"error":"This session was signed out — please sign in again"}"#))
         let store = savedStore(server)
         let session = makeSession(server, store: store)
+        var ends: [AppSession.End] = []
+        session.onSessionEnd = { ends.append($0) }
         await session.boot()
-        #expect(session.phase == .signedOut)
+        #expect(session.phase == .signedOut && ends == [.refused])
         #expect(session.user == nil)
         #expect(session.api.token == nil)
         #expect(store.load(host: server.host) == nil)
@@ -173,10 +175,15 @@ struct SessionTests {
         }
         let store = savedStore(server)
         let session = makeSession(server, store: store)
+        var told: [String] = []
+        session.onAccount = { told.append("\($0) \($1) \(session.phase == .signedIn)") }
+        session.onSessionEnd = { told.append("\($0)") }
         await session.boot()
         #expect(session.phase == .signedIn)
+        #expect(told == ["\(AppSession.origin(server.host)) \(session.user?.id ?? "?") false"], "before anything of the account shows")
         _ = try? await session.api.documents(query: nil)
         #expect(await eventually { session.phase == .signedOut })
+        #expect(told.count == 2 && told.last == "refused")
         #expect(store.load(host: server.host) == nil)
     }
 

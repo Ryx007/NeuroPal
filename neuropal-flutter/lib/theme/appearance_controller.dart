@@ -1,10 +1,8 @@
-// Owns the user's appearance object (skin, Classic theme × accent, Signal
-// settings) and the palette resolved from it.
+// Owns the person's appearance object (skin, the settings of each, Pal, Home)
+// and the palette resolved from it.
 //
-// Persistence: the whole normalised object is saved on the device after
-// every change, then sent to the backend (PUT /api/me/appearance) on a
-// best-effort basis — an older backend without that route (404) or no
-// network is silently fine; the device copy is the source of truth in M1.
+// The whole normalised object is saved on the device after every change;
+// look_sync.dart keeps it in step with the account.
 
 import 'dart:async';
 import 'dart:convert';
@@ -15,15 +13,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'appearance.dart';
 import 'classic_palette.dart';
 import 'np_style.dart';
+import 'pal.dart';
 import 'signal_palette.dart';
 import 'token_palette.dart';
-import 'tokens.g.dart';
-
-typedef AppearanceSync = Future<void> Function(Map<String, Object?> appearance);
 
 class AppearanceController extends ChangeNotifier {
-  AppearanceController({required SharedPreferences prefs, this.sync})
-    : _prefs = prefs {
+  AppearanceController({required SharedPreferences prefs}) : _prefs = prefs {
     Object? saved;
     final raw = prefs.getString(_key);
     if (raw != null) {
@@ -39,9 +34,6 @@ class AppearanceController extends ChangeNotifier {
   static const _key = 'np.appearance';
 
   final SharedPreferences _prefs;
-
-  /// Sends the saved object to the backend. Errors are ignored.
-  final AppearanceSync? sync;
 
   late Appearance _appearance;
   late TokenPalette _palette;
@@ -59,36 +51,21 @@ class AppearanceController extends ChangeNotifier {
   /// The Signal preset the current settings match, if any.
   String? get signalPreset => matchPreset(_appearance.signal);
 
-  void setSkin(String skin) =>
-      _update(_appearance.copyWith(skin: skin == 'signal' ? 'signal' : 'classic'));
-
-  void setClassicTheme(String theme) => _update(
+  /// Changes what is named; everything else stays as it is.
+  void change({
+    String? skin,
+    Map<String, Object?> signal = const {},
+    Map<String, Object?> classic = const {},
+    Map<String, Object?> pal = const {},
+  }) => adopt(
     _appearance.copyWith(
-      skin: 'classic',
-      classic: normalizeClassic({
-        'theme': theme,
-        'accent': _appearance.classic.accent,
-      }),
+      skin: skin,
+      signal: normalizeSignal({..._appearance.signal.toJson(), ...signal}),
+      classic: normalizeClassic({..._appearance.classic.toJson(), ...classic}),
+      pal: normalizePal({..._appearance.pal.toJson(), ...pal}),
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
     ),
   );
-
-  void setClassicAccent(String accent) => _update(
-    _appearance.copyWith(
-      skin: 'classic',
-      classic: normalizeClassic({
-        'theme': _appearance.classic.theme,
-        'accent': accent,
-      }),
-    ),
-  );
-
-  void applySignalPreset(String name) {
-    final preset = kSignalPresets[name];
-    if (preset == null) return;
-    _update(
-      _appearance.copyWith(skin: 'signal', signal: normalizeSignal(preset)),
-    );
-  }
 
   void _apply(Appearance next) {
     _appearance = next;
@@ -97,21 +74,10 @@ class AppearanceController extends ChangeNotifier {
     _stillStyle = null;
   }
 
-  void _update(Appearance next) {
-    final stamped = normalizeAppearance(
-      next.copyWith(updatedAt: DateTime.now().toUtc().toIso8601String()),
-    );
-    _apply(stamped);
+  /// Takes a whole look as it is, its time included (another device's).
+  void adopt(Appearance next) {
+    _apply(normalizeAppearance(next));
     notifyListeners();
-    final json = stamped.toJson();
-    _prefs.setString(_key, jsonEncode(json));
-    final send = sync;
-    if (send != null) {
-      unawaited(
-        send(json).catchError((Object e) {
-          debugPrint('Appearance sync skipped: $e');
-        }),
-      );
-    }
+    unawaited(_prefs.setString(_key, jsonEncode(_appearance.toJson())));
   }
 }

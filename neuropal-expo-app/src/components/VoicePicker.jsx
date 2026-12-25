@@ -1,259 +1,103 @@
-import { MaterialIcons } from "@expo/vector-icons";
 import * as Speech from "expo-speech";
-import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Platform, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 
 import { listVoices } from "../services/tts";
-import { setVoiceId } from "../store/slices/uiSlice";
-import { usePalette } from "../theme/ThemeProvider";
-import { withAlpha } from "./primitives";
+import { pickVoice } from "../store/slices/uiSlice";
+import { Button, Choices, IconButton, Row, Rows, T } from "./primitives";
 
-// System-voice selection (item 8: "voices are very robotic"). The built-in
-// tones (Soft/Natural/Deep) are just pitch presets over whatever voice the
-// OS defaults to — usually the low-quality compact one. This lets the user
-// pick a specific installed voice, with the higher-quality ones surfaced
-// first, and preview each by tapping. Installing an "Enhanced"/"Neural"
-// voice in the OS settings is what actually makes it sound human; this
-// picker is how you then select it.
+// The phone's own voices, one for each language you read in; the better ones come
+// first (services/tts.js sorts them). Choosing one says a line in it.
 
-const SAMPLE = "This is how the reader will sound with this voice.";
+const SAMPLES = {
+  en: "This is how your documents will sound.",
+  it: "I tuoi documenti suoneranno così.",
+  de: "So werden deine Dokumente klingen.",
+  fr: "Voici comment vos documents vont sonner.",
+  es: "Así sonarán tus documentos.",
+  pt: "É assim que os seus documentos vão soar.",
+};
+const NAMES = { en: "English", it: "Italiano", de: "Deutsch", fr: "Français", es: "Español", pt: "Português", nl: "Nederlands", pl: "Polski", ru: "Русский", hi: "हिन्दी", bn: "বাংলা", ja: "日本語", ko: "한국어", zh: "中文", ar: "العربية", tr: "Türkçe" };
+const FEW = 6;
 
-export function VoicePicker() {
-  const palette = usePalette();
+const langOf = (voice) => String(voice.language || "").slice(0, 2).toLowerCase();
+
+/** `lang` ("it"): the language it opens with; else the likeliest one. */
+export function VoicePicker({ lang: first = null }) {
   const dispatch = useDispatch();
-  const selectedId = useSelector((s) => s.ui.voiceId);
-  const [voices, setVoices] = useState(null); // null = loading
-  const [expanded, setExpanded] = useState(false);
+  const chosen = useSelector((s) => s.ui.voices);
+  const [voices, setVoices] = useState(null);
+  const [lang, setLang] = useState(first);
+  const [allLangs, setAllLangs] = useState(false);
+  const [all, setAll] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    listVoices().then((v) => {
-      if (active) setVoices(v);
-    });
+    let here = true;
+    listVoices().then((v) => here && setVoices(v));
     return () => {
-      active = false;
+      here = false;
+      Speech.stop();
     };
   }, []);
 
-  function preview(identifier) {
-    Speech.stop();
-    Speech.speak(SAMPLE, { voice: identifier, rate: 1.0 });
+  // Languages with a chosen voice first, then the phone's own, then English.
+  const langs = useMemo(() => {
+    const own = Intl.DateTimeFormat().resolvedOptions().locale.slice(0, 2).toLowerCase();
+    const weight = (l) => (chosen[l] ? 3 : 0) + (l === own ? 2 : 0) + (l === "en" ? 1 : 0);
+    return [...new Set((voices || []).map(langOf))].filter(Boolean).sort((a, b) => weight(b) - weight(a) || (NAMES[b] ? 1 : 0) - (NAMES[a] ? 1 : 0) || a.localeCompare(b));
+    // Only when the voices arrive: a choice doesn't move the languages about.
+  }, [voices]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!voices) return null;
+  if (!voices.length) {
+    return (
+      <View>
+        <T as="label">Voice</T>
+        <T as="body" tone="dim" style={{ marginTop: 8 }}>
+          This device lists no voices. It reads with its own default.
+        </T>
+      </View>
+    );
   }
 
-  const enhanced = (voices || []).filter(
-    (v) =>
-      v.quality === "Enhanced" ||
-      v.quality === Speech.VoiceQuality?.Enhanced ||
-      /enhanced|premium|neural|natural|network/i.test(v.name || "")
-  );
-  const shown = expanded ? voices || [] : (voices || []).slice(0, 6);
-  const selected = (voices || []).find((v) => v.identifier === selectedId);
-
+  const now = langs.includes(lang) ? lang : langs[0];
+  const mine = voices.filter((v) => langOf(v) === now);
+  const pick = chosen[now] || null;
+  const few = all ? mine : mine.slice(0, FEW);
+  // The chosen one shows even when it is far down the list.
+  const far = mine.find((v) => v.identifier === pick && !few.includes(v));
+  const say = (voice) => {
+    Speech.stop();
+    Speech.speak(SAMPLES[now] || SAMPLES.en, { voice, language: now, rate: 1 });
+  };
   return (
-    <View style={{ marginTop: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <Text
-          style={{
-            flex: 1,
-            color: palette.onSurface,
-            fontFamily: palette.fonts.bodyMedium,
-            fontSize: 14,
-          }}
-        >
-          System voice
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={{
-            maxWidth: 160,
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.body,
-            fontSize: 12,
-          }}
-        >
-          {selected ? selected.name : "System default"}
-        </Text>
-      </View>
-
-      {voices === null ? (
-        <Text
-          style={{
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.body,
-            fontSize: 12,
-            marginTop: 8,
-          }}
-        >
-          Loading installed voices…
-        </Text>
-      ) : voices.length === 0 ? (
-        <Text
-          style={{
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.body,
-            fontSize: 12,
-            lineHeight: 17,
-            marginTop: 8,
-          }}
-        >
-          No selectable voices on this device. The reader uses the platform
-          default.
-        </Text>
+    <View>
+      {langs.length > 1 ? (
+        <Choices label="Voice for" value={now} options={langs.filter((l, i) => allLangs || i < 4 || l === now).map((l) => ({ value: l, label: NAMES[l] || l.toUpperCase() }))} onChange={setLang} />
       ) : (
-        <>
-          {enhanced.length > 0 ? (
-            <Text
-              style={{
-                color: palette.secondary,
-                fontFamily: palette.fonts.bodyMedium,
-                fontSize: 11,
-                marginTop: 8,
-              }}
-            >
-              {enhanced.length} higher-quality voice
-              {enhanced.length === 1 ? "" : "s"} available — these sound the
-              most natural.
-            </Text>
-          ) : (
-            <Text
-              style={{
-                color: palette.onSurfaceVariant,
-                fontFamily: palette.fonts.body,
-                fontSize: 11,
-                lineHeight: 16,
-                marginTop: 8,
-              }}
-            >
-              Only compact voices are installed. Install an “Enhanced” /
-              “Neural” voice in your OS text-to-speech settings, then pick it
-              here for a natural sound.
-            </Text>
-          )}
-
-          <View style={{ marginTop: 10, gap: 6 }}>
-            <VoiceRow
-              name="System default"
-              sub="Platform's default voice"
-              active={!selectedId}
-              onSelect={() => dispatch(setVoiceId(null))}
-              onPreview={() => {
-                Speech.stop();
-                Speech.speak(SAMPLE, { rate: 1.0 });
-              }}
-            />
-            {shown.map((v) => {
-              const hq =
-                v.quality === "Enhanced" ||
-                v.quality === Speech.VoiceQuality?.Enhanced ||
-                /enhanced|premium|neural|natural|network/i.test(v.name || "");
-              return (
-                <VoiceRow
-                  key={v.identifier}
-                  name={v.name || v.identifier}
-                  sub={`${v.language || ""}${hq ? " · Enhanced" : ""}`}
-                  hq={hq}
-                  active={selectedId === v.identifier}
-                  onSelect={() => dispatch(setVoiceId(v.identifier))}
-                  onPreview={() => preview(v.identifier)}
-                />
-              );
-            })}
-          </View>
-
-          {voices.length > 6 ? (
-            <Pressable
-              onPress={() => setExpanded((e) => !e)}
-              accessibilityRole="button"
-              accessibilityLabel={expanded ? "Show fewer voices" : "Show all voices"}
-              style={{ paddingVertical: 10, alignItems: "center" }}
-            >
-              <Text
-                style={{
-                  color: palette.accent,
-                  fontFamily: palette.fonts.bodySemi,
-                  fontSize: 13,
-                }}
-              >
-                {expanded ? "Show fewer" : `Show all ${voices.length} voices`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </>
+        <T as="label">Voice</T>
       )}
-    </View>
-  );
-}
-
-function VoiceRow({ name, sub, hq, active, onSelect, onPreview }) {
-  const palette = usePalette();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: active
-          ? withAlpha(palette.accent, 0.12)
-          : palette.surfaceHigh,
-        borderWidth: 1,
-        borderColor: active ? withAlpha(palette.accent, 0.45) : "transparent",
-      }}
-    >
-      <Pressable
-        onPress={onSelect}
-        accessibilityRole="radio"
-        accessibilityState={{ selected: active }}
-        accessibilityLabel={`Use voice ${name}`}
-        style={{ flex: 1, flexDirection: "row", alignItems: "center" }}
-      >
-        <MaterialIcons
-          name={active ? "radio-button-checked" : "radio-button-unchecked"}
-          size={18}
-          color={active ? palette.accent : palette.onSurfaceVariant}
-        />
-        <View style={{ flex: 1, marginLeft: 10 }}>
-          <Text
-            numberOfLines={1}
-            style={{
-              color: palette.onSurface,
-              fontFamily: palette.fonts.bodyMedium,
-              fontSize: 13,
+      {langs.length > 4 && !allLangs ? <Button kind="plain" label="More languages" onPress={() => setAllLangs(true)} /> : null}
+      <Rows style={{ marginTop: 8 }}>
+        <Row title="The device’s own" selected={!pick} chevron={false} onPress={() => dispatch(pickVoice({ lang: now, id: null }))} right={<IconButton icon="volume-up" size={20} label="Hear the device’s own voice" onPress={() => say(undefined)} />} />
+        {(far ? [far, ...few] : few).map((v) => (
+          <Row
+            key={v.identifier}
+            title={v.name || v.identifier}
+            note={v.language}
+            selected={v.identifier === pick}
+            chevron={false}
+            onPress={() => {
+              dispatch(pickVoice({ lang: now, id: v.identifier }));
+              say(v.identifier);
             }}
-          >
-            {name}
-          </Text>
-          {sub ? (
-            <Text
-              numberOfLines={1}
-              style={{
-                color: hq ? palette.secondary : palette.onSurfaceVariant,
-                fontFamily: palette.fonts.body,
-                fontSize: 11,
-              }}
-            >
-              {sub}
-            </Text>
-          ) : null}
-        </View>
-      </Pressable>
-      <Pressable
-        onPress={onPreview}
-        accessibilityRole="button"
-        accessibilityLabel={`Preview ${name}`}
-        hitSlop={8}
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: 17,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: withAlpha(palette.accent, 0.1),
-        }}
-      >
-        <MaterialIcons name="volume-up" size={17} color={palette.accent} />
-      </Pressable>
+            right={<IconButton icon="volume-up" size={20} label={`Hear ${v.name || v.identifier}`} onPress={() => say(v.identifier)} />}
+          />
+        ))}
+      </Rows>
+      {mine.length > FEW ? <Button kind="plain" label={all ? "Show fewer" : `All ${mine.length} voices`} onPress={() => setAll((v) => !v)} /> : null}
+      {Platform.OS === "android" ? <T as="note">Better voices can be installed in Android’s settings, under Text-to-speech.</T> : null}
     </View>
   );
 }

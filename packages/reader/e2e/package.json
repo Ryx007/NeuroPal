@@ -1,0 +1,12 @@
+{
+  "name": "@neuropal/reader-e2e",
+  "private": true,
+  "type": "module",
+  "description": "The reading page in real browsers: Chrome (Android's web view), WebKit (iOS) and Firefox.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 *.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

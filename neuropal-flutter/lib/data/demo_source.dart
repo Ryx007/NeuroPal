@@ -1,103 +1,71 @@
 // The offline demo library: two short physics samples bundled in
-// assets/demo/. Only used when the user turns on Settings → "Demo library
-// (offline)". Reading progress is kept on the device; Ask is unavailable
-// (there is no backend to search), and says so instead of faking answers.
+// assets/demo/. Only used when the person turns on Settings, "Demo library".
+// Places and bookmarks stay on the phone; what needs a server says so
+// instead of faking an answer.
 
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../reader/core/reader_core.dart';
 import 'backend.dart';
 import 'document_source.dart';
 import 'models.dart';
 
-class DemoDocumentSource implements DocumentSource {
-  DemoDocumentSource({required this.prefs, AssetBundle? bundle})
-    : _bundle = bundle ?? rootBundle;
+class DemoDocumentSource extends DocumentSource {
+  DemoDocumentSource({AssetBundle? bundle}) : _bundle = bundle ?? rootBundle;
 
-  final SharedPreferences prefs;
   final AssetBundle _bundle;
-  List<Map<String, Object?>>? _docs;
+  Map<String, String>? _docs;
 
   @override
   bool get isDemo => true;
 
-  Future<List<Map<String, Object?>>> _load() async {
-    if (_docs != null) return _docs!;
-    // `cache: false`: this source keeps the parsed documents itself, so the
-    // bundle needn't hold a second copy of the raw strings.
+  /// id → the document as `/text` would answer it.
+  Future<Map<String, String>> _load() async {
+    final have = _docs;
+    if (have != null) return have;
+    // `cache: false`: the bundle needn't hold a second copy of the strings.
     final index = jsonDecode(
       await _bundle.loadString('assets/demo/index.json', cache: false),
     ) as Map;
-    final docs = <Map<String, Object?>>[];
-    for (final name in (index['documents'] as List).cast<String>()) {
-      final raw = await _bundle.loadString('assets/demo/$name', cache: false);
-      docs.add((jsonDecode(raw) as Map).cast<String, Object?>());
-    }
-    return _docs = docs;
+    return _docs = {
+      for (final name in (index['documents'] as List).cast<String>())
+        name.replaceFirst('.json', ''): await _bundle.loadString(
+          'assets/demo/$name',
+          cache: false,
+        ),
+    };
   }
 
-  Future<Map<String, Object?>> _doc(String id) async {
-    for (final d in await _load()) {
-      if (d['id'] == id) return d;
-    }
-    throw const ApiException('That demo document doesn’t exist.', status: 404);
-  }
-
-  String _progressKey(String id) => 'np.demo.progress.$id';
+  Future<String> _raw(String id) async =>
+      (await _load())[id] ??
+      (throw const ApiException(
+        'That demo document doesn’t exist.',
+        status: 404,
+      ));
 
   @override
-  Future<List<DocumentSummary>> listDocuments() async {
-    final docs = await _load();
-    return [
-      for (final d in docs)
-        DocumentSummary.fromJson({
-          ...d,
-          'readingProgress': (await getProgress(d['id']! as String)).progress,
-        }),
-    ];
-  }
+  Future<List<DocumentSummary>> listDocuments() async => [
+    for (final json in (await _load()).values)
+      DocumentSummary.fromJson((jsonDecode(json) as Map).cast()),
+  ];
 
   @override
   Future<DocumentSummary> getDocument(String id) async =>
-      DocumentSummary.fromJson(await _doc(id));
+      DocumentSummary.fromJson((jsonDecode(await _raw(id)) as Map).cast());
 
   @override
-  Future<DocumentText> getText(String id) async =>
-      DocumentText.fromJson(await _doc(id));
+  Future<Uint8List> getText(String id) async => utf8.encode(await _raw(id));
 
   @override
-  Future<ReadingProgress> getProgress(String id) async {
-    final raw = prefs.getString(_progressKey(id));
-    if (raw == null) return const ReadingProgress();
-    try {
-      return ReadingProgress.fromJson(
-        (jsonDecode(raw) as Map).cast<String, Object?>(),
-      );
-    } on Object {
-      return const ReadingProgress();
-    }
-  }
+  Future<Object?> getProgress(String id) async => null;
 
   @override
-  Future<void> saveProgress(
-    String id, {
-    required double progress,
-    required int lastWordIndex,
-  }) async {
-    await prefs.setString(
-      _progressKey(id),
-      jsonEncode({'progress': progress, 'lastWordIndex': lastWordIndex}),
-    );
-  }
+  Future<Object?> saveProgress(String id, Map<String, Object?> body) async =>
+      null;
 
   @override
-  Future<AskAnswer> ask(String id, String question) async {
-    throw const ApiException(
-      'Ask needs the backend: demo documents are offline samples, so there '
-      'is no index to search. Turn off the demo library in Settings to ask '
-      'about your real documents.',
-    );
-  }
+  Future<List<Annotation>> syncMarks(String id, List<Annotation> items) async =>
+      const [];
 }

@@ -6,7 +6,7 @@
 //   widget → app  applies check-ins tapped on the widget (on start, every
 //                 time the app comes to the foreground, and immediately when
 //                 the app is alive in the background);
-//   Ask Pal       neuropal://pal opens the assistant sheet (pal/openSheet).
+//   Ask Pal       neuropal://pal opens Pal.
 //   Overwhelmed   neuropal://calm checks in as red and opens the calming
 //                 steps, like moving into red on Home.
 //
@@ -18,7 +18,9 @@ import { AppState, Linking } from "react-native";
 import { useSelector, useStore } from "react-redux";
 
 import { middleOfState } from "../components/home/stateScale";
-import { navigateWhenReady } from "../navigation/navRef";
+import { openCalm } from "../components/calm/calm";
+import { goTo } from "../navigation/navRef";
+import { phone } from "../store/phone";
 import { recordCheckin, setNervousState } from "../store/slices/homeSlice";
 import { usePalette } from "../theme/ThemeProvider";
 import { createWidgetBridge } from "./bridge";
@@ -26,7 +28,6 @@ import { calmLinkKey, isAskPalUrl, isCalmUrl } from "./model";
 import { getLinkKey, onWidgetCheckin } from "./storage";
 
 const WRITE_DELAY_MS = 1000;
-const OPEN_PAL_SHEET = { type: "pal/openSheet" };
 
 // Android keeps returning the launch URL for the activity's lifetime, so the
 // cold-start deep link is handled once even if the hook remounts.
@@ -43,6 +44,8 @@ export function useWidgetBridge() {
   const dayStamp = useSelector((s) => s.home.dayStamp);
   const pal = useSelector((s) => s.look.pal);
   const skin = useSelector((s) => s.look.skin);
+  const opening = useSelector((s) => s.opening);
+  const started = useSelector((s) => s.onboarding.completed);
 
   const paletteRef = useRef(palette); // read when a flush runs, never in render
   const bridgeRef = useRef(null);
@@ -54,7 +57,7 @@ export function useWidgetBridge() {
   // widget → app: pending check-ins (also creates the bridge; effects run in
   // order, so it exists before the timer below can fire).
   useEffect(() => {
-    const bridge = createWidgetBridge({ store, getPalette: () => paletteRef.current });
+    const bridge = createWidgetBridge({ store, getPalette: () => paletteRef.current, save: phone.flush });
     bridgeRef.current = bridge;
     const consume = () => {
       bridge.consumeCheckins().catch(() => {});
@@ -79,21 +82,21 @@ export function useWidgetBridge() {
       bridgeRef.current?.queueFlush();
     }, WRITE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [nervousState, anchors, tasks, dayStamp, pal, skin, palette]);
+  }, [nervousState, anchors, tasks, dayStamp, pal, skin, opening, started, palette]);
 
-  // Ask Pal: neuropal://pal → open the assistant sheet.
-  // Overwhelmed: neuropal://calm → open the calming steps at once (the
-  // Emergency screen exists signed in, signed out and in onboarding). Only a
+  // Ask Pal: neuropal://pal → Pal, as soon as the pages are there.
+  // Overwhelmed: neuropal://calm → the calming steps at once, over whatever is
+  // there (signed in or not, still starting or not). Only a
   // link carrying this app's own key (the widget's) also checks in as red —
   // after any older widget check-ins, so a morning "Okay" can't land on top.
   useEffect(() => {
     const open = async (url) => {
       if (isAskPalUrl(url)) {
-        store.dispatch(OPEN_PAL_SHEET);
+        goTo("Pal", { tool: "now" });
         return;
       }
       if (!isCalmUrl(url)) return;
-      navigateWhenReady("Emergency");
+      openCalm();
       const key = calmLinkKey(url);
       const ours = key ? await getLinkKey().catch(() => null) : null;
       if (!key || key !== ours) return;

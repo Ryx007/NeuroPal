@@ -222,8 +222,12 @@ async function embedText(text) {
 // `onProgress(done, total)` fires as embeddings complete — a 500-page book
 // is thousands of chunks and minutes of work, and the caller uses this to
 // surface ingest progress to the client.
-async function embedBatch(texts, onProgress) {
+// signal: an AbortSignal; aborting stops before the next request.
+async function embedBatch(texts, onProgress, signal) {
     if (!Array.isArray(texts) || texts.length === 0) return [];
+    const check = () => {
+        if (signal?.aborted) throw new Error('stopped');
+    };
 
     if (provider() === 'ollama') {
         const results = new Array(texts.length);
@@ -232,6 +236,7 @@ async function embedBatch(texts, onProgress) {
         let done = 0;
         async function worker() {
             while (true) {
+                check();
                 const i = cursor++;
                 if (i >= texts.length) return;
                 results[i] = await withRetry(
@@ -254,6 +259,7 @@ async function embedBatch(texts, onProgress) {
         const out = new Array(texts.length);
         const batchSize = 96;
         for (let start = 0; start < texts.length; start += batchSize) {
+            check();
             const slice = texts.slice(start, start + batchSize);
             const resp = await embedOpenAI(slice);
             for (let i = 0; i < resp.length; i++) {

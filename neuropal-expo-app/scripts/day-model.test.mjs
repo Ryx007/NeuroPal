@@ -757,35 +757,24 @@ test("brain dump → minimum day / to-do: a line that fits moves; a longer one s
 
 // ---- whose day it is ------------------------------------------------------------
 
-test("whose day: join, keep, reset", () => {
+test("whose day: join, keep, someone else's", () => {
   assert.equal(ownerStep(null, "u1"), "join");
   assert.equal(ownerStep("u1", "u1"), "keep");
-  assert.equal(ownerStep("u1", "u2"), "reset");
+  assert.equal(ownerStep("u1", "u2"), "other");
   assert.equal(ownerStep("u1", ""), "none");
   assert.equal(ownerStep(null, null), "none");
 });
 
-test("whose day: another account's day is cleared (gen too) before anything is sent", () => {
-  let s = run(freshHome(), at(H.addTodo("Ryx's")), at(H.removeTask("mvd-1")), H.recordCheckin({ state: "red", level: 0.9 }));
-  s = run(s, H.setDayOwner("user-a"));
+test("whose day: the same person on another server takes the day along, as a first sync there", () => {
+  let s = run(freshHome(), at(H.addTodo("Ryx's")), at(H.removeTask("mvd-1")), H.setDayOwner("user-home"));
   s = { ...s, sync: { ...s.sync, gen: 5, lastSyncAt: NOW } };
-  let p = palReducer(freshPal(), P.addDump("private"));
-  const reset = H.resetDay("user-b");
-  s = run(s, at(reset));
-  p = palReducer(p, at(reset));
-  assert.equal(s.sync.owner, "user-b");
-  assert.equal(s.sync.gen, 0);
-  assert.equal(s.sync.enabled, true);
-  assert.deepEqual(s.todos, []);
-  assert.deepEqual(s.checkins, []);
-  assert.equal(s.nervousState, undefined);
-  assert.deepEqual(s.tasks.map((x) => x.id), ["mvd-1", "mvd-2", "mvd-3"], "a fresh day, as a new install");
-  assert.deepEqual(s.sync.gone, { tasks: [], anchors: [], todos: [] });
-  assert.deepEqual(p.dump, []);
-  assert.deepEqual(p.dumpGone, []);
-  const body = buildSyncBody(s, p);
-  assert.equal("gen" in body, false);
-  assert.equal(body.checkins.length, 0);
+  s = run(s, H.joinDay("user-cloud"));
+  assert.equal(s.sync.owner, "user-cloud");
+  assert.equal(s.sync.lastSyncAt, null);
+  assert.deepEqual(s.todos.map((x) => x.title), ["Ryx's"]);
+  const body = buildSyncBody(s, freshPal());
+  assert.equal("gen" in body, false, "the old server's generation means nothing here");
+  assert.ok(body.tasks.some((x) => x.id === "mvd-1" && x.deletedAt), "what was deleted stays deleted");
 });
 
 test("switching sync on again forgets gen (a first sync, §8)", () => {
@@ -819,12 +808,12 @@ test("the status line under the switch", () => {
   const now = new Date(2026, 10, 19, 15, 0);
   const lastSyncAt = new Date(2026, 10, 19, 14, 5).toISOString();
   assert.equal(describeDaySync({ enabled: false, phase: "ok", lastSyncAt, now }), "Off. Your day stays on this phone.");
-  assert.equal(describeDaySync({ enabled: true, phase: "ok", lastSyncAt, now }), "Synced with your server at 14:05.");
+  assert.match(describeDaySync({ enabled: true, phase: "ok", lastSyncAt, now }), /^Last synced with your server: (14:05|2:05.PM)\.$/);
   assert.equal(describeDaySync({ enabled: true, phase: "syncing", lastSyncAt: null, now }), "Syncing with your server…");
-  assert.match(describeDaySync({ enabled: true, phase: "offline", lastSyncAt, now }), /^Can't sync right now/);
-  assert.match(describeDaySync({ enabled: true, phase: "ok", lastSyncAt: new Date(2026, 10, 18, 9, 0).toISOString(), now }), /on 18 Nov at 09:00/);
+  assert.match(describeDaySync({ enabled: true, phase: "offline", lastSyncAt, now }), /^Can’t sync right now/);
+  assert.match(describeDaySync({ enabled: true, phase: "ok", lastSyncAt: new Date(2026, 10, 18, 9, 0).toISOString(), now }), /: yesterday 0?9:00/);
   // After a 401 the line never says "Synced …": signing in again is what resumes it.
-  assert.equal(describeDaySync({ enabled: true, phase: "ended", lastSyncAt, now }), "Your session ended. Sign in again and your day syncs again. Until then it's safe on this phone.");
+  assert.equal(describeDaySync({ enabled: true, phase: "ended", lastSyncAt, now }), "Your session ended. Sign in again and your day syncs again. Until then it’s safe on this phone.");
   assert.match(describeDaySync({ enabled: true, phase: "stopped", lastSyncAt, now }), /^Sync stopped: your server refused the day\. It tries again the next time the app starts\./);
   for (const phase of ["demo", "unconfigured", "unavailable", "stopped", "ended", "signed-out", "waiting", "offline", "syncing", "ok", "idle"]) {
     const line = describeDaySync({ enabled: true, phase, lastSyncAt: null, now });
@@ -960,7 +949,7 @@ async function requestTimes(seconds) {
 }
 
 test("a 401 from day sync never signs anyone out; the next ordinary request still does", async () => {
-  await link.saveSessionToken("tok-1");
+  await link.saveSession({ host: link.apiHost, token: "tok-1" });
   const signOuts = [];
   const off = link.onUnauthorized(() => signOuts.push("signed out"));
   try {
@@ -970,7 +959,7 @@ test("a 401 from day sync never signs anyone out; the next ordinary request stil
     await settle();
     assert.deepEqual(signOuts, [], "a background sync never interrupts");
     assert.equal(await err.isCurrentSession(), true, "the 401 answered the session held now");
-    await net.fetchAnnotationsApi("doc-1").catch(() => {});
+    await net.getDocument("doc-1").catch(() => {});
     await settle();
     assert.deepEqual(signOuts, ["signed out"], "an ordinary request ends the session, as before");
   } finally {
@@ -980,7 +969,7 @@ test("a 401 from day sync never signs anyone out; the next ordinary request stil
 
 test("day sync: a 401 for the session held now stops it and says so, signs nobody out; a new session lets it go on", () =>
   withLoop(async ({ start, status }) => {
-    await link.saveSessionToken("tok-1");
+    await link.saveSession({ host: link.apiHost, token: "tok-1" });
     const signOuts = [];
     const off = link.onUnauthorized(() => signOuts.push("signed out"));
     try {
@@ -1002,7 +991,7 @@ test("day sync: a 401 for the session held now stops it and says so, signs nobod
       assert.deepEqual(signOuts, [], "nobody was signed out by a background sync");
       assert.equal(store.getState().auth.loggedIn, true);
       // A new session is stored (a new password): the store doesn't change, yet the next change syncs.
-      await link.saveSessionToken("tok-2");
+      await link.saveSession({ host: link.apiHost, token: "tok-2" });
       store.dispatch(H.addTask("Read two pages"));
       mock.timers.tick(3000);
       assert.ok(await until(() => status() === "ok"), `phase: ${status()}`);
@@ -1015,14 +1004,14 @@ test("day sync: a 401 for the session held now stops it and says so, signs nobod
 
 test("day sync: a late 401 for a token replaced meanwhile (a new password) stops nothing", () =>
   withLoop(async ({ start, status }) => {
-    await link.saveSessionToken("tok-old");
+    await link.saveSession({ host: link.apiHost, token: "tok-old" });
     const store = signedInStore();
     const first = deferred();
     srv.handler = (req) => (srv.requests.length === 1 ? first.p : echo(req));
     start(store);
     assert.ok(await until(() => srv.requests.length === 1));
     assert.equal(srv.requests[0].auth, "Bearer tok-old");
-    await link.saveSessionToken("tok-new"); // same account: nothing changes in the store
+    await link.saveSession({ host: link.apiHost, token: "tok-new" }); // same account: nothing changes in the store
     first.resolve({ status: 401, data: { error: "Sign in again" } });
     await settle(20);
     assert.notEqual(status(), "ended");
@@ -1035,7 +1024,7 @@ test("day sync: a late 401 for a token replaced meanwhile (a new password) stops
 
 test("day sync: signed out and in again while a request was out: its late 401 stops nothing", () =>
   withLoop(async ({ start, status }) => {
-    await link.saveSessionToken("tok-a1");
+    await link.saveSession({ host: link.apiHost, token: "tok-a1" });
     const store = signedInStore("user-a");
     const first = deferred();
     srv.handler = (req) => (srv.requests.length === 1 ? first.p : echo(req));
@@ -1043,7 +1032,7 @@ test("day sync: signed out and in again while a request was out: its late 401 st
     assert.ok(await until(() => srv.requests.length === 1));
     await link.clearSession();
     store.dispatch(A.resetAuth());
-    await link.saveSessionToken("tok-a2");
+    await link.saveSession({ host: link.apiHost, token: "tok-a2" });
     store.dispatch(A.hydrateUser({ id: "user-a" }));
     first.resolve({ status: 401, data: { error: "Sign in again" } });
     await settle(20);
@@ -1055,15 +1044,28 @@ test("day sync: signed out and in again while a request was out: its late 401 st
 
 test("day sync: a 401 that keeps answering another session is retried on the ladder, never in a loop", () =>
   withLoop(async ({ start }) => {
-    await link.saveSessionToken("tok-1");
+    await link.saveSession({ host: link.apiHost, token: "tok-1" });
     srv.handler = refuse(401, { dropAuth: true });
     start(signedInStore());
     assert.ok(await until(() => srv.requests.length === 1));
     assert.deepEqual(await requestTimes(6 * 60), [5, 35, 335]);
   }));
 
+test("day sync: someone else's day is neither sent nor cleared", () =>
+  withLoop(async ({ status, start }) => {
+    srv.handler = echo;
+    const store = signedInStore("user-b");
+    store.dispatch(H.addTodo("user A's, never synced"));
+    store.dispatch(H.setDayOwner("user-a"));
+    start(store);
+    await requestTimes(30);
+    assert.equal(srv.requests.length, 0);
+    assert.equal(status(), "waiting");
+    assert.deepEqual(store.getState().home.todos.map((x) => x.title), ["user A's, never synced"]);
+  }));
+
 test("day sync: another 4xx stops until the next start and the line says so; 408 and 429 are retried like a 5xx", async () => {
-  await link.saveSessionToken("tok-1");
+  await link.saveSession({ host: link.apiHost, token: "tok-1" });
   for (const code of [413, 422, 400]) {
     await withLoop(async ({ start, status }) => {
       const store = signedInStore();

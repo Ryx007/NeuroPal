@@ -2,6 +2,8 @@
 // A real NeuroPal API (public sign-in mode) on an in-memory MongoDB, seeded
 // with documents, for building and checking the web app (scripts/qa/*):
 //   node scripts/qa/dev-api.cjs <port> [--cors http://localhost:4310]
+// Among them are those of seeds.cjs, which ask something of the reader: a
+// 700-page book, a paper with pages, an awkward EPUB.
 // Needs neuropal-backend's node_modules (cd neuropal-backend && npm ci).
 // Prints the seeded account. The AI is a FAKE (fixed, labelled answers) —
 // there's no model in this sandbox; embeddings are off, so Ask uses the
@@ -135,6 +137,14 @@ const fake = {
     if (/Break this task/.test(task)) {
       return { data: { steps: ["Open the file and read the title", "Write one line about what done means", "Do ten minutes on the first part", "Take a short break"] }, model: "dev-fake", provider: "dev" };
     }
+    if (/^Write a reminder for someone who read this far/.test(task)) {
+      const pts = studyPoints(contextChunks, 4);
+      return {
+        data: { where: `You stopped here: ${pts[3].s}`, points: pts.slice(0, 3).map((p) => p.s), terms: [{ term: "Coincidence", meaning: "both detectors click at the same moment" }] },
+        model: "dev-fake",
+        provider: "dev",
+      };
+    }
     const deck = /^Create (\d+) flashcards/.exec(String(task));
     if (deck) {
       await new Promise((r) => setTimeout(r, 400));
@@ -239,21 +249,29 @@ Coherent states are eigenstates of the annihilation operator. They are the close
   const dir = path.join(storage, "documents", String(user._id));
   fs.mkdirSync(dir, { recursive: true });
 
-  async function textDoc({ title, subtitle, type, file, text, readingProgress, ageHours }) {
-    fs.writeFileSync(path.join(dir, file), text);
+  async function textDoc({ title, subtitle, type, file, text, readingProgress, ageHours, shape, bytes, authors }) {
+    fs.writeFileSync(path.join(dir, file), bytes || text);
     const paras = text.split(/\n\s*\n/);
-    const toc = [];
-    paras.forEach((p, i) => {
+    const toc = shape ? shape.toc : [];
+    if (!shape) paras.forEach((p, i) => {
       if (/^\d+ [A-Z]/.test(p) || /^Abstract/.test(p)) toc.push({ title: p.split(".")[0].slice(0, 60), order: toc.length, startParagraph: i, startPage: 1 + Math.floor(i / 4) });
     });
     const doc = await Document.create({
       userId: user._id, title, subtitle, type, status: "ready", progress: 1,
       file: { relativePath: path.join("documents", String(user._id), file), mimeType: "text/plain", sizeBytes: text.length },
-      pageCount: Math.ceil(paras.length / 4), wordCount: text.split(/\s+/).length, toc,
-      pageMap: paras.map((_, i) => i).filter((i) => i % 4 === 0).map((i) => ({ page: 1 + i / 4, startParagraph: i })),
+      pageCount: shape ? shape.pageCount : Math.ceil(paras.length / 4), wordCount: text.split(/\s+/).length, toc,
+      pageMap: shape ? shape.pageMap : paras.map((_, i) => i).filter((i) => i % 4 === 0).map((i) => ({ page: 1 + i / 4, startParagraph: i })),
+      ...(authors ? { meta: { authors } } : {}), ingestFinishedAt: new Date(Date.now() - (ageHours || 1) * 3600e3),
       createdAt: new Date(Date.now() - (ageHours || 1) * 3600e3),
     });
-    await DocumentChunk.insertMany(paras.map((p, i) => ({
+    // (a long text in bigger pieces, like the real chunker's)
+    const pieces = [];
+    for (const p of paras) {
+      const last = pieces[pieces.length - 1];
+      if (shape && last && last.length + p.length < 3000) pieces[pieces.length - 1] = `${last}\n\n${p}`;
+      else pieces.push(p);
+    }
+    await DocumentChunk.insertMany(pieces.map((p, i) => ({
       documentId: doc._id, userId: user._id, chunkIndex: i, text: p, anchor: { page: 1 + Math.floor(i / 4), paragraphIndex: i },
       vectorId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, vectorCollection: "nomic-embed-text-v1.5",
       embeddingModel: "nomic-embed-text-v1.5", embeddingDim: 768, overlapChars: 0,
@@ -279,6 +297,18 @@ Coherent states are eigenstates of the annihilation operator. They are the close
   zip.addFile("OEBPS/style.css", Buffer.from("body{line-height:1.5}"));
   zip.writeZip(path.join(dir, "book.epub"));
   await Document.create({ userId: user._id, title: "Quantum Light, Gently", subtitle: "A sample book", type: "epub", status: "ready", progress: 1, file: { relativePath: path.join("documents", String(user._id), "book.epub"), mimeType: "application/epub+zip" }, createdAt: new Date(Date.now() - 200 * 3600e3) });
+  const seeds = require("./seeds.cjs");
+  const long = seeds.longText({ pages: 700, chapters: 28, wordsPerPage: 360 });
+  await textDoc({ title: "Seven Hundred Pages of Light", type: "txt", file: "long.txt", text: long.text, shape: long, ageHours: 500, authors: ["R. Long"] });
+  const plain = seeds.longText({ pages: 40, chapters: 40, wordsPerPage: 300, seed: 3, numbered: false });
+  await textDoc({ title: "Forty pages without contents", type: "txt", file: "plain.txt", text: plain.text, shape: { ...plain, toc: [] }, ageHours: 510 });
+  const paper = seeds.paper();
+  await textDoc({ title: "Twelve pages on two detectors", type: "arxiv", file: "paper.pdf", text: paper.text, bytes: seeds.pdf(12), shape: paper, ageHours: 40, authors: ["M. Example", "R. Sample"] });
+  await textDoc({ title: "Fotoni gemelli", type: "txt", file: "it.txt", text: Array(8).fill(seeds.ITALIAN).join("\n\n"), ageHours: 60 });
+  const book = new AdmZip();
+  for (const [name, data] of seeds.bookFiles()) book.addFile(name, Buffer.isBuffer(data) ? data : Buffer.from(data));
+  book.writeZip(path.join(dir, "crossing.epub"));
+  await Document.create({ userId: user._id, title: "The Long Crossing", type: "epub", status: "ready", progress: 1, file: { relativePath: path.join("documents", String(user._id), "crossing.epub"), mimeType: "application/epub+zip" }, pageCount: 5, ingestFinishedAt: new Date(), createdAt: new Date(Date.now() - 20 * 3600e3) });
   await Document.create({ userId: user._id, title: "Hong–Ou–Mandel interference, revisited", type: "pdf", status: "embedding", progress: 0.62 });
   await Document.create({ userId: user._id, title: "scan_0042.djvu", type: "djvu", status: "failed", progress: 0, ingestError: "No text found in this file.", createdAt: new Date(Date.now() - 48 * 3600e3) });
 

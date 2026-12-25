@@ -7,9 +7,10 @@
 // signed in, and cleared when its session ends.
 //
 // Only these five calls leave the browser; nothing else is sent anywhere.
+import { personalArea } from "@/lib/api";
+import { OWN } from "@/lib/keys";
 import { createStoredValue, useStored } from "@/lib/store";
 import { ApiError, request, seg } from "./client";
-import { onForget, STUDY_DECKS_KEY } from "./localData";
 import { personalOpen } from "./owner";
 import type { Citation, Flashcard, FlashcardsReply, QuizDifficulty, StudyAnswer, StudyDepth } from "./types";
 
@@ -88,8 +89,8 @@ export function studyFailure(e: unknown, what: string): StudyFailure {
     }
     if (e.status === 409) {
       return /status:\s*failed/i.test(e.message)
-        ? { retry: false, text: "This document couldn’t be processed, so there’s no text to study yet. Try processing it again from the library." }
-        : { retry: true, text: "This document is still being processed. Study tools work once it’s ready — try again in a minute." };
+        ? { retry: false, text: "This document couldn’t be prepared, so there’s no text to study yet. Try again from the library." }
+        : { retry: true, text: "This document is still being prepared. Try again in a minute." };
     }
     if (e.status === 429) {
       return e.retryAfter
@@ -99,7 +100,7 @@ export function studyFailure(e: unknown, what: string): StudyFailure {
     if (e.status === 503) return { retry: true, text: "The AI service is busy or out of quota right now. Try again in a little while." };
     if (e.status === 404) return { retry: false, text: "This document isn’t in your library any more." };
     if (e.status === 401) return { retry: false, text: "Your session ended. Sign in again to keep studying." };
-    if (e.status >= 500) return { retry: true, text: `The model couldn’t make your ${what} this time. Try again — it often works the second time.` };
+    if (e.status >= 500) return { retry: true, text: `The model couldn’t make your ${what} this time. Trying again often helps.` };
   }
   return { retry: true, text: "Something went wrong. Try again." };
 }
@@ -148,10 +149,7 @@ function parseDecks(raw: string): Decks {
   return out;
 }
 
-const decksStore = createStoredValue<Decks>({ key: STUDY_DECKS_KEY, area: "local", fallback: EMPTY_DECKS, parse: parseDecks });
-
-// localData.ts clears the stored decks by key; this drops the copy in memory.
-onForget(() => decksStore.clear());
+const decksStore = createStoredValue<Decks>({ key: OWN.decks, area: personalArea, fallback: EMPTY_DECKS, parse: parseDecks });
 
 /** This document's deck on this device, or null. */
 export function useDeck(docId: string): Deck | null {

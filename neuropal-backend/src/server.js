@@ -70,6 +70,9 @@ async function main() {
         }
     }
 
+    // What was deleted 30 days ago goes for good.
+    require('./services/purge').startPurge();
+
     // Documents whose ingest died with a previous process (restart/crash)
     // would sit in 'parsing'/'embedding' forever — re-kick them.
     try {

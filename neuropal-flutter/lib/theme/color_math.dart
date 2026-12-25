@@ -173,3 +173,37 @@ String withAlpha(String hex, num alpha) {
   if (rgb == null) return hex;
   return 'rgba(${rgb.r},${rgb.g},${rgb.b},${jsNumberToString(alpha)})';
 }
+
+/// Quiet colours, the same rule in both skins:
+///   selected       what is chosen (a tab, a filter, a row): a tint, not the
+///                  full accent, which belongs to the one main action
+///   selectedInk    text and icons on it
+///   selectedLine   its edge, where a tint alone would be too faint
+///   calm, calmInk  the calming steps' own button: never the skin's red
+({
+  String selected,
+  String selectedInk,
+  String selectedLine,
+  String calm,
+  String calmInk,
+})
+quietColours({
+  required String container,
+  required String surface,
+  required String onSurface,
+  required String accentFill,
+  required String accentText,
+  required bool dark,
+}) {
+  final box = hexToRgb(container)!;
+  final selected = mix(box, hexToRgb(accentFill)!, dark ? 0.2 : 0.14);
+  final green = hexToRgb(dark ? '#8FD9B6' : '#1B5E40')!;
+  final calm = fitContrast(fitContrast(green, box), hexToRgb(surface)!);
+  return (
+    selected: rgbToHex(selected),
+    selectedInk: rgbToHex(fitContrast(hexToRgb(onSurface)!, selected)),
+    selectedLine: accentText,
+    calm: rgbToHex(calm),
+    calmInk: rgbToHex(inkFor(calm)),
+  );
+}

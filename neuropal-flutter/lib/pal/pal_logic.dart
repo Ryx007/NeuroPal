@@ -73,10 +73,10 @@ DayPart partOfDay(DateTime d) {
 /// The reading to suggest: the most recently read unfinished document.
 DocumentSummary? unfinishedReading(List<DocumentSummary> docs) {
   DocumentSummary? best;
-  int at(DocumentSummary d) => d.lastReadAt?.millisecondsSinceEpoch ?? 0;
+  String at(DocumentSummary d) => d.lastReadAt ?? '';
   for (final d in docs) {
     if (d.id.isEmpty || d.readingProgress <= 0 || d.readingProgress >= 1) continue;
-    if (best == null || at(d) > at(best)) best = d;
+    if (best == null || at(d).compareTo(at(best)) > 0) best = d;
   }
   return best;
 }
@@ -517,6 +517,10 @@ Map<String, Object?> chatContext({
 // ---- "Sit with me" ---------------------------------------------------------------------------
 
 /// "12 min left" (minutes, not ticking seconds: calm).
+/// Whole minutes until [endsAt], the started one too.
+int minutesLeft(int endsAt, int now) =>
+    endsAt <= now ? 0 : ((endsAt - now) / 60000).ceil();
+
 String leftLabel(int endsAt, int now) {
   final ms = endsAt - now;
   if (ms <= 0) return 'time’s up';

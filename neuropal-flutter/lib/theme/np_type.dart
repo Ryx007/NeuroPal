@@ -114,6 +114,10 @@ class NpType {
     color: color,
   );
 
+  /// A title in sentence case: [size] over a line of [line].
+  TextStyle title(double size, double line, Color color) =>
+      displaySemi(size, color).copyWith(height: line / size);
+
   /// Interface and body text.
   TextStyle body(
     double size,

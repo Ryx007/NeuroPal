@@ -1,27 +1,48 @@
 import Foundation
 import NPCore
+import NPTokens
 
-/// day.json on disk, for code that runs outside the app's DayStore — the
-/// widget extension's check-in intent and its timelines. Same rules as the
-/// app (DayRules.swift); the app picks the change up when it comes back to
-/// the foreground (DayStore.reloadFromDisk).
-///
-/// The app and the widget extension are two processes writing one file: every
-/// read-modify-write goes through `update`, which holds a file coordinator
-/// (NSFileCoordinator) around it, so neither can write over the other's change.
+/// day.json on disk, shared by two processes: the app (DayStore) and the
+/// widget extension (its check-in button and its timelines). Every
+/// read-change-write goes through `update`, under a file coordinator, so
+/// neither writes over the other's change.
 public enum DayFile {
     /// day.json in the shared App Group container.
     public static var url: URL { SharedContainer.url(DayStore.fileName) }
 
-    public static func load(from url: URL = DayFile.url) -> DayData? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder.neuropal.decode(DayData.self, from: data)
+    /// What is on disk.
+    enum Contents {
+        /// No file: a first start.
+        case nothing
+        /// A day; `old`: written before day sync, so it was just migrated.
+        case day(DayData, old: Bool)
+        /// A file that isn't a day (cut short, overwritten).
+        case damaged
+        /// A file that can't be read right now: the device hasn't been
+        /// unlocked since it started. Never a reason to write.
+        case closed
     }
 
-    /// Atomic write: a reader never sees half a file. On its own it replaces
-    /// the file — to change the day, use `update`.
-    public static func save(_ day: DayData, to url: URL = DayFile.url) {
-        guard let data = try? JSONEncoder.neuropal.encode(day) else { return }
+    static func read(_ url: URL) -> Contents {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return FileManager.default.fileExists(atPath: url.path) ? .closed : .nothing
+        }
+        guard let o = (try? JSONDecoder().decode(JSONValue.self, from: data))?.objectValue else { return .damaged }
+        return .day(DayData(save: o, now: Date(), calendar: .current), old: o["v"] == nil)
+    }
+
+    public static func load(from url: URL = DayFile.url) -> DayData? {
+        if case .day(let day, _) = read(url) { return day }
+        return nil
+    }
+
+    /// Atomic: a reader never sees half a file. On its own it replaces the
+    /// file; to change the day, use `update`.
+    static func save(_ day: DayData, to url: URL) {
+        guard let data = try? JSONEncoder().encode(day) else { return }
         #if os(iOS)
         // Readable by the widget after the first unlock, even while locked.
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -30,35 +51,60 @@ public enum DayFile {
         #endif
     }
 
-    /// Read, change, write — coordinated with every other process doing the
-    /// same (the widget's intent, the app), so no update is lost between the
-    /// read and the write. `change` gets the file's day (nil when there is
-    /// none yet) and returns the day to write; that day is returned.
+    /// Read, change, write. `change` gets the file's day (nil when there is
+    /// none yet) and returns the day to write. A damaged file is put aside
+    /// first, never written over. nil when the file is closed: nothing was
+    /// changed.
     @discardableResult
-    public static func update(at url: URL = DayFile.url, _ change: (DayData?) -> DayData) -> DayData {
-        var written: DayData?
+    static func update(at url: URL = DayFile.url, _ change: (DayData?) -> DayData) -> DayData? {
+        func run(_ url: URL) -> DayData? {
+            let found: DayData?
+            var old = false
+            switch read(url) {
+            case .closed: return nil
+            case .nothing: found = nil
+            case .day(let day, let wasOld): (found, old) = (day, wasOld)
+            case .damaged:
+                putAside(url)
+                found = nil
+            }
+            let next = change(found)
+            if old || next != found { save(next, to: url) }
+            return next
+        }
+        var result: DayData??
         var failure: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forMerging, error: &failure) { u in
-            let next = change(load(from: u))
-            save(next, to: u)
-            written = next
+            result = .some(run(u))
         }
-        if let written { return written }
-        // The coordinator couldn't run (it shouldn't happen): the change
-        // still lands, uncoordinated, rather than being dropped.
-        let next = change(load(from: url))
-        save(next, to: url)
-        return next
+        // The coordinator couldn't run (it shouldn't happen): the change still
+        // lands, uncoordinated, rather than being dropped.
+        return result ?? run(url)
     }
 
-    /// A check-in from a widget button: read, apply the app's rule, write.
-    /// The day rolls over first if the file is from yesterday.
+    /// Moves a damaged file next to itself, `day-damaged.json`: what was in it
+    /// can still be looked at. One is kept, the latest.
+    static func putAside(_ url: URL) {
+        let aside = asideURL(url)
+        try? FileManager.default.removeItem(at: aside)
+        try? FileManager.default.moveItem(at: url, to: aside)
+    }
+
+    static func asideURL(_ url: URL) -> URL {
+        url.deletingLastPathComponent().appending(path: "\(url.deletingPathExtension().lastPathComponent)-damaged.json")
+    }
+
+    /// Where the day of an account that isn't signed in waits for them.
+    static func awayURL(_ url: URL, _ account: String) -> URL {
+        url.deletingLastPathComponent().appending(path: "\(url.deletingPathExtension().lastPathComponent)-of-\(account).json")
+    }
+
+    /// A check-in from a widget button: the app's own rule, straight into the file.
     @discardableResult
-    public static func recordCheckIn(_ state: NervousState, at: Date = Date(), url: URL = DayFile.url) -> DayData {
+    public static func recordCheckIn(_ state: NervousState, at: Date = Date(), url: URL = DayFile.url) -> DayData? {
         update(at: url) { disk in
             var day = disk ?? .starter
-            day.rollOver(now: at)
-            day.recordCheckIn(state, level: nil, at: at, now: at)
+            day.recordCheckIn(state, at: at, now: at)
             return day
         }
     }

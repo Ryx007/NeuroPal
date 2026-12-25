@@ -21,8 +21,8 @@
 //
 // WHOSE DAY IT IS: the day remembers the account it last synced as — the
 // server-issued user id, never the address. A day that never synced joins
-// the first account; a day of account A is cleared before anything is
-// synced as account B, as soon as B is signed in.
+// the first account; a day of account A is put away before anything is
+// synced as account B, as soon as B is signed in, and is back when A is.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/auth_controller.dart';
 import '../data/backend.dart';
+import '../data/opaque_key.dart';
 import 'day_rules.dart';
 import 'day_store.dart';
 
@@ -85,29 +86,13 @@ class _EndedSession {
 
 /// One account, as an opaque key: the day stores it to know whose it is,
 /// without keeping the account's id in the clear. It is made from the
-/// server-issued user id alone, never the address: the app moves between
-/// addresses of the same server by itself (the Mac mini over Tailscale or
-/// the home Wi-Fi), and a new address must not look like another person.
-/// (Not cryptographic; it only has to tell accounts apart.)
-String accountKey(String userId) => _opaqueKey(userId);
+/// server-issued user id alone, never the address: a server at home has more
+/// than one, and a new address must not look like another person.
+String accountKey(String userId) => opaqueKey(userId);
 
 /// The key the first day-sync builds stored: the address and the account
 /// together. Only read, to recognise a day they saved as this account's.
-String legacyAccountKey(String server, String who) =>
-    _opaqueKey('$server|$who');
-
-String _opaqueKey(String text) {
-  int fnv(int seed) {
-    var h = seed;
-    for (final unit in text.codeUnits) {
-      h ^= unit;
-      h = (h * 0x01000193) & 0xFFFFFFFF;
-    }
-    return h;
-  }
-
-  return '${fnv(0x811C9DC5).toRadixString(36)}-${fnv(0x2B2D5A7F).toRadixString(36)}';
-}
+String legacyAccountKey(String server, String who) => opaqueKey('$server|$who');
 
 class DaySync extends ChangeNotifier {
   DaySync({
@@ -191,7 +176,7 @@ class DaySync extends ChangeNotifier {
     if (auth.status == AuthStatus.signedOut) return DaySyncPhase.signedOut;
     if (_sessionEnded) return DaySyncPhase.ended;
     final server = auth.server;
-    if (server != null && _unsupported.contains(server)) {
+    if (_unsupported.contains(server)) {
       return DaySyncPhase.unsupported;
     }
     final acct = account;
@@ -327,8 +312,7 @@ class DaySync extends ChangeNotifier {
       // syncs as soon as the account is known.
       unawaited(auth.check());
     }
-    if (acct == null || server == null) return;
-    if (!_mayTry) return;
+    if (acct == null || !_mayTry) return;
     _nextTimer?.cancel();
     _nextTimer = null;
     _notify();
@@ -393,7 +377,7 @@ class DaySync extends ChangeNotifier {
   }
 
   /// Whose day it is (§8): a day that never synced joins [acct]; a day last
-  /// synced as another account is cleared (with its gen) before anything
+  /// synced as another account is put away (with its gen) before anything
   /// goes out as [acct].
   void _ownDay(String acct) {
     final owner = store.owner;
@@ -401,7 +385,7 @@ class DaySync extends ChangeNotifier {
     if (owner == null || _isLegacyKeyOf(owner)) {
       store.claim(acct);
     } else {
-      store.resetFor(acct);
+      store.switchTo(acct);
     }
   }
 
@@ -417,7 +401,7 @@ class DaySync extends ChangeNotifier {
       if (email.isNotEmpty) email,
       if (auth.status == AuthStatus.open) 'local',
     };
-    final servers = {for (final c in backend.candidates) c.base, ?auth.server};
+    final servers = {auth.server, backend.defaultServer};
     for (final server in servers) {
       for (final w in who) {
         if (legacyAccountKey(server, w) == owner) return true;
@@ -457,7 +441,6 @@ class DaySync extends ChangeNotifier {
     final acct = account;
     final server = auth.server;
     return acct != null &&
-        server != null &&
         !_unsupported.contains(server) &&
         !_stopped.contains(acct) &&
         !_sessionEnded;

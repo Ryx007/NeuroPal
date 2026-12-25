@@ -1,9 +1,13 @@
 import Foundation
 import Observation
 
-/// The app's top-level places. iPhone shows them as tabs, iPad as a sidebar.
+/// The bar's items: iPhone shows them as tabs, iPad as a sidebar. Calm, the
+/// last one, is a way out and not a place (see `AppNavigator.tab`).
 public enum NPTab: String, CaseIterable, Hashable, Sendable {
-    case home, library, pal, settings
+    case home, library, pal, settings, calm
+
+    /// The four you can be in.
+    public static let places: [NPTab] = [.home, .library, .pal, .settings]
 
     public var title: String {
         switch self {
@@ -11,6 +15,7 @@ public enum NPTab: String, CaseIterable, Hashable, Sendable {
         case .library: return "Library"
         case .pal: return "Pal"
         case .settings: return "Settings"
+        case .calm: return "Calm"
         }
     }
 
@@ -21,6 +26,7 @@ public enum NPTab: String, CaseIterable, Hashable, Sendable {
         case .library: return "books.vertical"
         case .pal: return "face.smiling"
         case .settings: return "gearshape"
+        case .calm: return "leaf"
         }
     }
 }
@@ -45,6 +51,8 @@ public enum NPRoute: Hashable, Sendable {
     case tab(NPTab)
     /// Open a document in the reader.
     case reader(documentID: String)
+    /// Open a document and start reading it aloud.
+    case listen(documentID: String)
     /// Open a document with Ask (chat with the document) showing.
     case ask(documentID: String)
     /// The calming steps (TIPP), full screen, above everything.
@@ -59,12 +67,30 @@ public enum NPRoute: Hashable, Sendable {
 @MainActor
 @Observable
 public final class AppNavigator {
-    public var tab: NPTab = .home
+    /// Tapping Calm opens the steps over whatever is there, and the bar goes
+    /// back to where the person was, on the next turn: a bar only follows a
+    /// change it can see.
+    public var tab: NPTab = .home {
+        didSet {
+            guard tab == .calm else { return }
+            calmOpen = true
+            let place = oldValue == .calm ? .home : oldValue
+            Task { @MainActor in if self.tab == .calm { self.tab = place } }
+        }
+    }
     /// The document open in the reader (iPhone pushes it from Library; iPad
     /// shows it in the detail column).
     public var openDocumentID: String?
     /// Ask is showing alongside the reader.
     public var askOpen = false
+    /// The document should start reading aloud as soon as it is open.
+    private var listenWhenOpen = false
+
+    /// Whether to start reading aloud now. The reader asks once, when it has opened.
+    public func takeListen() -> Bool {
+        defer { listenWhenOpen = false }
+        return listenWhenOpen
+    }
     /// The calming steps are up (full screen over everything). Opening them
     /// posts `AppNavigator.calmingStepsOpened` (read-aloud pauses for it).
     public var calmOpen = false {
@@ -75,6 +101,9 @@ public final class AppNavigator {
 
     /// Posted on the main thread when the calming steps open.
     public nonisolated static let calmingStepsOpened = Notification.Name("io.neuropal.calmingStepsOpened")
+    /// Reading aloud pauses for the calming steps, and for anything else that
+    /// is about to speak (a voice sample): the same notification.
+    public nonisolated static let pausesReading = calmingStepsOpened
     /// Pal's sheet is up, on this tool.
     public var palOpen = false
     public var palTool: PalTool?
@@ -85,7 +114,8 @@ public final class AppNavigator {
         switch route {
         case .tab(let t):
             tab = t
-        case .reader(let id):
+        case .reader(let id), .listen(let id):
+            if case .listen = route { listenWhenOpen = true } else { listenWhenOpen = false }
             tab = .library
             openDocumentID = id
             askOpen = false
@@ -94,7 +124,7 @@ public final class AppNavigator {
             openDocumentID = id
             askOpen = true
         case .calm:
-            palOpen = false
+            // Over everything that is open, which stays as it is underneath.
             calmOpen = true
         case .pal(let tool):
             palTool = tool
@@ -133,7 +163,7 @@ public enum DeepLink {
         switch route {
         case .calm: return URL(string: "neuropal://calm")!
         case .pal(let tool): return URL(string: "neuropal://pal" + (tool.map { "?tool=\($0.rawValue)" } ?? ""))!
-        case .reader(let id), .ask(let id): return URL(string: "neuropal://read?doc=\(id)")!
+        case .reader(let id), .listen(let id), .ask(let id): return URL(string: "neuropal://read?doc=\(id)")!
         case .tab(let t): return URL(string: "neuropal://\(t.rawValue)")!
         }
     }

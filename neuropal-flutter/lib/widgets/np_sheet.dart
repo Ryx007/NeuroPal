@@ -1,26 +1,59 @@
-// Bottom sheets in the skin's style (Ask, voice picker, text settings).
+// A sheet: from below on a phone (a grip, a title, Close), a dialog from 700
+// px on. A tap beside it closes it, and Back does.
 
 import 'package:flutter/material.dart';
 
 import '../theme/np_style.dart';
 import 'np_buttons.dart';
 
-/// Shows [builder] in a skin-styled modal bottom sheet. [heightFactor]
-/// fixes the height (as a share of the screen) for scrolling content.
+/// Shows [builder] in a sheet. [heightFactor] fixes its height, as a share of
+/// the screen, for content that scrolls; [dim] false leaves what is behind it
+/// bright, so that a change of the look shows at once.
 Future<T?> showNpSheet<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
   double? heightFactor,
+  bool dim = true,
 }) {
   final s = NpStyle.of(context);
+  final barrier = s.shadow.withValues(alpha: dim ? 0.5 : 0);
+  if (MediaQuery.sizeOf(context).width >= 700) {
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close “$title”',
+      barrierColor: barrier,
+      transitionDuration: s.still
+          ? Duration.zero
+          : const Duration(milliseconds: 150),
+      transitionBuilder: (context, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+      pageBuilder: (context, _, _) => Center(
+        child: NpSheetFrame(
+          title: title,
+          heightFactor: heightFactor,
+          dialog: true,
+          child: builder(context),
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<T>(
     context: context,
+    useRootNavigator: true, // over the bar, as the dialog is
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    barrierColor: s.shadow.withValues(alpha: 0.5),
-    sheetAnimationStyle: s.still ? AnimationStyle.noAnimation : null,
+    barrierColor: barrier,
+    barrierLabel: 'Close “$title”',
+    elevation: 0,
+    sheetAnimationStyle: s.still
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 200),
+            reverseDuration: Duration(milliseconds: 150),
+          ),
     builder: (context) => NpSheetFrame(
       title: title,
       heightFactor: heightFactor,
@@ -35,79 +68,96 @@ class NpSheetFrame extends StatelessWidget {
     required this.title,
     required this.child,
     this.heightFactor,
+    this.dialog = false,
   });
 
   final String title;
   final Widget child;
   final double? heightFactor;
+  final bool dialog;
 
   @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
     final media = MediaQuery.of(context);
     final radius = Radius.circular(s.isSignal ? s.radius : 28);
+    final full = heightFactor != null;
+    final height = media.size.height - media.viewInsets.bottom;
 
-    Widget body = Column(
+    final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
-        Center(
-          child: Container(
-            width: 38,
-            height: 4,
-            decoration: BoxDecoration(
-              color: s.textMuted.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(2),
+        if (!dialog)
+          Center(
+            child: Container(
+              margin: const EdgeInsets.only(top: 8),
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: s.control,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
           ),
+        NpPanelTitle(
+          title: title,
+          onClose: () => Navigator.of(context).maybePop(),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 8, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    style: s.isSignal
-                        ? s.fonts.display(22, s.text)
-                        : s.fonts.display(20, s.text),
-                  ),
-                ),
-              ),
-              NpIconButton(
-                icon: Icons.close_rounded,
-                semanticLabel: 'Close',
-                outlined: false,
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
-            ],
-          ),
-        ),
-        if (heightFactor != null) Expanded(child: child) else Flexible(child: child),
+        if (full) Expanded(child: child) else Flexible(child: child),
       ],
     );
 
-    if (heightFactor != null) {
-      body = SizedBox(height: media.size.height * heightFactor!, child: body);
-    }
-
     return Padding(
-      // Lift the sheet above the keyboard (Ask's text field).
+      // Above the keyboard.
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-      child: Container(
-        decoration: BoxDecoration(
-          color: s.surfaceLow,
-          borderRadius: BorderRadius.vertical(top: radius),
-          // (A rounded box needs a uniform border in Flutter; the bottom
-          // edge sits at the screen edge anyway.)
-          border: s.isSignal && s.borderWidth > 0
-              ? Border.all(color: s.line, width: s.borderWidth)
-              : null,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: dialog ? 560 : null,
+          height: full ? height * heightFactor! : null,
+          constraints: BoxConstraints(maxHeight: height * (dialog ? 0.86 : 0.94)),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: s.surfaceLow,
+            borderRadius: dialog
+                ? BorderRadius.all(radius)
+                : BorderRadius.vertical(top: radius),
+            border: Border.all(color: s.line),
+          ),
+          child: SafeArea(top: false, child: body),
         ),
-        child: SafeArea(top: false, child: body),
+      ),
+    );
+  }
+}
+
+/// The first line of a sheet or a side panel.
+class NpPanelTitle extends StatelessWidget {
+  const NpPanelTitle({super.key, required this.title, required this.onClose});
+
+  final String title;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = NpStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(title, style: s.sectionTitle),
+            ),
+          ),
+          NpIconButton(
+            icon: Icons.close_rounded,
+            semanticLabel: 'Close',
+            onPressed: onClose,
+          ),
+        ],
       ),
     );
   }

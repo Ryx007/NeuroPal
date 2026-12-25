@@ -1,7 +1,7 @@
 import Foundation
 
-/// Files shared between the app and its widget extension (App Group
-/// `group.io.neuropal.ios`). One JSON file per owner:
+/// Files shared between the app and its widget extension (an App Group). One
+/// JSON file per owner:
 ///   appearance.json  the look (NPTheme writes; widgets resolve the palette)
 ///   day.json         check-ins, anchors, minimum day (NPDay)
 ///   reading.json     what's being read (NPReader)
@@ -9,7 +9,9 @@ import Foundation
 /// app's own Application Support folder: the app keeps working, only the
 /// widgets can't see its data.
 public enum SharedContainer {
-    public static let appGroup = "group.io.neuropal.ios"
+    /// `group.io.neuropal.ios`, with the suffix of this build's ids when it
+    /// has one (NP_ID_SUFFIX in project.yml writes it into Info.plist).
+    static let appGroup = Bundle.main.object(forInfoDictionaryKey: "NPAppGroup") as? String ?? "group.io.neuropal.ios"
 
     public static var directory: URL {
         if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
@@ -19,11 +21,6 @@ public enum SharedContainer {
             .appending(path: "NeuroPal", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         return support
-    }
-
-    /// True when the App Group is available (widgets can read what the app writes).
-    public static var isShared: Bool {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
     }
 
     public static func url(_ name: String) -> URL { directory.appending(path: name) }

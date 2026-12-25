@@ -1,0 +1,500 @@
+[
+ {
+  "name": "plain paragraphs",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><h1>Chapter one</h1>\n<p>Two words.</p><p>And\tthen\n three more.</p></body></html>",
+  "want": {
+   "words": [
+    "Chapter",
+    "one",
+    "Two",
+    "words.",
+    "And",
+    "then",
+    "three",
+    "more."
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "entities, spaces that don't break, other scripts",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>Caf&#233;&#xA0;light &amp; shade&#8201;–&#8201;done</p><p>光子 對 שלום עולם 🙂👍 x y　z﻿w</p></body></html>",
+  "want": {
+   "words": [
+    "Café",
+    "light",
+    "&",
+    "shade",
+    "–",
+    "done",
+    "光子",
+    "對",
+    "שלום",
+    "עולם",
+    "🙂👍",
+    "x",
+    "y",
+    "z",
+    "w"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "words broken by markup",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>un<em>likely</em> events, <b>T</b>he <i>end</i><i>ing</i> is <b> near</b></p><p><span>a</span><!-- not here --><span>b</span> c</p></body></html>",
+  "want": {
+   "words": [
+    "un",
+    "likely",
+    "events,",
+    "T",
+    "he",
+    "end",
+    "ing",
+    "is",
+    "near",
+    "a",
+    "b",
+    "c"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1
+   ],
+   "glue": [
+    1,
+    4,
+    6,
+    10
+   ],
+   "quiet": []
+  }
+ },
+ {
+  "name": "a line break ends a word",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>one<br/>two<br />three</p><p>four<img src=\"a.png\" alt=\"\"/>five</p></body></html>",
+  "want": {
+   "words": [
+    "one",
+    "two",
+    "three",
+    "four",
+    "[image]",
+    "five"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "img",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    1,
+    1,
+    1
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "self-closing tags",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p><a id=\"p12\"/>After an anchor <span/>and <b/>empty tags.</p><p/><div/>end</body></html>",
+  "want": {
+   "words": [
+    "After",
+    "an",
+    "anchor",
+    "and",
+    "empty",
+    "tags.",
+    "end"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "pictures, drawings and equations are one word each",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>So <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi></mrow><annotation encoding=\"application/x-tex\">E=\\frac{m}{1}</annotation></semantics></math> holds, <img class=\"math_eq\" src=\"eq.png\" alt=\"x\"/> too.</p><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>not words</text><svg xmlns=\"http://www.w3.org/2000/svg\"><g/></svg></svg><p>after <img src=\"b.png\" alt=\"nor this\"/></p></body></html>",
+  "want": {
+   "words": [
+    "So",
+    "[equation]",
+    "holds,",
+    "[equation]",
+    "too.",
+    "[image]",
+    "after",
+    "[image]"
+   ],
+   "kinds": [
+    "w",
+    "eq",
+    "w",
+    "eq",
+    "w",
+    "img",
+    "w",
+    "img"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    2
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "prefixed drawings and equations",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>a <svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><svg:text>no</svg:text></svg:svg> b <m:math xmlns:m=\"http://www.w3.org/1998/Math/MathML\"><m:mi>x</m:mi></m:math> c</p></body></html>",
+  "want": {
+   "words": [
+    "a",
+    "[image]",
+    "b",
+    "[equation]",
+    "c"
+   ],
+   "kinds": [
+    "w",
+    "img",
+    "w",
+    "eq",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "notes and hidden text count but are quiet",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>Said so<sup><a href=\"#n1\">3</a></sup> and<a href=\"#n2\"><sup>4</sup></a> again <a epub:type=\"noteref\" href=\"#n3\">note</a> <a role=\"doc-noteref\" href=\"#n4\">5</a>, x<sup>2</sup>.</p><p style=\"display:none\">Hidden words here</p><p hidden=\"hidden\">and here</p><p><span style=\"color:red; visibility: hidden\">gone</span> seen</p></body></html>",
+  "want": {
+   "words": [
+    "Said",
+    "so",
+    "3",
+    "and",
+    "4",
+    "again",
+    "note",
+    "5",
+    ",",
+    "x",
+    "2",
+    ".",
+    "Hidden",
+    "words",
+    "here",
+    "and",
+    "here",
+    "gone",
+    "seen"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    2,
+    2,
+    3,
+    3
+   ],
+   "glue": [
+    2,
+    4,
+    8,
+    10,
+    11
+   ],
+   "quiet": [
+    [
+     2,
+     2
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     6,
+     7
+    ],
+    [
+     12,
+     17
+    ]
+   ]
+  }
+ },
+ {
+  "name": "scripts, styles and comments aren't words",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p>one</p><script type=\"text/javascript\">/* < p > no */ var a = \"no\";</script><style>p { color: red }</style><noscript>no</noscript><!-- <p>no</p> --><?page no?><p>two</p></body></html>",
+  "want": {
+   "words": [
+    "one",
+    "two"
+   ],
+   "kinds": [
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    1
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "an attribute with a > in it",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><p title=\"a > b\">one <a href=\"#x\" title='c > d'>two</a></p></body></html>",
+  "want": {
+   "words": [
+    "one",
+    "two"
+   ],
+   "kinds": [
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "blocks inside blocks",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><div>before<div>inside</div>after<ul><li>first</li><li>second <p>third</p></li></ul></div><table><tr><td>a</td><td>b</td></tr></table></body></html>",
+  "want": {
+   "words": [
+    "before",
+    "inside",
+    "after",
+    "first",
+    "second",
+    "third",
+    "a",
+    "b"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "text straight in the body",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body class=\"x\" id=\"b\">loose <em>words</em><p>one</p>loose again</body></html>",
+  "want": {
+   "words": [
+    "loose",
+    "words",
+    "one",
+    "loose",
+    "again"
+   ],
+   "kinds": [
+    "w",
+    "w",
+    "w",
+    "w",
+    "w"
+   ],
+   "pids": [
+    0,
+    0,
+    1,
+    2,
+    2
+   ],
+   "glue": [],
+   "quiet": []
+  }
+ },
+ {
+  "name": "nothing to read",
+  "xhtml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Not read</title><style>p > a { color: red }</style></head><body><div class=\"cover\"/></body></html>",
+  "want": {
+   "words": [],
+   "kinds": [],
+   "pids": [],
+   "glue": [],
+   "quiet": []
+  }
+ }
+]

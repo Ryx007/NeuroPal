@@ -98,7 +98,7 @@ const PICK = [
   "surface", "surfaceLowest", "surfaceLow", "surfaceContainer", "surfaceHigh", "surfaceHighest",
   "onSurface", "onSurfaceVariant", "outline", "outlineVariant", "primary", "primaryContainer", "onPrimary",
   "secondary", "tertiary", "error", "warn", "accent", "accentGlow", "skin", "dark", "accentFill", "accentInk",
-  "accentDeep", "accentText", "line", "control", "shadowColor", "panelColor", "panelAlpha", "grid", "gridAlpha",
+  "accentDeep", "accentText", "selected", "selectedInk", "selectedLine", "calm", "calmInk", "line", "control", "shadowColor", "panelColor", "panelAlpha", "grid", "gridAlpha",
   "palBody", "shape", "motion", "field", "texture", "type", "ratio",
 ];
 const pick = (p) => Object.fromEntries(PICK.map((k) => [k, p[k]]));
@@ -188,6 +188,12 @@ const fixtures = {
 const fixturesJson = `${JSON.stringify(fixtures, null, 2)}\n`;
 out("packages/tokens/fixtures/cases.json", fixturesJson);
 out("neuropal-flutter/test/fixtures/token_cases.json", fixturesJson, { optionalRoot: "neuropal-flutter" });
+// Generated covers: the ports must draw the same picture for the same title.
+const coverTitles = ["", "Quantum Light, Gently", "PhD exam notes — second quantisation", "Correlation plenoptic imaging with entangled photons", "  spaces \n and  CASE ", "Über Wellen", "ফোটন", "👩‍🔬 lab", "a", "b", "c", "d", "e", "f", "g", "h", "Notes 1", "Notes 2", "Notes 3", "Notes 4"];
+const covers = `${JSON.stringify(coverTitles.map((title) => ({ title, hash: T.titleHash(title), cover: T.coverFor(title) })))}\n`;
+out("packages/tokens/fixtures/covers.json", covers);
+out("neuropal-flutter/test/fixtures/cover_cases.json", covers, { optionalRoot: "neuropal-flutter" });
+out("neuropal-ios/Packages/NeuroPalCore/Tests/NPTokensTests/Fixtures/covers.json", covers, { optionalRoot: "neuropal-ios" });
 
 // ---- Dart data --------------------------------------------------------------
 function dart(v, indent = "") {

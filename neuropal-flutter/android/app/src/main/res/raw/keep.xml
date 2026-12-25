@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Named only from Dart (lib/reader/listening.dart), so the build can't see that they are used.
+     Without the buttons' pictures Android 13 and later refuse the whole playback state: no
+     controls on the lock screen, and no service that keeps the voice alive. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_listening,@drawable/audio_service_*" />

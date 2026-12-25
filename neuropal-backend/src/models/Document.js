@@ -113,6 +113,9 @@ const DocumentSchema = new Schema(
         ingestStartedAt: { type: Date },
         ingestFinishedAt: { type: Date },
         ingestError: { type: String },
+        // Which ingest wrote the current text (a background math upgrade only
+        // replaces the text of the run it started from).
+        ingestRun: { type: String },
         // Boot-time resumes of an interrupted ingest (see resumeStuckIngests).
         ingestAttempts: { type: Number, default: 0 },
         // EPUB reading layer (services/epubStore.js): the unpacked files'

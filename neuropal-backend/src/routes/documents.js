@@ -3,15 +3,19 @@ const fs = require('fs/promises');
 const { Router } = require('express');
 const multer = require('multer');
 
-const { Document, DocumentChunk, ReadingSession } = require('../models');
+const { Document, DocumentChunk, ReadingSession, User } = require('../models');
 const requireAuth = require('../middleware/auth');
 const { requireDocAccess } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
 const { uploadName } = require('../utils/uploadName');
 const { issueDocTicket } = require('../services/docTicket');
-const { ingestDocument, deleteDocumentChunks } = require('../services/ingestPipeline');
-const { ensureEpub, resolveEntry, removeUnpacked } = require('../services/epubStore');
+const { ingestDocument, cancelIngest, deleteDocumentChunks } = require('../services/ingestPipeline');
+const { ensureEpub, resolveEntry } = require('../services/epubStore');
 const { CONTENT_TYPES } = require('../services/epubServe');
+const { coverFile, hasCover } = require('../services/cover');
+const { pdfPicture } = require('../services/pdfPictures');
+const { removeDerived } = require('../services/purge');
+const { searchBook } = require('../services/epubSearch');
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || './storage';
 
@@ -55,6 +59,18 @@ const upload = multer({
     },
 });
 
+// A broken upload is the client's connection or a damaged form, not a server
+// error. (multer removes what it had written of the file.)
+function receiveFile(req, res, next) {
+    upload.single('file')(req, res, (err) => {
+        if (!err || err.code === 'LIMIT_FILE_SIZE' || (err.code && !String(err.code).startsWith('LIMIT_'))) return next(err);
+        const bad = new Error('the upload was broken off or damaged, try again');
+        bad.status = 400;
+        bad.expose = true;
+        next(bad);
+    });
+}
+
 const router = Router();
 
 // ---------------------------------------------------------------------------
@@ -65,11 +81,13 @@ const router = Router();
 router.post(
     '/upload',
     requireAuth,
-    upload.single('file'),
+    receiveFile,
     asyncHandler(async (req, res) => {
         if (!req.file) {
             return res.status(400).json({ error: 'file is required' });
         }
+        // Whatever goes wrong from here on, no file stays without a document.
+        const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
         const relativePath = path.posix.join(
             'documents',
@@ -80,10 +98,8 @@ router.post(
         const originalName = uploadName(req.file.originalname);
         const doc = await Document.create({
             userId: req.userId,
-            title:
-                (req.body?.title || '').trim() ||
-                originalName.replace(/\.[^.]+$/, ''),
-            subtitle: (req.body?.subtitle || '').trim() || undefined,
+            title: text(req.body?.title, 300) || originalName.replace(/\.[^.]+$/, ''),
+            subtitle: text(req.body?.subtitle, 300) || undefined,
             type: typeFromUpload(req.file.mimetype, originalName),
             file: {
                 relativePath,
@@ -91,15 +107,22 @@ router.post(
                 mimeType: req.file.mimetype,
             },
             status: 'pending',
+        }).catch(async (err) => {
+            await fs.rm(req.file.path, { force: true }).catch(() => {});
+            throw err;
         });
+
+        // The account was deleted while the file was arriving: nothing of it stays.
+        if (!(await User.exists({ _id: req.userId, deletedAt: null }))) {
+            await Document.deleteOne({ _id: doc._id });
+            await fs.rm(req.file.path, { force: true });
+            return res.status(401).json({ error: 'this account was deleted' });
+        }
 
         // Fire-and-forget — ingestPipeline catches its own errors and writes
         // them back to the Document row. We don't await so the client gets
         // an immediate 201 and can poll status.
-        ingestDocument(doc._id).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error('[upload] ingest kickoff failed:', err);
-        });
+        ingestDocument(doc._id);
 
         res.status(201).json(doc);
     }),
@@ -147,7 +170,12 @@ router.get(
             ];
         }
 
-        const docs = await Document.find(filter).sort({ createdAt: -1 }).lean();
+        // Without the reading data (chapters, page anchors, EPUB files): up to
+        // 80 KB per book that only the reader needs, and it asks for it.
+        const docs = await Document.find(filter)
+            .select('-toc -pageMap -epub.manifest.spine -epub.manifest.toc -epub.manifest.pageList -epub.files -epub.bytes')
+            .sort({ createdAt: -1 })
+            .lean();
 
         // one batch lookup — reading state per doc (progress 0..1, last opened)
         const sessions = await ReadingSession.find({
@@ -161,6 +189,10 @@ router.get(
             const s = byDoc.get(String(d._id));
             d.readingProgress = s ? s.progress || 0 : 0;
             d.lastReadAt = s ? s.lastOpenedAt || null : null;
+            d.finishedAt = s ? s.completedAt || null : null;
+            // Whether GET /:id/cover is worth asking for.
+            d.hasCover = hasCover(d);
+            delete d.epub;
         }
 
         res.json(docs);
@@ -225,7 +257,15 @@ router.get(
             });
         }
 
-        // Fallback: raw file. Useful while a doc is still pending/parsing.
+        // Fallback: the raw file while a plain-text document is still being
+        // prepared. For anything else the file's bytes aren't text.
+        if (doc.type !== 'md' && doc.type !== 'txt') {
+            return res.status(409).json({
+                error: doc.status === 'failed' ? 'this document could not be read' : 'this document is still being prepared',
+                status: doc.status,
+                progress: doc.progress ?? 0,
+            });
+        }
         if (!doc.file?.relativePath) {
             return res.status(404).json({ error: 'file path missing on document' });
         }
@@ -461,11 +501,8 @@ router.put(
 
         // Same wipe-then-reingest flow as POST /:id/reingest — the edited
         // text replaces the chunks/vectors so reader + RAG see the new copy.
-        await deleteDocumentChunks(doc._id);
-        ingestDocument(doc._id).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error('[raw-edit] reingest kickoff failed:', err);
-        });
+        // A run that is still busy with the text before this one is stopped.
+        ingestDocument(doc._id, { wipe: true });
 
         res.json(doc);
     }),
@@ -499,40 +536,66 @@ router.get(
             return res.status(400).json({ error: 'invalid page number' });
         }
 
-        const cacheDir = path.resolve(STORAGE_ROOT, 'pages', String(doc._id));
-        const cached = path.join(cacheDir, `${n}.jpg`);
-        try {
-            await fs.access(cached);
-        } catch (e) {
-            // Render on demand. pdftoppm writes <prefix>-<n>.jpg (padded);
-            // render into a temp prefix then normalize the name.
-            const absPdf = path.resolve(STORAGE_ROOT, doc.file.relativePath);
-            await fs.mkdir(cacheDir, { recursive: true });
-            const { execFile } = require('child_process');
-            const { promisify } = require('util');
-            const prefix = path.join(cacheDir, `render-${n}`);
-            const { resolveBin } = require('../services/ocr');
-            const pdftoppm = await resolveBin('pdftoppm');
-            if (!pdftoppm) {
-                return res.status(503).json({ error: 'page rendering needs poppler (pdftoppm) on the server' });
-            }
-            await promisify(execFile)(
-                pdftoppm,
-                ['-f', String(n), '-l', String(n), '-r', String(PAGE_RENDER_DPI), '-jpeg', '-jpegopt', 'quality=80', absPdf, prefix],
-                { timeout: 60000 },
-            );
-            const made = (await fs.readdir(cacheDir)).find(
-                (f) => f.startsWith(`render-${n}-`) && f.endsWith('.jpg'),
-            );
-            if (!made) return res.status(500).json({ error: 'page render failed' });
-            await fs.rename(path.join(cacheDir, made), cached);
-        }
+        const picture = await pdfPicture({
+            pdf: path.resolve(STORAGE_ROOT, doc.file.relativePath),
+            page: n,
+            file: path.resolve(STORAGE_ROOT, 'pages', String(doc._id), `${n}.jpg`),
+            size: ['-r', String(PAGE_RENDER_DPI)],
+        });
 
         res.setHeader('Content-Type', 'image/jpeg');
         // private: these are the user's own pages — no shared cache (e.g. the
         // Cloudflare edge) may keep a copy.
         res.setHeader('Cache-Control', 'private, max-age=86400');
-        res.sendFile(cached);
+        res.sendFile(picture);
+    }),
+);
+
+// ---------------------------------------------------------------------------
+// GET /api/documents/:id/cover?w=320
+// The document's cover: the first page of a PDF, an EPUB's own cover image.
+// 404 when there is none (the apps draw one from the title). Header or doc
+// ticket.
+// ---------------------------------------------------------------------------
+router.get(
+    '/:id/cover',
+    requireDocAccess,
+    asyncHandler(async (req, res) => {
+        const doc = await Document.findOne({
+            _id: req.params.id,
+            userId: req.userId,
+            deletedAt: null,
+        })
+            .select('type file epub')
+            .lean();
+        if (!doc) return res.status(404).json({ error: 'document not found' });
+        const cover = await coverFile(doc, Number(req.query.w));
+        if (!cover) return res.status(404).json({ error: 'no cover' });
+        res.setHeader('Content-Type', cover.type);
+        // private: the user's own file, no shared cache may keep a copy
+        res.setHeader('Cache-Control', 'private, max-age=604800');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        res.sendFile(cover.file, { dotfiles: 'deny' });
+    }),
+);
+
+// ---------------------------------------------------------------------------
+// GET /api/documents/:id/epub-search?q=
+// Search in the whole book (text documents are searched on the device, which
+// has all their words). Hits are word ranges in a chapter.
+// → { q, hits: [{ chapter, start, end, before, match, after }], more }
+// ---------------------------------------------------------------------------
+router.get(
+    '/:id/epub-search',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+        const q = String(req.query.q || '').trim().slice(0, 200);
+        if (!q) return res.status(400).json({ error: 'q is required' });
+        const doc = await findEpubDoc(req, res);
+        if (!doc) return;
+        const { dir } = await ensureEpub(doc);
+        res.json({ q, ...(await searchBook(dir, q)) });
     }),
 );
 
@@ -602,14 +665,16 @@ router.get(
             lastWordIndex: session?.lastWordIndex ?? 0,
             lastPage: session?.lastPage ?? null,
             lastOpenedAt: session?.lastOpenedAt ?? null,
+            positionAt: session?.positionAt ?? session?.lastOpenedAt ?? null,
         });
     }),
 );
 
 // ---------------------------------------------------------------------------
 // PATCH /api/documents/:id/progress
-// body: { progress, lastWordIndex, lastPage, timeSpentSec }
-// Throttled heartbeat from the reader. Upserts a ReadingSession.
+// body: { progress, lastWordIndex, lastPage, timeSpentSec, at }
+// Throttled heartbeat from the reader. Upserts a ReadingSession and returns
+// it as it now stands: with a newer place from another device, that one.
 // ---------------------------------------------------------------------------
 router.patch(
     '/:id/progress',
@@ -624,29 +689,49 @@ router.patch(
         }).select('_id');
         if (!doc) return res.status(404).json({ error: 'document not found' });
 
-        const { progress, lastWordIndex, lastPage, timeSpentSec } = req.body || {};
+        const { progress, lastWordIndex, lastPage, timeSpentSec, at } = req.body || {};
+        const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-        const set = { lastOpenedAt: new Date() };
-        if (typeof progress === 'number') {
-            set.progress = Math.max(0, Math.min(1, progress));
-            if (set.progress >= 1) set.completedAt = new Date();
+        const now = new Date();
+        const place = {};
+        if (num(progress)) {
+            place.progress = Math.min(1, progress);
+            if (place.progress >= 1) place.completedAt = now;
         }
-        if (typeof lastWordIndex === 'number') set.lastWordIndex = lastWordIndex;
-        if (typeof lastPage === 'number') set.lastPage = lastPage;
+        if (num(lastWordIndex)) place.lastWordIndex = Math.floor(lastWordIndex);
+        if (num(lastPage)) place.lastPage = Math.floor(lastPage);
 
         const inc = {};
-        if (typeof timeSpentSec === 'number' && timeSpentSec > 0) {
+        if (num(timeSpentSec) && timeSpentSec > 0) {
             inc.timeSpentSec = Math.min(timeSpentSec, 600); // clamp per heartbeat
         }
 
-        const update = { $set: set, $setOnInsert: { firstOpenedAt: new Date() } };
-        if (Object.keys(inc).length) update.$inc = inc;
-
-        const session = await ReadingSession.findOneAndUpdate(
-            { userId: req.userId, documentId: doc._id },
-            update,
-            { upsert: true, new: true, setDefaultsOnInsert: true },
-        );
+        // `at`: when the person was there. A device that was offline must not
+        // put a newer place from another device back. Without it: now.
+        const said = typeof at === 'string' ? new Date(at) : null;
+        const when = said && Number.isFinite(said.getTime()) && said < now ? said : now;
+        const own = { userId: req.userId, documentId: doc._id };
+        const update = {
+            $set: { ...place, lastOpenedAt: now, ...(Object.keys(place).length ? { positionAt: when } : {}) },
+            $setOnInsert: { firstOpenedAt: now },
+            ...(Object.keys(inc).length ? { $inc: inc } : {}),
+        };
+        let session;
+        try {
+            session = await ReadingSession.findOneAndUpdate(
+                { ...own, $or: [{ positionAt: null }, { positionAt: { $lte: when } }] },
+                update,
+                { upsert: true, new: true, setDefaultsOnInsert: true },
+            );
+        } catch (err) {
+            if (err.code !== 11000) throw err;
+            // There is a newer place already: keep it, count the time read.
+            session = await ReadingSession.findOneAndUpdate(
+                own,
+                { $set: { lastOpenedAt: now }, ...(Object.keys(inc).length ? { $inc: inc } : {}) },
+                { new: true },
+            );
+        }
         res.json(session);
     }),
 );
@@ -672,19 +757,13 @@ router.post(
         // can RESUME from the last committed window (it self-verifies the
         // rows still match the fresh extraction and wipes if not). A ready
         // doc being deliberately reingested rebuilds from scratch.
-        if (doc.status !== 'failed') {
-            await deleteDocumentChunks(doc._id);
-        }
-
         // Issue 3: forceMath routes the PDF through Nougat regardless of the
         // math-density probe (textbooks whose text layer simply DROPS the
         // equations look like prose to the probe). A forced run rebuilds
         // from scratch — resuming pdf-parse chunks under nougat text would
         // mix extractions.
         const forceMath = req.body?.forceMath === true;
-        if (forceMath && doc.status === 'failed') {
-            await deleteDocumentChunks(doc._id);
-        }
+        const wipe = forceMath || doc.status !== 'failed';
 
         doc.status = 'pending';
         doc.progress = 0;
@@ -695,10 +774,7 @@ router.post(
         doc.ingestAttempts = 0; // a manual retry gets fresh resume attempts
         await doc.save();
 
-        ingestDocument(doc._id, { forceMath }).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error('[reingest] kickoff failed:', err);
-        });
+        ingestDocument(doc._id, { forceMath, wipe });
 
         res.json({ ok: true, status: doc.status });
     }),
@@ -729,7 +805,6 @@ router.post(
         (async () => {
             try {
                 for (const d of docs) {
-                    await deleteDocumentChunks(d._id);
                     await Document.updateOne(
                         { _id: d._id },
                         {
@@ -739,7 +814,7 @@ router.post(
                     );
                     // sequential on purpose — one book at a time
                     // eslint-disable-next-line no-await-in-loop
-                    await ingestDocument(d._id);
+                    await ingestDocument(d._id, { wipe: true });
                 }
             } catch (err) {
                 // eslint-disable-next-line no-console
@@ -756,7 +831,7 @@ router.post(
 // DELETE /api/documents/:id
 // Soft-delete the document. Cascade: remove chunks (Mongo + Qdrant) and
 // the user's ReadingSession for this doc. The file on disk is NOT deleted
-// here — the daily soft-delete sweep handles that 30 days later.
+// here — the daily sweep (services/purge.js) does that 30 days later.
 // ---------------------------------------------------------------------------
 router.delete(
     '/:id',
@@ -769,6 +844,8 @@ router.delete(
         });
         if (!doc) return res.status(404).json({ error: 'document not found' });
 
+        // An ingest that is still running would write its chunks back.
+        await cancelIngest(doc._id);
         await deleteDocumentChunks(doc._id);
         await ReadingSession.deleteOne({
             userId: req.userId,
@@ -777,9 +854,10 @@ router.delete(
 
         doc.deletedAt = new Date();
         await doc.save();
-        // the unpacked EPUB is derived data — gone now; the original file
-        // stays for the 30-day restore window
-        if (doc.type === 'epub') await removeUnpacked(doc._id);
+        // the unpacked EPUB, page pictures and covers are derived data — gone
+        // now; the original file, the questions asked about it and its marks
+        // go after the 30-day restore window (services/purge.js)
+        await removeDerived(doc._id);
 
         res.json({ ok: true });
     }),

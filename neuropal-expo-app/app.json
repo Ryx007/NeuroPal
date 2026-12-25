@@ -2,8 +2,8 @@
   "expo": {
     "name": "NeuroPal",
     "slug": "neuropal",
-    "version": "0.4.0",
-    "orientation": "portrait",
+    "version": "0.5.0",
+    "orientation": "default",
     "scheme": "neuropal",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -19,20 +19,27 @@
           "audio"
         ]
       },
-      "buildNumber": "3"
+      "buildNumber": "4"
     },
     "android": {
       "package": "io.neuropal.app",
       "allowBackup": false,
+      "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#131313"
       },
       "permissions": [
-        "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.INTERNET"
       ],
-      "versionCode": 4
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_CALENDAR",
+        "android.permission.WRITE_CALENDAR"
+      ],
+      "versionCode": 5
     },
     "web": {
       "bundler": "metro",
@@ -58,12 +65,6 @@
         }
       ],
       "expo-sharing",
-      [
-        "expo-calendar",
-        {
-          "calendarPermission": "NeuroPal adds your anchors and reminders to your calendar."
-        }
-      ],
       [
         "expo-location",
         {
@@ -97,7 +98,8 @@
           ]
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "./plugins/with-storage-room"
     ],
     "experiments": {
       "reactCompiler": true

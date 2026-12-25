@@ -73,6 +73,13 @@ export interface Palette {
   accentInk: string;
   accentDeep: string;
   accentText: string;
+  /** What is chosen: a tint, never the full accent. */
+  selected: string;
+  selectedInk: string;
+  selectedLine: string;
+  /** The calming steps' own colour. */
+  calm: string;
+  calmInk: string;
   line: string;
   control: string;
   shadowColor: string;
@@ -178,10 +185,6 @@ export function interpretAppearance(text: string, a: Appearance): Interpretation
 // to Classic, which is right for the apps' existing users).
 export const DEFAULT_APPEARANCE: Appearance = normalizeAppearance({ skin: "signal" });
 
-export function sameLook(a: Appearance, b: Appearance): boolean {
-  return diffAppearance(a, b).length === 0;
-}
-
 // ---------------------------------------------------------------- CSS ----
 // Mirrors CSS_KEYS in packages/tokens/scripts/sync.js, so runtime values use
 // exactly the variable names of the generated src/styles/tokens.css.
@@ -189,6 +192,8 @@ const CSS_KEYS = [
   "surface", "surfaceLowest", "surfaceLow", "surfaceContainer", "surfaceHigh", "surfaceHighest", "onSurface",
   "onSurfaceVariant", "outline", "outlineVariant", "primary", "onPrimary", "secondary", "tertiary", "error", "warn",
   "accent", "accentFill", "accentInk", "accentText", "accentDeep", "line", "control", "shadowColor", "panelColor", "grid",
+  // Not in the generated defaults; globals.css mixes stand-ins for first paint.
+  "selected", "selectedInk", "selectedLine", "calm", "calmInk",
 ] as const;
 
 const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);

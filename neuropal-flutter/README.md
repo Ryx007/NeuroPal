@@ -1,206 +1,93 @@
-# NeuroPal F — the Flutter app
+# NeuroPal for Android (Flutter)
 
-The Flutter version of NeuroPal for Android and iOS. **M1 is reader-first**:
-the library, the reader with synced text-to-speech ("karaoke"), Ask (questions
-answered from the document), and both skins — **Classic** (calm glass, the
-original look) and **Signal** (brutal glass). The Expo app leads; this app
-catches up feature by feature (see `docs/PLATFORM-PLAN.md` §4).
+The phone app in Flutter: Home, Library and reader, Pal, the calming steps and
+Settings, in two looks (Classic and Signal). It installs beside the Expo app:
+application id `io.neuropal.flutter`, name **NeuroPal F**. How it looks and
+behaves: `docs/DESIGN.md`; the reader: `docs/READER-UX.md`; the day on several
+devices: `docs/DAY-SYNC.md`.
 
-It installs **next to** the Expo app: application id / bundle id
-`io.neuropal.flutter`, home-screen name **NeuroPal F**.
+## Run
 
-## Run it
-
-Requirements: Flutter **3.47.7 stable** (Dart 3.13.5), JDK 17, Android SDK 36
-with NDK 28.2 and CMake 3.22.1 (`flutter_secure_storage` brings in
-`path_provider_android`, whose `jni` dependency compiles a small native
-library).
+Flutter **3.47.7 stable** (Dart 3.13.5), JDK 17, Android SDK 36 with NDK 28.2 and
+CMake 3.22.1 (`flutter_secure_storage` compiles a small native library).
 
 ```sh
-cd neuropal-flutter
 flutter pub get
-flutter run                 # a connected phone or an emulator
-```
-
-The app looks for the backend (BRAIN.md §4) in this order and uses the
-**first that answers** `GET /healthz`:
-
-1. the custom address typed in **Settings → Backend connection**,
-2. Cloud: `https://api.ryx007.work` (sign-in required),
-3. Tailscale: `http://ryx-mac-mini.tail73ed8.ts.net:4000`,
-4. home Wi-Fi: `http://192.168.3.169:4000`.
-
-If none answers, the Library says so (with each reason) and offers Retry —
-it never shows fake data. To try the app without a backend, turn on
-**Settings → Demo library (offline)**: two short physics samples, bundled.
-
-## Sign-in
-
-Rules (server side: `neuropal-backend/src/routes/auth.js`; app side:
-`lib/auth/auth_controller.dart`):
-
-- `GET /api/auth/config` → `localMode: true` (the Mac mini's single-user
-  mode): **no sign-in, ever**. Otherwise the server needs a session.
-- No session saved for that server → the **sign-in screen replaces the
-  app** (no drawer, no Back into the Library). It signs in, or creates an
-  account (name + invite code when the server's `signup` is `invite`; no
-  code when `open`; no option when `closed`).
-- A saved session is checked with `GET /api/auth/me`; a refreshed `token`
-  in the answer is saved (sessions slide, 30 days). Every request carries
-  `Authorization: Bearer <token>`.
-- **401 from any data request → back to sign-in** ("Your session ended"),
-  and nothing of the session stays: the reader closes, the Library and Ask
-  threads are cleared. A wrong password (401 from `/api/auth/login`) is
-  just a message on the form.
-- **No answer is not a no**: if the server can't be reached, a saved session
-  stays and the app opens offline, as before. Only a 401 ends a session.
-- **One session per server**, in secure storage (`flutter_secure_storage`:
-  Android Keystore-backed encryption; iOS Keychain, this device only).
-  A token is only ever sent to the server that issued it — never over
-  plain HTTP to the Mac. Switching the address switches sessions.
-- **Settings → Account → Sign out** forgets this server's session on the
-  phone (JWTs can't be revoked server-side; this one is simply gone).
-- The sign-in screen can open **Change server** (the Settings connection
-  panel, in a sheet) and the **demo library**, which never needs a server.
-
-## Build
-
-```sh
-# Android (arm64 phones like the S24 Ultra), signed with the debug key:
-flutter build apk --release --target-platform android-arm64
-# → build/app/outputs/flutter-apk/app-release.apk
-
-# iOS (on a Mac with Xcode):
-flutter build ios --release
-```
-
-Cleartext HTTP is allowed on purpose (the cloud server is HTTPS, but the
-Mac mini fallbacks are plain HTTP on the owner's own machines):
-`android/app/src/main/res/xml/network_security_config.xml` and
-`NSAppTransportSecurity` in `ios/Runner/Info.plist`. Revisit both before
-any store release.
-
-Android Auto Backup is still on (it keeps the look and reader settings). A
-backed-up secure-storage file can't be decrypted on another phone, so the
-plugin drops it there (its default `resetOnError`) and you sign in again.
-
-## Design tokens (never edit the generated files)
-
-All colours, shapes and type roles come from `packages/tokens` (shared with
-the Expo app, the web platform and the iOS widget). These files are
-**generated** — change `packages/tokens/src`, then from the repo root run:
-
-```sh
-node packages/tokens/scripts/sync.js
-```
-
-| Generated file | What it is |
-|---|---|
-| `lib/theme/tokens.g.dart` | token **data** (themes, accents, Signal bases, presets, type roles…) |
-| `test/fixtures/token_cases.json` | JS-computed palettes the Dart port must reproduce exactly |
-| `ios/NeuroPalWidget/NeuroPalTokens.swift` | fallbacks for the iOS widget (leave alone) |
-
-The **logic** is hand-ported to Dart in `lib/theme/` (`color_math.dart`,
-`classic_palette.dart`, `signal_palette.dart`, `appearance.dart`, `pal.dart`).
-`test/tokens_parity_test.dart` checks every Classic, Signal and Pal case in the
-fixtures against it, value for value. If it fails after a tokens change, fix
-the Dart port, never the fixtures.
-
-## How the code is organised
-
-```
-lib/
-├── main.dart               start-up: preferences, services, font licences
-├── app.dart                providers + MaterialApp (theme), the sign-in gate
-├── app_routes.dart         Library (root) · Reader · Settings, drawer rule
-├── services.dart           the long-lived objects (backend, sign-in, TTS…)
-├── theme/                  tokens → palette → NpStyle (colours, shapes, fonts)
-├── auth/                   sign-in rules (controller) + sign-in screen
-├── data/                   backend connection, sessions, models, sources
-├── library/                Library screen + controller
-├── reader/                 tokenizer, TTS player, reader screen + player
-├── ask/                    Ask sheet + controller
-├── settings/               Settings screen
-└── widgets/                skin-aware building blocks (panel, buttons, …)
-```
-
-State is **provider + ChangeNotifier only**. Widgets read colours from
-`NpStyle.of(context)` (never hard-coded), and everything tappable goes through
-`NpPressable` (screen-reader label, focus ring, ≥ 44 px target).
-
-## How the reader works
-
-- **Words.** `/text` is split into paragraphs on blank lines; long paragraphs
-  are split at 180 words without cutting inside `$…$`. Every token has a
-  global **word index** — what the highlight shows, what tapping a word seeks
-  to, and what is saved as `lastWordIndex`. Equations (`$…$`, `$$…$$`, PDF
-  "math salad") are **one token**, shown prettified and spoken as "equation".
-- **Speech.** Words are spoken in ≤ 3000-character utterances chained on
-  completion (Android rejects ~4000+). The engine reports the character range
-  it is speaking (Android 8+ / iOS); a per-chunk offset table turns that into
-  the word index. When an engine reports no ranges, a timer **estimates** the
-  position from elapsed time × pace (in characters, so long words take
-  longer), learns the engine's real pace from each finished chunk, and retires
-  for good on the first real range event.
-- **Speed.** WPM 120–400 (default 225) maps to the engine rate through one
-  constant, `kEngineNormalWpm = 175` in `lib/reader/wpm.dart` (the WPM a voice
-  speaks at rate 1.0). If speech is consistently faster or slower than the WPM
-  shown on a device, adjust that constant. Tone: Soft / Natural / Deep =
-  pitch 1.1 / 1.0 / 0.85 (same as the Expo app).
-- **Progress.** Saved with `PATCH /api/documents/:id/progress` on pause, seek,
-  finish, app backgrounding, and every 30 s while listening; restored from
-  `GET …/progress` on open. Listening continues while you visit the Library or
-  Settings (a "now playing" bar brings you back).
-
-## Accessibility
-
-Every control has a screen-reader label; paragraphs are announced as text
-with "read aloud from here" as the tap action; touch targets are ≥ 44 px;
-system text size is respected (layouts wrap instead of overflowing); colours
-come only from the tokens (AA contrast is guaranteed there); the OS
-"remove animations" setting forces motion **Still** (no pulsing, sliding or
-spinning); warnings never rely on colour alone (hazard stripes / icon + words).
-
-## Tests
-
-```sh
+flutter run        # a connected phone or an emulator
 flutter analyze
 flutter test
 ```
 
-Covers: token parity with the JS, the tokenizer (equations, word indexes,
-chapters), TTS chunking and the player (range sync, stale events, the
-estimator), backend address selection and errors, appearance persistence,
-sign-in (per-server Bearer header, 401 handling, refreshed tokens, LOCAL_MODE,
-offline with a saved session, invite codes, rate limits, secure storage),
-and end-to-end widget tests in demo, offline, real (mocked) and signed-in
-modes — including 48 dp targets, labels and contrast on the sign-in screen.
-`test/helpers/fakes.dart` has a LOCAL_MODE fake server (`fakeBackend`) and
-one with accounts (`FakeAccountsServer`).
+An APK for a phone, signed with the test key in the repository (a store version
+needs its own):
 
-**Screenshots without a phone.** `flutter test tool/screenshots_test.dart`
-renders the Library, Reader, Ask, Settings, drawer and sign-in in Classic and
-Signal (also at 200 % text size) with the real fonts, to `build/screenshots/*.png`.
-It lives in `tool/`, so the normal `flutter test` run never executes it.
+```sh
+flutter build apk --release --target-platform android-arm64
+```
 
-## M1 and M2
+Two values can be given to a build with `--dart-define`:
 
-| | M1 (this) | M2 (next) |
-|---|---|---|
-| Library | list, status, progress, pull to refresh | upload, rename, delete, filters |
-| Reader | karaoke TTS, WPM / tone / voice, tap to seek, chapters on the scrubber, text settings | EPUB publisher view, original PDF pages, real math typesetting, highlights & bookmarks |
-| Ask | grounded answers with citations | chat history, study tools (summaries, quizzes, flashcards) |
-| Look | Classic theme × accent, Signal presets, grid / grain / scanlines | "Make it yours" studio (fine-tune, Ask Pal, saved looks), animated Chladni / interference fields |
-| Sync | appearance saved on the device, best-effort `PUT /api/me/appearance` (signed in) | read it back from the backend; Pal, Home |
-| Account | sign in, create an account (invite code), sign out; one secure session per server | account settings (name, password) |
+- `NEUROPAL_SERVER=https://…`: the server it starts with. People can choose another
+  under Settings → Advanced, or on the sign-in screen.
+- `NEUROPAL_TRACE=true`: every message to and from the reading page goes to the
+  phone's log. `scripts/android-try.py` reads it on an emulator.
 
-Known M1 limitations:
+Without a server: "Look around without a server" on the sign-in screen, or
+Settings → Advanced → Demo library.
 
-- Resume positions are shared with the Expo app through `lastWordIndex`. Both
-  apps count words the same way for documents with a real table of contents;
-  for documents without one, the Expo reader drops detected headings from its
-  word count, so a position saved there can land a few words off here.
-- TOC entries that only carry a page number (no paragraph anchor) are not
-  shown as chapters yet.
-- iOS speed mapping is approximate (AVSpeechSynthesizer's rate is not
-  linear); the highlight stays exact because iOS reports word ranges.
+## Where things are
+
+- `lib/main.dart`, `lib/services.dart`, `lib/app.dart`: the start, the long-lived
+  parts, and the root (theme, sign-in in front of everything while a server wants it)
+- `lib/shell/`: the bar around the pages, the pages' common frame, short notices
+- `lib/home/`, `library/`, `pal/`, `calm/`, `settings/`, `auth/`: one folder per page
+- `lib/reader/`: the reader. `reader_session.dart` is all of it that isn't drawn;
+  `reader_screen.dart` draws the bars around the page
+- `lib/ask/`, `lib/study/`: questions about a document, recaps and quizzes
+- `lib/data/`: the server, sessions, and what this phone keeps to read offline
+- `lib/day/`: check-ins, anchors and tasks, and their sync
+- `lib/theme/`: tokens → palette → `NpStyle`, the one source of colours and shapes
+- `lib/widgets/`: the parts every page is made of
+- `android/…/MainActivity.kt`, `lib/platform/phone.dart`: what only the phone can do
+
+State is provider and ChangeNotifier. Everything that can be pressed goes through
+`NpPressable` (name, focus ring, 48 px).
+
+## Made by scripts, never by hand
+
+| Files | Made by |
+|---|---|
+| `lib/theme/tokens.g.dart`, `test/fixtures/token_cases.json` | `packages/tokens/scripts/sync.js` |
+| `assets/reader/`, `lib/reader/core/fold_table.g.dart`, the reader's fixtures | `packages/reader/scripts/sync.js` |
+| `lib/pal/crisis.dart`, `test/fixtures/crisis_sentences.json` | `packages/care/scripts/sync.js` |
+
+`lib/reader/core/` is `packages/reader/src` in Dart: every device counts a
+document's words the same way, so a place, a highlight and the voice mean the same
+word everywhere. If a parity test fails after a sync, fix the Dart, not the fixture.
+
+## Good to know
+
+- **The page is a web view.** `assets/reader/page.html` lays out, turns and
+  highlights; the app sends it commands and gets events (listed at the top of
+  `packages/reader/page/host.js`). It can't navigate and reads no files. The widget
+  that holds it must never be made anew while a document is open: the page would be
+  empty until everything is laid out again.
+- **The voice** is the phone's own. Engines know no "words per minute":
+  `reader/wpm.dart` times what is spoken and remembers each voice's pace. With the
+  screen off it reads on through `audio_service`; pictures that only Dart names
+  must be in `android/app/src/main/res/raw/keep.xml`, or a release build drops them.
+- **A place is never lost.** It is kept on the phone at once, sent soon, and an
+  older one never replaces a newer one (`reader/place_keeper.dart`).
+- **No answer is not a no.** Only a 401 ends a session; without a connection the app
+  opens with what the phone has. One session per server, in the phone's secure
+  storage; a token only goes to the server that gave it.
+- **Screen readers.** A page that is covered is wrapped in `Hush`: Flutter 3.47
+  loses the rest of the semantics tree when something changes in a covered page.
+  `test/screens_test.dart` walks what TalkBack finds on every page.
+- Plain `http://` is only accepted for machines at home
+  (`lib/data/server_address.dart`). Nothing of the app goes into Android's backup.
+
+## Pictures without a phone
+
+`flutter test tool/screenshots_test.dart` draws every page in both looks, light and
+dark, on a phone, a tablet, lying down and with 200 % text, to `build/screenshots/`.

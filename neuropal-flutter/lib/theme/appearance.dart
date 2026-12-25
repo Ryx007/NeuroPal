@@ -51,6 +51,7 @@ class Appearance {
     String? skin,
     ClassicSettings? classic,
     SignalSettings? signal,
+    PalSettings? pal,
     String? updatedAt,
   }) {
     return Appearance(
@@ -58,7 +59,7 @@ class Appearance {
       classic: classic ?? this.classic,
       signal: signal ?? this.signal,
       suggestLooks: suggestLooks,
-      pal: pal,
+      pal: pal ?? this.pal,
       home: home,
       updatedAt: updatedAt ?? this.updatedAt,
     );

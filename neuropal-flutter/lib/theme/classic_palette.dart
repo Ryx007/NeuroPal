@@ -73,6 +73,15 @@ TokenPalette resolveClassicPalette(Object? input) {
     contrastRatio(accText, surf),
   );
 
+  final quiet = quietColours(
+    container: t['surfaceContainer']!,
+    surface: t['surface']!,
+    onSurface: t['onSurface']!,
+    accentFill: t['primary']!,
+    accentText: rgbToHex(accText),
+    dark: dark,
+  );
+
   return TokenPalette(
     surface: t['surface']!,
     surfaceLowest: t['surfaceLowest']!,
@@ -99,6 +108,11 @@ TokenPalette resolveClassicPalette(Object? input) {
     accentInk: t['onPrimary']!,
     accentDeep: t['primaryContainer']!,
     accentText: rgbToHex(accText),
+    selected: quiet.selected,
+    selectedInk: quiet.selectedInk,
+    selectedLine: quiet.selectedLine,
+    calm: quiet.calm,
+    calmInk: quiet.calmInk,
     line: t['outlineVariant']!,
     control: t['outline']!,
     shadowColor: '#000000',

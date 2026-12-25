@@ -3,6 +3,7 @@ const path = require('path');
 
 const { assertZipBudget } = require('./zipBudget');
 const { buildEpubManifest } = require('./epubServe');
+const { WORDS_FILE } = require('./epubSearch');
 
 // Runs in a CHILD process (childWorker.js): opens a user's EPUB once, checks
 // it against the zip budget (entry count, sizes), writes its files to disk
@@ -11,8 +12,22 @@ const { buildEpubManifest } = require('./epubServe');
 // or a zip bomb can only cost this child.
 //
 // Layout:  <dest>/<the book's own paths…>   plus  <dest>/.complete
+//          and <dest>/.words.json, every chapter's words (epubSearch.js)
 // Written to <dest>.tmp-<pid> first and renamed, so a half-written folder is
 // never served.
+
+// Search keeps a book's words in the memory of the whole server. The longest real
+// books have a few hundred thousand; words after these aren't searched.
+const MAX_WORDS = 2_000_000;
+
+function searchable(chapters) {
+    let left = MAX_WORDS;
+    return chapters.map((words) => {
+        const kept = words.length > left ? words.slice(0, left) : words;
+        left -= kept.length;
+        return kept;
+    });
+}
 
 function safeRelative(entryName) {
     const name = String(entryName).replace(/\\/g, '/');
@@ -46,7 +61,8 @@ async function unpackEpub(src, dest) {
         bytes += data.length;
     }
 
-    const manifest = await buildEpubManifest(`unpack:${dest}`, async () => fs.readFileSync(src));
+    const { words, ...manifest } = await buildEpubManifest(`unpack:${dest}`, async () => fs.readFileSync(src));
+    fs.writeFileSync(path.join(tmp, WORDS_FILE), JSON.stringify(searchable(words)));
     fs.writeFileSync(path.join(tmp, '.complete'), JSON.stringify({ files, bytes, at: new Date().toISOString() }));
 
     const old = `${dest}.old-${process.pid}`;
@@ -57,4 +73,4 @@ async function unpackEpub(src, dest) {
     return { manifest, files, bytes };
 }
 
-module.exports = { unpackEpub, safeRelative };
+module.exports = { unpackEpub, safeRelative, searchable, MAX_WORDS };
