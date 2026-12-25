@@ -49,7 +49,7 @@ const HOST_CSS = `
 .np-frame[data-wait] { opacity: 0; }
 .np-frame { transition: opacity .12s linear; }
 .np-glass { position: absolute; inset: 0; display: none; touch-action: none; cursor: pointer; }
-.np-skim .np-glass { display: block; }
+.np-skim .np-glass, .np-hold .np-glass { display: block; }
 .np-skim .np-card { border-radius: 14px; box-shadow: 0 1px 3px rgb(0 0 0 / .28), 0 14px 38px rgb(0 0 0 / .26); }
 .np-sliver { position: absolute; background: var(--np-page, #fff); border-radius: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .np-skim .np-sliver[data-on] { opacity: .62; }
@@ -676,11 +676,20 @@ export class PageView {
       const quick = performance.now() - p.t < 260 && Math.abs(dx) > 24;
       const f = frame();
       if (p.moved && f && f.ready) this.post(f, { type: "drag", dx: dx / this.scale(), end: true, commit: e.type === "pointerup" && (quick || Math.abs(dx) > this.size.w * 0.18) });
-      else if (e.type === "pointerup") this.emit("leaveSkim");
+      else if (e.type === "pointerup") {
+        // The tap's click is still to come, and goes to whatever is there then:
+        // the glass stays for it, or the page below takes it for a second tap.
+        this.stage.classList.add("np-hold");
+        clearTimeout(this.holdTimer);
+        this.holdTimer = setTimeout(letGo, 400);
+        this.emit("leaveSkim");
+      }
       p = null;
     };
+    const letGo = () => this.stage.classList.remove("np-hold");
     this.glass.addEventListener("pointerup", up);
     this.glass.addEventListener("pointercancel", up);
+    this.glass.addEventListener("click", letGo);
   }
   scale() {
     const m = /scale\(([\d.]+)\)/.exec(this.card.style.transform);
