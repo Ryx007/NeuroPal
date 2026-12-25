@@ -110,19 +110,24 @@ final class AppModel {
         frontNavigator = navigator
         guard !shown else { return await boot() }
         shown = true
-        if options.landscape, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
-        }
         if let route = pendingRoute ?? options.route { navigator.open(route) }
         pendingRoute = nil
         daySync.start()
         watchConnectivity()
+        // Pictures: the device lies down before the first screen (and may stand up after it).
+        if let turn = options.turns.first { await self.turn(turn) }
         await boot()
+        for turn in options.turns.dropFirst() { await self.turn(turn) }
         if let route = options.then {
             // Pictures: a place opened in the running app, like a tap.
             try? await Task.sleep(for: .seconds(1.5))
             navigator.open(route)
         }
+    }
+
+    private func turn(_ to: UIInterfaceOrientationMask) async {
+        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: to))
+        try? await Task.sleep(for: .seconds(2))
     }
 
     private func boot() async {

@@ -1,6 +1,7 @@
 import Foundation
 import NPCore
 import NPTokens
+import UIKit
 
 /// Launch arguments for screenshots and UI checks. They exist only in
 /// DEBUG builds and are read from this launch's process arguments (never
@@ -16,7 +17,8 @@ import NPTokens
 ///                             | widgets (every widget at its real sizes)
 ///   -NPDoc <id>               the document for reader/ask (default: the sample paper)
 ///   -NPThen <name>            a second after the start, open this place in the running app
-///   -NPLandscape 1            lying down (a simulator can't be turned from the command line)
+///   -NPLandscape 1|back       lying down, or that and then upright again (a simulator can't be
+///                             turned from the command line; on an iPad see scripts/ci-shots.sh)
 ///   -NPSkin classic|signal    the skin (with -NPMock); -NPBase Concrete … a Signal base
 ///   -NPClassicTheme <name>    dark | sepia | light | contrast
 ///   -NPStill 1                nothing moves, so that two pictures are the same
@@ -59,7 +61,8 @@ struct LaunchOptions {
     var route: NPRoute?
     /// Opened a moment after the start, in the running app.
     var then: NPRoute?
-    var landscape = false
+    /// The turns to ask for, one after the other.
+    var turns: [UIInterfaceOrientationMask] = []
     var appearance: Appearance?
 
     /// This launch's options: none at all in a Release build.
@@ -87,7 +90,11 @@ struct LaunchOptions {
         widgetGallery = screen == "widgets"
         route = Self.route(screen)
         then = Self.route(DebugLaunch.string("NPThen"))
-        landscape = DebugLaunch.bool("NPLandscape")
+        switch DebugLaunch.string("NPLandscape") {
+        case "1": turns = [.landscapeRight]
+        case "back": turns = [.landscapeRight, .portrait]
+        default: break
+        }
         if mock {
             var a = Appearance()
             if DebugLaunch.string("NPSkin") == "signal" { a.skin = .signal }
