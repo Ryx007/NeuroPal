@@ -51,6 +51,13 @@ case "$WHICH" in
   ipad) ID=$(pick '^iPad (Air|Pro) 11-inch|^iPad Air') ;;
   *) echo "iphone or ipad?"; exit 2 ;;
 esac
+# This one time instead of the iPhone's pictures: the UI tests (every screen
+# through Xcode's accessibility audit). The next commit takes it out again.
+if [ "$WHICH" = iphone ]; then
+  brew install --quiet xcodegen >/dev/null 2>&1
+  NP_IPHONE_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1800 zsh "$HERE/mac-build.sh" ui-test iphone 2>&1 | tee "$OUT/audit.txt"
+  exit 0
+fi
 say "starting $WHICH $ID"
 LIMIT=900 sim bootstatus "$ID" -b >/dev/null || exit 1
 say "started"

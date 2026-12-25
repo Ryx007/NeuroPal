@@ -84,9 +84,9 @@ public struct CalmStepsView: View {
     private var top: some View {
         HStack(spacing: 12) {
             if page == .people {
-                Button("Back to the steps", systemImage: "chevron.left") { go(.step(stepBefore)) }
+                word("Back to the steps", "chevron.left") { go(.step(stepBefore)) }
             } else {
-                Button("Talk to someone", systemImage: "phone") { go(.people) }
+                word("Talk to someone", "phone") { go(.people) }
             }
             Spacer(minLength: 0)
             Button { nav.calmOpen = false } label: {
@@ -98,10 +98,19 @@ public struct CalmStepsView: View {
         .font(theme.buttonFont)
         .foregroundStyle(theme.calm)
         .buttonStyle(.npRow)
-        .frame(minHeight: 48)
         .padding(.leading, 24)
         .padding(.trailing, 12)
         .padding(.top, 8)
+    }
+
+    private func word(_ text: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).accessibilityHidden(true)
+                Text(text)
+            }
+            .frame(minHeight: 48)
+        }
     }
 
     // MARK: The middle
