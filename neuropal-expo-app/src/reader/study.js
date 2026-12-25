@@ -5,9 +5,11 @@
 import { useSyncExternalStore } from "react";
 
 import Toast from "../components/toast";
+import { announce } from "../services/announce";
 import { requestFlashcards, requestStudyMaterial } from "../services/network";
 import { appStore } from "../store";
 import { setDeck } from "../store/slices/flashcardsSlice";
+import { openNow } from "./session";
 
 const EMPTY = { tool: "summary", options: { depth: "intuitive", questions: 10, difficulty: "mixed", cards: 15 }, summary: {}, quiz: {}, cheatsheet: {}, flashcards: {} };
 const NAMES = { summary: "summary", quiz: "quiz", cheatsheet: "cheat sheet", flashcards: "flashcards" };
@@ -54,7 +56,10 @@ export async function make(id, tool, title) {
       const { answer, citations } = await requestStudyMaterial(id, kind, options, stop.signal);
       set(id, { [tool]: { result: { text: answer, sources: citations } } });
     }
-    Toast.show({ type: "success", text1: `Your ${NAMES[tool]} is ready`, text2: title });
+    const ready = `Your ${NAMES[tool]} ${tool === "flashcards" ? "are" : "is"} ready`;
+    const now = openNow();
+    if (now?.id === id && now.seen && now.state.panel === "study") announce(`${ready}.`); // it is on the screen
+    else Toast.show({ type: "success", text1: ready, text2: title });
   } catch (error) {
     set(id, { [tool]: { ...get(id)[tool], busy: false, error: error.cancelled ? null : error.message } });
   } finally {

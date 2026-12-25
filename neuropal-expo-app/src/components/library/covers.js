@@ -3,6 +3,7 @@
 import { Platform } from "react-native";
 
 import { coverPath } from "../../reader/offline";
+import { signedInStill } from "../../reader/person";
 import { coverRequest } from "../../services/network";
 
 const WIDTH = 320;
@@ -13,7 +14,7 @@ export const coverKey = (doc) => `${doc.id} ${doc.ingestFinishedAt || ""}`;
 /** The address, null (there is none), or undefined: not looked for yet. */
 export const knownCover = (doc) => known.get(coverKey(doc));
 
-async function load(doc) {
+async function load(doc, wanted) {
   const { url, headers } = await coverRequest(doc.id, WIDTH);
   if (Platform.OS === "web") {
     const answer = await fetch(url, { headers });
@@ -28,22 +29,23 @@ async function load(doc) {
   if ((await FS.getInfoAsync(file)).exists) return file;
   await FS.makeDirectoryAsync(place.folder, { intermediates: true });
   const { status } = await FS.downloadAsync(url, `${file}.new`, { headers });
-  if (status === 200) {
+  if (status === 200 && wanted()) {
     await FS.moveAsync({ from: `${file}.new`, to: file });
     return file;
   }
   await FS.deleteAsync(`${file}.new`, { idempotent: true });
-  if (status === 404) return null;
+  if (status === 404 || !wanted()) return null;
   throw new Error(String(status));
 }
 
 export function loadCover(doc) {
   const key = coverKey(doc);
   if (!loading.has(key)) {
+    const wanted = signedInStill();
     loading.set(
       key,
-      load(doc)
-        .then((address) => known.set(key, address))
+      load(doc, wanted)
+        .then((address) => wanted() && known.set(key, address))
         .catch(() => {}) // no connection: the next time it is shown
         .finally(() => loading.delete(key))
     );

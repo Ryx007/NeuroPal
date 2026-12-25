@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { beforeEach, test } from "node:test";
 
-import { connectServer, kv, server, settle } from "./stubs.mjs";
+import { connectServer, disk, kv, server, settle } from "./stubs.mjs";
 
 register(`data:text/javascript,${encodeURIComponent('export async function resolve(s, c, n) { return s === "@react-navigation/native" ? { url: "data:text/javascript,export const useFocusEffect = () => {};", shortCircuit: true } : n(s, c); }')}`);
 
@@ -42,6 +42,8 @@ const { phone } = await import("../src/store/phone.js");
 const L = await import("../src/store/slices/librarySlice.js");
 const U = await import("../src/components/library/uploads.js");
 const { FILTERS, ORDER, refreshLibrary } = await import("../src/components/library/library.js");
+const { forgetCovers, knownCover, loadCover } = await import("../src/components/library/covers.js");
+const { endCopying } = await import("../src/reader/person.js");
 const { equationHeight, equationPage } = await import("../src/components/mathViewHtml.js");
 await link.apiReady;
 await phone.load();
@@ -122,6 +124,23 @@ test("the list is asked for once at a time", async () => {
   assert.deepEqual([server.requests.length, docs().length], [1, 1]);
 });
 
+test("a list that was asked for by the last person is never the next one's", async () => {
+  const answers = [];
+  server.handler = () => new Promise((r) => answers.push(r));
+  const last = refreshLibrary();
+  await settle();
+  await phone.use("b");
+  const mine = refreshLibrary();
+  await settle();
+  assert.equal(server.requests.length, 2, "their own request, not the running one");
+  answers[1]({ data: [listed("b's paper")] });
+  await mine;
+  answers[0]({ data: [listed("ryx's paper")] });
+  await last;
+  assert.deepEqual(docs().map((d) => d.id), ["b's paper"]);
+  await phone.use("ryx");
+});
+
 test("what was read here without a connection isn't undone by an older answer", async () => {
   server.handler = async () => ({ data: [listed("a", { lastReadAt: "2026-12-20T09:00:00.000Z", readingProgress: 0.2 })] });
   await refreshLibrary();
@@ -142,6 +161,26 @@ test("orders and filters", () => {
   assert.deepEqual(by("title"), ["Eta 9", "eta 10", "Zebra"]);
   assert.deepEqual(by("author").at(-1), "eta 10");
   assert.deepEqual([only("reading"), only("unread"), only("finished"), only("epub"), only("notes")], [["eta 10"], ["Eta 9"], ["Zebra"], ["eta 10"], ["Eta 9"]]);
+});
+
+// ---- covers --------------------------------------------------------------------------------
+
+test("a cover that arrives after the sign-out isn't kept", async () => {
+  let arrive;
+  FileSystem.getInfoAsync = async (path) => ({ exists: disk.has(path) });
+  FileSystem.downloadAsync = async (url, to) => {
+    await new Promise((r) => (arrive = r));
+    disk.set(to, "a picture");
+    return { status: 200 };
+  };
+  const doc = { id: "a", ingestFinishedAt: "2026-12-01T00:00:00.000Z" };
+  const loaded = loadCover(doc);
+  await settle();
+  endCopying();
+  forgetCovers();
+  arrive();
+  await loaded;
+  assert.deepEqual([[...disk.keys()].filter((k) => k.includes("covers")), knownCover(doc)], [[], undefined]);
 });
 
 // ---- equations -----------------------------------------------------------------------

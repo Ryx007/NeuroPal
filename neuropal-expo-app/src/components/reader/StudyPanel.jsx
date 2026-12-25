@@ -48,7 +48,7 @@ export function StudyPanel({ onGo }) {
   const cite = async (source) => {
     if (await r.cite(source)) onGo();
   };
-  const copy = async () => Toast.show((await copyText(result.text)) ? { text1: "Copied" } : { type: "error", text1: "Copying doesn’t work here" });
+  const copy = async (text) => Toast.show((await copyText(text)) ? { text1: "Copied" } : { type: "error", text1: "Copying doesn’t work here" });
 
   return (
     <View>
@@ -71,8 +71,8 @@ export function StudyPanel({ onGo }) {
           </View>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-            <Button kind={has ? "quiet" : "main"} label={has ? "Make a new one" : error ? "Try again" : FIRST[tool]} disabled={Boolean(unavailable)} onPress={() => make(id, tool, title)} />
-            {result ? <Button kind="plain" icon="content-copy" label="Copy" onPress={copy} /> : null}
+            <Button kind={has ? "quiet" : "main"} label={has ? (tool === "flashcards" ? "Make new ones" : "Make a new one") : error ? "Try again" : FIRST[tool]} disabled={Boolean(unavailable)} onPress={() => make(id, tool, title)} />
+            {result ? <Button kind="plain" icon="content-copy" label="Copy" onPress={() => copy(result.text)} /> : null}
           </View>
         )}
         {error ? (

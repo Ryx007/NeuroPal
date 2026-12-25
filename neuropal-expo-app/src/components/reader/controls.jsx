@@ -163,7 +163,7 @@ export function Tabs({ label, tabs, value, onChange }) {
     return refs.current[next]?.focus?.();
   };
   return (
-    <View accessibilityRole="tablist" aria-label={label} style={{ flexDirection: "row", gap: 4, marginBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: withAlpha(palette.outline, 0.6) }}>
+    <View accessibilityRole="tablist" aria-label={label} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4, marginBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: withAlpha(palette.outline, 0.6) }}>
       {tabs.map((t) => {
         const on = t.id === value;
         return (
@@ -177,7 +177,7 @@ export function Tabs({ label, tabs, value, onChange }) {
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             aria-selected={on}
-            style={{ flexShrink: 1, minHeight: 48, justifyContent: "center", paddingHorizontal: 12, borderBottomWidth: 3, borderBottomColor: on ? palette.selectedLine : "transparent", marginBottom: -StyleSheet.hairlineWidth }}
+            style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 12, borderBottomWidth: 3, borderBottomColor: on ? palette.selectedLine : "transparent", marginBottom: -StyleSheet.hairlineWidth }}
           >
             <Text style={{ color: on ? palette.onSurface : palette.onSurfaceVariant, fontFamily: on ? palette.fonts.bodySemi : palette.fonts.bodyMedium, fontSize: 16, lineHeight: 22 }}>{t.label}</Text>
           </Pressable>

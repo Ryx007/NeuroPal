@@ -5,6 +5,7 @@
 import { liveAnnotations, mergeAnnotations } from "../reader-core/index";
 import { syncMarks } from "../services/network";
 import { savedMarks, saveMarks } from "./offline";
+import { samePerson } from "./person";
 
 const AT_ONCE = 500;
 
@@ -28,6 +29,7 @@ export async function exchange(id, items, dirty) {
 export class Marks {
   constructor(id, onChange) {
     this.id = id;
+    this.same = samePerson();
     this.tell = () => onChange(liveAnnotations(this.all));
     this.all = []; // deleted ones included
     this.dirty = new Set();
@@ -81,6 +83,7 @@ export class Marks {
     clearTimeout(this.timer);
     try {
       const { answer, sent } = await exchange(this.id, this.all, this.dirty);
+      if (!this.same()) return; // they wait in their own folder and go again
       // Changed again while it was on its way: that still has to go.
       for (const a of this.all) if (sent.get(a.id) === stamp(a)) this.dirty.delete(a.id);
       const merged = mergeAnnotations(this.all, answer);

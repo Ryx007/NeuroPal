@@ -108,7 +108,9 @@ export function SkimPanel({ book, onHeight, turns = false, style }) {
       <T as="note" numberOfLines={1} style={{ flex: short ? undefined : 1, flexShrink: 1, color: palette.onSurface }}>
         {chapter}
       </T>
-      <T as="note">{page}</T>
+      <T as="note" numberOfLines={1} style={{ flexShrink: 0 }}>
+        {page}
+      </T>
     </View>
   );
   return (
@@ -151,7 +153,7 @@ export function Zone({ book, onHeight }) {
   return (
     <View pointerEvents="box-none" onLayout={height(onHeight)} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
       {listening ? (
-        <View style={{ ...edges, alignItems: "center", backgroundColor: palette.surfaceContainer, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(palette.outline, 0.5) }}>
+        <View style={{ ...edges, minHeight: 64 + insets.bottom, alignItems: "center", backgroundColor: palette.surfaceContainer, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(palette.outline, 0.5) }}>
           <ListenControls />
         </View>
       ) : (
@@ -206,7 +208,7 @@ function ListenControls() {
   const playing = useReading((s) => s.voice.playing || s.voice.loading);
   const away = useReading((s) => s.voice.away);
   const message = useReading((s) => s.voice.message);
-  const pause = <IconButton icon={playing ? "pause" : "play-arrow"} size={30} label={playing ? "Pause" : "Go on reading aloud"} onPress={() => r.toggleListen()} fill={palette.selected} color={palette.selectedInk} style={{ width: 52, height: 52, borderRadius: 26, marginHorizontal: away ? 8 : 4 }} />;
+  const pause = <IconButton icon={playing ? "pause" : "play-arrow"} size={30} label={playing ? "Pause" : "Go on reading aloud"} onPress={() => r.toggleListen()} fill={palette.selected} color={palette.selectedInk} style={{ width: 52, height: 52, borderRadius: 26, marginHorizontal: 4 }} />;
   return (
     <View accessibilityLabel="Read aloud" style={{ flexShrink: 1, maxWidth: 520 }}>
       {message ? (
@@ -214,23 +216,28 @@ function ListenControls() {
           {message}
         </T>
       ) : null}
-      <View style={{ flexDirection: "row", flexWrap: away ? "nowrap" : "wrap", alignItems: "center", justifyContent: "center", minHeight: 63 }}>
+      <View>
+        <View
+          aria-hidden={away}
+          importantForAccessibility={away ? "no-hide-descendants" : "auto"}
+          pointerEvents={away ? "none" : "auto"}
+          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", minHeight: 63, opacity: away ? 0 : 1 }}
+        >
+          <IconButton icon="skip-previous" label="Back a sentence" onPress={() => r.sentence(-1)} />
+          {pause}
+          <IconButton icon="skip-next" label="Forward a sentence" onPress={() => r.sentence(1)} />
+          <SpeedButton />
+          <SleepButton />
+          <IconButton icon="tune" label="Voice options" onPress={() => r.toggle("voice")} />
+        </View>
         {away ? (
-          // Another page is on the screen than the one read: the way back takes the room.
-          <>
+          // Another page is on the screen than the one read: the way back stands in
+          // the place of the buttons. They keep their room, so the bar keeps its height.
+          <View style={[StyleSheet.absoluteFill, { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }]}>
             {pause}
             <Pill label="Back to the voice" onPress={() => r.backToVoice()} />
-          </>
-        ) : (
-          <>
-            <IconButton icon="skip-previous" label="Back a sentence" onPress={() => r.sentence(-1)} />
-            {pause}
-            <IconButton icon="skip-next" label="Forward a sentence" onPress={() => r.sentence(1)} />
-            <SpeedButton />
-            <SleepButton />
-            <IconButton icon="tune" label="Voice options" onPress={() => r.toggle("voice")} />
-          </>
-        )}
+          </View>
+        ) : null}
       </View>
     </View>
   );

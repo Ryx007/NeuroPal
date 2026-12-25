@@ -15,12 +15,11 @@ import { forgetCovers } from "../components/library/covers";
 import { forgetUploads } from "../components/library/uploads";
 import { exchange } from "./marks";
 import { removeCopies, saveMarks, savePlace, unsent } from "./offline";
+import { endCopying, oneAtATime } from "./person";
 import { openNow } from "./session";
 import { forgetStudy } from "./study";
 
-let sending = null;
-
-async function sendAll() {
+async function sendAll(same) {
   const { places, marks } = await unsent();
   // The document was deleted meanwhile: nobody waits for this any more.
   const gone = (error) => {
@@ -30,23 +29,18 @@ async function sendAll() {
     if (openNow()?.id === p.id) continue;
     // `at` says when: a newer place from another device stays.
     if (p.body) await saveProgress(p.id, { ...p.body, at: p.at }).catch(gone);
+    if (!same()) return;
     await savePlace({ ...p, unsent: false });
   }
   for (const m of marks) {
     if (openNow()?.id === m.id) continue;
     const r = await exchange(m.id, m.items, new Set(m.dirty)).catch(gone);
+    if (!same()) return;
     await saveMarks({ id: m.id, items: r ? mergeAnnotations(m.items, r.answer) : m.items, dirty: [] });
   }
 }
 
-export function sendUnsent() {
-  sending ??= sendAll()
-    .catch(() => {}) // no connection still: the next time
-    .finally(() => {
-      sending = null;
-    });
-  return sending;
-}
+export const sendUnsent = oneAtATime((same) => sendAll(same).catch(() => {})); // no connection still: the next time
 
 let asked = null;
 async function moveOldVoice() {
@@ -68,6 +62,7 @@ export function startReading() {
       if (now === was) return;
       if (was.loggedIn && now.loggedIn === false) {
         openNow()?.stop();
+        endCopying();
         removeCopies();
         forgetCovers();
         forgetStudy();

@@ -56,6 +56,7 @@ const U = await import("../src/store/slices/uiSlice.js");
 const S = await import("../src/reader/session.js");
 const O = await import("../src/reader/offline.js");
 const { sendUnsent, startReading } = await import("../src/reader/start.js");
+const { keepNow } = await import("../src/reader/keep.js");
 const { shown } = await import("../src/components/toast");
 await link.apiReady;
 await settle();
@@ -577,6 +578,51 @@ test("after a sign-out no copy is left, but what the server hasn't got", async (
   assert.equal(S.openNow(), null);
   assert.equal(s.life.signal.aborted, true);
   assert.deepEqual([...disk.keys()], ["file:///data/files/np/places/text.json"]);
+});
+
+/** The server's answers wait until the returned function is called. */
+function holding(which) {
+  const answer = server.handler;
+  let go;
+  const held = new Promise((r) => (go = r));
+  server.handler = async (r) => {
+    const a = await answer(r);
+    if (which(r)) await held;
+    return a;
+  };
+  return go;
+}
+
+test("answers for the last person write nothing among the next one's files", async () => {
+  const { s, page } = await openAs("text");
+  const go = holding((r) => r.method === "PATCH" || /annotations|ask|query/.test(r.url));
+  select(s, 3, 5);
+  s.highlight("green");
+  page.turn();
+  await pass(1600);
+  s.ask("Why?");
+  await settle();
+  assert.ok(server.requests.some((r) => r.method === "PATCH") && server.requests.some((r) => /annotations/.test(r.url)), "all of them are on their way");
+  appStore.dispatch(A.resetAuth());
+  await phone.use("b");
+  go();
+  await settle(20);
+  assert.deepEqual([...disk.keys()].filter((k) => k.includes("@b")), []);
+  assert.deepEqual(appStore.getState().reader.messages, []);
+  await phone.use("ryx");
+});
+
+test("a copy that is being made when the person signs out isn't left behind", async () => {
+  const go = holding((r) => r.url.endsWith("c3.xhtml"));
+  const kept = keepNow({ id: "book", type: "epub", title: "A book", ingestFinishedAt: "2026-12-01T00:00:00.000Z" });
+  await pass(300);
+  const copies = () => [...disk.keys()].filter((k) => k.includes("np/documents"));
+  assert.ok(copies().length > 1);
+  appStore.dispatch(A.resetAuth());
+  await settle();
+  go();
+  await pass(300);
+  assert.deepEqual([await kept, copies()], [null, []]);
 });
 
 test("a link in a book stays in it; one that leads out is said first", async () => {

@@ -26,7 +26,7 @@ const langOf = (voice) => String(voice.language || "").slice(0, 2).toLowerCase()
 /** `lang` ("it"): the language it opens with; else the likeliest one. */
 export function VoicePicker({ lang: first = null }) {
   const dispatch = useDispatch();
-  const { voices: chosen, voiceId } = useSelector((s) => s.ui);
+  const chosen = useSelector((s) => s.ui.voices);
   const [voices, setVoices] = useState(null);
   const [lang, setLang] = useState(first);
   const [allLangs, setAllLangs] = useState(false);
@@ -34,17 +34,12 @@ export function VoicePicker({ lang: first = null }) {
 
   useEffect(() => {
     let here = true;
-    listVoices().then((v) => {
-      if (!here) return;
-      const old = v.find((x) => x.identifier === voiceId);
-      if (old) dispatch(pickVoice({ lang: langOf(old), id: old.identifier }));
-      setVoices(v);
-    });
+    listVoices().then((v) => here && setVoices(v));
     return () => {
       here = false;
       Speech.stop();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Languages with a chosen voice first, then the phone's own, then English.
   const langs = useMemo(() => {

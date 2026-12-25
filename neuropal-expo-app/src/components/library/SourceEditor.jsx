@@ -54,7 +54,7 @@ export function SourceEditor({ doc, onClose }) {
   return (
     <Modal visible animationType="none" onRequestClose={leave} statusBarTranslucent navigationBarTranslucent aria-label={`Edit ${doc.title}`}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: palette.surface }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 56, paddingTop: insets.top, paddingLeft: insets.left + 4, paddingRight: insets.right + 16 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingTop: insets.top + 6, paddingBottom: 6, paddingLeft: insets.left + 4, paddingRight: insets.right + 16 }}>
           <IconButton icon="close" label="Close" onPress={leave} />
           <T as="strong" accessibilityRole="header" numberOfLines={1} style={{ flex: 1 }}>
             {doc.title}

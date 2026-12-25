@@ -1,5 +1,8 @@
 import { createSlice } from "@reduxjs/toolkit";
 
+import { normalizeReaderSettings } from "../../reader-core/index";
+import { hydrateUi } from "./uiSlice";
+
 // What the rest of the app may know about reading, and what is kept of it
 // (store/persist.js). The open document itself (its words, the place, the voice,
 // marks, search) is src/reader/session.js: a spoken word changes nothing here.
@@ -14,6 +17,16 @@ const MOST_MESSAGES = 200;
 
 // Version 4 kept no document with a question, but its paragraph has it inside.
 const documentOf = (m) => m.documentId || /^doc-(.+?)(?:-s-\d+)?-\d+$/.exec(m.paragraphId || "")?.[1] || null;
+
+// Version 4 kept how the page looks with the app's settings, under its own names.
+// Its first font, Inter, is the skin's own now.
+const settingsOfVersion4 = ({ readerFont, fontSize, lineSpacing, readerMargin }) =>
+  normalizeReaderSettings({
+    font: { atkinson: "atkinson", dyslexic: "dyslexic", lora: "serif", fraunces: "serif" }[readerFont],
+    size: fontSize,
+    lineHeight: lineSpacing,
+    margins: readerMargin <= 16 ? "narrow" : readerMargin >= 36 ? "wide" : "normal",
+  });
 
 const readerSlice = createSlice({
   name: "reader",
@@ -39,6 +52,11 @@ const readerSlice = createSlice({
     forgetAnswers(state, action) {
       state.messages = state.messages.filter((m) => m.documentId !== action.payload);
     },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(hydrateUi, (state, { payload }) => {
+      if (!state.settings && payload?.readerFont) state.settings = settingsOfVersion4(payload);
+    });
   },
 });
 
