@@ -378,3 +378,18 @@ private func shelf(_ body: (DocumentShelf) throws -> Void) rethrows {
     #expect(d.current?.front == "b" && d.recalled == 0)
     #expect(StudyDeck([], madeAt: Date()) == nil)
 }
+
+@Test func aVoiceWithoutSoundIsNoticed() {
+    var pace = SpeechPace()
+    func spoken(_ parts: Int, of characters: Int, in seconds: Double, at speed: Double = 180) -> [Bool] {
+        (0..<parts).map { _ in pace.isTooFast(after: characters, in: seconds, wordsPerMinute: speed) }
+    }
+    // As a voice reads: 180 words a minute are 18 characters a second, give or take.
+    for speed in [18.0, 11, 26, 30] { #expect(!spoken(12, of: 90, in: 90 / speed).contains(true)) }
+    // Short words at the fastest setting are no reason either.
+    #expect(!spoken(40, of: 12, in: 0.2, at: 400).contains(true))
+    // Nobody hears this: three sentences in a second and a half. Two of them say nothing yet.
+    pace = SpeechPace()
+    #expect(spoken(3, of: 100, in: 0.5) == [false, false, true])
+    #expect(pace.isEmpty)
+}

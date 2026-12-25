@@ -72,6 +72,7 @@ extension ReaderSession {
         player.onFinish = { [weak self] in self?.chapterEnded() }
         player.onStep = { [weak self] in self?.stepVoice(by: $0 ? 1 : -1, paragraph: true) }
         player.onState = { [weak self] in self?.voiceStateChanged() }
+        player.onSilence = { [weak self] in self?.say("There was no sound, so the voice stopped. Play starts it again.") }
         player.apply(voiceSettings)
         voiceStart = Task { await self.read(chapter: chapter, word: word, play: play) }
     }

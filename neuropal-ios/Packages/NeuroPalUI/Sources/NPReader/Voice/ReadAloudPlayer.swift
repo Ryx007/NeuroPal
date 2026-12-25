@@ -59,6 +59,8 @@ final class ReadAloudPlayer {
     @ObservationIgnored var onStep: (@MainActor (_ forward: Bool) -> Void)?
     /// Played or paused, from wherever.
     @ObservationIgnored var onState: (@MainActor () -> Void)?
+    /// It spoke without a sound and stopped, back where that began.
+    @ObservationIgnored var onSilence: (@MainActor () -> Void)?
 
     @ObservationIgnored private var settings = VoiceSettings()
     @ObservationIgnored private var voice: AVSpeechSynthesisVoice?
@@ -67,6 +69,10 @@ final class ReadAloudPlayer {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var queued: [ObjectIdentifier: Queued] = [:]
     @ObservationIgnored private var nextUnit = 0
+    @ObservationIgnored private var pace = SpeechPace()
+    /// Where the stretch that `pace` counts began.
+    @ObservationIgnored private var paceFrom = 0
+    @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var restartWork: DispatchWorkItem?
     @ObservationIgnored private var commandsReady = false
     @ObservationIgnored private var resumeAfterInterruption = false
@@ -111,6 +117,7 @@ final class ReadAloudPlayer {
         onFinish = nil
         onStep = nil
         onState = nil
+        onSilence = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         setCommandsEnabled(false)
         deactivateSoon()
@@ -133,6 +140,7 @@ final class ReadAloudPlayer {
         restartWork?.cancel()
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
         word = clamp(start ?? word)
+        pace = SpeechPace()
         setPlaying(true)
         nextUnit = script.text.unit(at: word)
         updateNowPlaying()
@@ -202,6 +210,7 @@ final class ReadAloudPlayer {
         generation += 1
         queued.removeAll()
         restartWork?.cancel()
+        pace = SpeechPace()
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
         setPlaying(false)
     }
@@ -264,6 +273,8 @@ final class ReadAloudPlayer {
 
     fileprivate func didStart(_ utterance: AVSpeechUtterance) {
         guard let q = entry(utterance), q.generation == generation, let first = q.said.words.first else { return }
+        startedAt = Date()
+        if pace.isEmpty { paceFrom = first }
         setWord(first)
         updateNowPlaying()
     }
@@ -277,6 +288,12 @@ final class ReadAloudPlayer {
         guard let q = entry(utterance) else { return }
         queued.removeValue(forKey: ObjectIdentifier(utterance))
         guard q.generation == generation else { return }
+        if pace.isTooFast(after: q.said.text.count, in: Date().timeIntervalSince(startedAt), wordsPerMinute: settings.wordsPerMinute) {
+            pause()
+            setWord(paceFrom)
+            onSilence?()
+            return
+        }
         fill(from: nil)
     }
 
