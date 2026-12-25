@@ -30,6 +30,10 @@ public final class DayStore {
     public nonisolated static let chatKeep = 30
 
     public private(set) var day: DayData
+    /// A thought half written, and a message to Pal. They outlive the sheet
+    /// they were written in.
+    public var dumpDraft = ""
+    public var chatDraft = ""
     /// Pal's chat on this device, oldest first.
     public private(set) var chat: [PalChatLine]
     /// The last thing the "Sit with me" clock did (views can react to it).
@@ -287,6 +291,7 @@ public final class DayStore {
     /// The chat goes, here and on disk: "Clear chat", and every sign-out.
     public func clearChat() {
         chat = []
+        chatDraft = ""
         chatOwner = nil
         chatRound += 1
         if let chatURL { try? FileManager.default.removeItem(at: chatURL) }
@@ -309,28 +314,33 @@ public final class DayStore {
             try? FileManager.default.removeItem(at: fileURL)
             try? FileManager.default.removeItem(at: DayFile.asideURL(fileURL))
         }
-        (day, knownCheckins, loaded) = (.starter, [], true)
+        (day, dumpDraft, knownCheckins, loaded) = (.starter, "", [], true)
         save()
         updateAnchorReminders()
     }
 
     // MARK: - Day sync
 
-    /// Whose day this is. One that never synced joins `account`; another
-    /// account's is cleared before anything is sent (§8).
+    /// Whose day this is. One that never synced joins `account`. Another
+    /// account's is put away as it is before anything is sent, and comes back
+    /// when they sign in again (§8).
     func own(_ account: String) {
         guard loaded, day.sync.owner != account else { return }
         var d = day
-        if d.sync.owner == nil {
-            d.sync.owner = account
-        } else {
-            d.startOver(for: account)
-            // Nor what a widget wrote into the file for the last one.
-            if let url = fileURL, let disk = DayFile.load(from: url) { knownCheckins.formUnion(disk.checkins.map(\.stamp)) }
+        var away: URL?
+        if let last = d.sync.owner {
+            save() // what a widget wrote is still the last one's
+            if let url = fileURL { DayFile.save(day, to: DayFile.awayURL(url, last)) }
+            away = fileURL.map { DayFile.awayURL($0, account) }
+            d = away.flatMap { DayFile.load(from: $0) } ?? .starter
             knownCheckins.formUnion(day.checkins.map(\.stamp))
             cancelSitReminder()
+            dumpDraft = ""
         }
+        d.sync.owner = account
         take(d)
+        startSitClockIfNeeded()
+        if let away { try? FileManager.default.removeItem(at: away) }
     }
 
     /// Sync was switched on again: the next one counts as a first (§8).

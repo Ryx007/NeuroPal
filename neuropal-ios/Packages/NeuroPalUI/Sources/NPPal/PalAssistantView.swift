@@ -139,7 +139,7 @@ public struct PalAssistantView: View {
         // Mock screenshots only: -NPPalTask "…" breaks a task down, -NPPalSay "…" says something.
         guard !day.isPersistent else { return }
         if let task = DebugLaunch.string("NPPalTask"), !task.isEmpty { (breakdown.task, tool) = (task, .breakdown) }
-        if let text = DebugLaunch.string("NPPalSay"), !text.isEmpty { (talk.draft, talk.sendsAtOnce, tool) = (text, true, .talk) }
+        if let text = DebugLaunch.string("NPPalSay"), !text.isEmpty { (day.chatDraft, talk.sendsAtOnce, tool) = (text, true, .talk) }
     }
 }
 

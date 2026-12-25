@@ -13,7 +13,6 @@ import SwiftUI
 @MainActor
 @Observable
 final class TalkModel {
-    var draft = ""
     /// Mock screenshots: the text given at launch goes out by itself.
     @ObservationIgnored var sendsAtOnce = false
     @ObservationIgnored var visible = false
@@ -22,17 +21,17 @@ final class TalkModel {
     func send(day: DayStore, api: any NeuroPalAPI, pal: Appearance.Pal) {
         guard !sending else { return }
         let text: String
-        switch PalLogic.outgoing(draft, max: PalLogic.messageMaxChars) {
+        switch PalLogic.outgoing(day.chatDraft, max: PalLogic.messageMaxChars) {
         case .nothing: return
         case .crisis(let message):
-            draft = ""
+            day.chatDraft = ""
             day.appendChat(PalChatLine(role: .user, text: message))
             day.appendChat(PalChatLine(role: .pal, text: PalLogic.crisisReply, crisis: true, local: true))
             announce("\(pal.name): \(PalLogic.crisisReply)")
             return
         case .send(let message): text = message
         }
-        draft = ""
+        day.chatDraft = ""
         let place = day.chatPlace
         let context = PalLogic.chatContext(for: day.day, pal: pal)
         day.appendChat(PalChatLine(role: .user, text: text))
@@ -165,20 +164,21 @@ struct TalkField: View {
     @Environment(\.npTheme) private var theme
     @Environment(DayStore.self) private var day
     @Environment(AppSession.self) private var session
-    @Bindable var model: TalkModel
+    let model: TalkModel
 
     var body: some View {
+        @Bindable var day = day
         let pal = theme.appearance.pal
         HStack(alignment: .bottom, spacing: 8) {
-            NPField("Message to \(pal.name)", text: $model.draft, prompt: "Message \(pal.name)", lines: 1...5)
+            NPField("Message to \(pal.name)", text: $day.chatDraft, prompt: "Message \(pal.name)", lines: 1...5)
                 .submitLabel(.send)
-                .npReturn(in: $model.draft) { send(pal) }
-                .onChange(of: model.draft) { _, new in
+                .npReturn(in: $day.chatDraft) { send(pal) }
+                .onChange(of: day.chatDraft) { _, new in
                     // The server counts UTF-16 units (an emoji is two).
-                    if new.utf16.count > PalLogic.messageMaxChars { model.draft = PalLogic.capUTF16(new, PalLogic.messageMaxChars) }
+                    if new.utf16.count > PalLogic.messageMaxChars { day.chatDraft = PalLogic.capUTF16(new, PalLogic.messageMaxChars) }
                 }
             NPRoundButton("arrow.up", label: "Send", filled: true) { send(pal) }
-                .disabled(PalLogic.collapseWhitespace(model.draft).isEmpty || model.sending)
+                .disabled(PalLogic.collapseWhitespace(day.chatDraft).isEmpty || model.sending)
                 .keyboardShortcut(.return, modifiers: .command)
         }
         .padding(.horizontal, 20)

@@ -238,20 +238,20 @@ struct DumpPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(DayStore.self) private var day
     let undo: NPUndo
-    @State private var draft = ""
     @State private var said: String?
     @State private var heavy = false
     @FocusState private var focused: Bool
 
     var body: some View {
+        @Bindable var day = day
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .bottom, spacing: 8) {
-                NPField("New line for the brain dump", text: $draft, prompt: "A thought, a worry, a to-do", lines: 1...6)
+                NPField("New line for the brain dump", text: $day.dumpDraft, prompt: "A thought, a worry, a to-do", lines: 1...6)
                     .focused($focused)
                     .submitLabel(.done)
-                    .npReturn(in: $draft, perform: add)
+                    .npReturn(in: $day.dumpDraft, perform: add)
                 NPRoundButton("plus", label: "Save", filled: true, action: add)
-                    .disabled(draft.allSatisfy(\.isWhitespace))
+                    .disabled(day.dumpDraft.allSatisfy(\.isWhitespace))
             }
             if let said { Text(said).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).fixedSize(horizontal: false, vertical: true) }
             if heavy { CalmLine() }
@@ -294,8 +294,8 @@ struct DumpPanel: View {
     }
 
     private func add() {
-        guard let saved = day.addDump(draft) else { return }
-        draft = ""
+        guard let saved = day.addDump(day.dumpDraft) else { return }
+        day.dumpDraft = ""
         said = nil
         heavy = PalLogic.soundsLikeOwnCrisis(saved.text)
         announce(heavy ? "Saved. The calming steps and someone to call are below." : "Saved.")

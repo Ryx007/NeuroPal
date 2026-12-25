@@ -175,6 +175,8 @@ struct MinimumDaySection: View {
     var openAll: () -> Void = {}
 
     @State private var editing = false
+    /// What is being written as a new task. "Done" takes it too.
+    @State private var adding = ""
 
     private var note: String {
         let (all, open) = (day.day.tasks.count, day.day.openTasks(now: now).count)
@@ -188,9 +190,12 @@ struct MinimumDaySection: View {
             let tasks = day.day.tasks
             let shown = size == "M" && !editing ? Array(tasks.prefix(3)) : tasks
             NPSection("Minimum day", note: note.isEmpty ? nil : note, trailing: {
-                Button(editing ? "Done" : "Edit") { withAnimation(theme.answer) { editing.toggle() } }
-                    .buttonStyle(.npText)
-                    .accessibilityLabel(editing ? "Done editing the minimum day" : "Edit the minimum day")
+                Button(editing ? "Done" : "Edit") {
+                    if editing, day.addTask(adding) { adding = "" }
+                    withAnimation(theme.answer) { editing.toggle() }
+                }
+                .buttonStyle(.npText)
+                .accessibilityLabel(editing ? "Done editing the minimum day" : "Edit the minimum day")
             }) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { t in
@@ -203,7 +208,7 @@ struct MinimumDaySection: View {
                     if shown.count < tasks.count {
                         Button("Show all \(tasks.count)", action: openAll).buttonStyle(.npText)
                     }
-                    if editing { AddTaskRow().padding(.top, 8) }
+                    if editing { AddTaskRow(text: $adding).padding(.top, 8) }
                 }
             }
         }
@@ -226,8 +231,9 @@ private struct TaskRow: View {
                 NPField("Rename \(task.title)", text: $draft, prompt: "Task")
                     .focused($renaming)
                     .submitLabel(.done)
-                    .onSubmit { day.renameTask(task.id, to: draft) }
-                    .onChange(of: renaming) { _, on in if !on { day.renameTask(task.id, to: draft) } }
+                    .onSubmit(rename)
+                    .onChange(of: renaming) { _, on in if !on { rename() } }
+                    .onDisappear(perform: rename) // "Done" takes the field away while it is being written in
                 Button(action: remove) {
                     Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(theme.onSurfaceVariant).frame(width: 48, height: 48)
                 }
@@ -267,6 +273,8 @@ private struct TaskRow: View {
         }
     }
 
+    private func rename() { day.renameTask(task.id, to: draft) }
+
     private func remove() {
         guard let gone = day.removeTask(task.id) else { return }
         undo.deleted("Deleted “\(PalLogic.shorten(gone.title, 28))”.") { day.restoreTask(gone) }
@@ -276,7 +284,7 @@ private struct TaskRow: View {
 private struct AddTaskRow: View {
     @Environment(\.npTheme) private var theme
     @Environment(DayStore.self) private var day
-    @State private var text = ""
+    @Binding var text: String
     @FocusState private var focused: Bool
 
     var body: some View {

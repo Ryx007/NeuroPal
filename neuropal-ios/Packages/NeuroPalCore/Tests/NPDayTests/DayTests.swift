@@ -682,8 +682,9 @@ private final class FakeReminders: SitReminderScheduling {
     let again = DayStore(day: .starter, fileURL: nil, chatURL: chatURL)
     again.chatBelongs(to: "ryx")
     #expect(again.chat.count == 1)
+    again.chatDraft = "not sent yet"
     again.chatBelongs(to: "someone else")
-    #expect(again.chat.isEmpty && !FileManager.default.fileExists(atPath: chatURL.path))
+    #expect(again.chat.isEmpty && again.chatDraft.isEmpty && !FileManager.default.fileExists(atPath: chatURL.path))
 }
 
 /// Deleting the account with the real session: what the app does in
