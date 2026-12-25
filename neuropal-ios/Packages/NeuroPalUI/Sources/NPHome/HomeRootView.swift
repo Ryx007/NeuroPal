@@ -44,7 +44,10 @@ public struct HomeRootView: View {
                 Group {
                     switch which {
                     case .anchors: AnchorsView()
-                    case .anchor(let a): AnchorFormView(anchor: a)
+                    case .anchor(let a):
+                        AnchorFormView(anchor: a) { gone in
+                            undo.deleted("Deleted “\(PalLogic.shorten(gone.title, 28))”.") { day.restoreAnchor(gone) }
+                        }
                     case .minimumDay: MinimumDaySheet()
                     }
                 }
@@ -171,20 +174,6 @@ enum HomeSheet: Identifiable {
         case .anchors: return "anchors"
         case .anchor(let a): return "anchor \(a?.id ?? "")"
         case .minimumDay: return "minimumDay"
-        }
-    }
-}
-
-/// A sheet's bar: the title in the skin's face, and one word to leave.
-struct SheetTitle: ToolbarContent {
-    @Environment(\.npTheme) private var theme
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Text(text).font(theme.font(.displaySemi, size: 17, relativeTo: .headline)).foregroundStyle(theme.onSurface)
-                .accessibilityAddTraits(.isHeader)
         }
     }
 }

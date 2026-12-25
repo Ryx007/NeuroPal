@@ -2,7 +2,7 @@ import AppIntents
 import NPDay
 
 /// A check-in from the Home Screen, without opening the app: the widget's
-/// Okay / Bit off buttons. It writes into day.json with the app's own rule
+/// Okay and A bit off buttons. It writes into day.json with the app's own rule
 /// (DayFile → DayRules: the one-minute merge, time order), coordinated with
 /// the app's own writes, and WidgetKit redraws the widgets after it runs.
 /// The app picks the check-in up when it next comes to the foreground.

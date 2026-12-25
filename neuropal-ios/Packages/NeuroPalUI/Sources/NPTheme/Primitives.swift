@@ -306,6 +306,26 @@ public struct NPHairline: View {
     public var body: some View { Rectangle().fill(theme.hairline).frame(height: 1).accessibilityHidden(true) }
 }
 
+/// A page's or a sheet's title in its bar, in the skin's face.
+public struct NPBarTitle: ToolbarContent {
+    private let text: String
+    public init(_ text: String) { self.text = text }
+
+    public var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) { Words(text: text) }
+    }
+
+    private struct Words: View {
+        @Environment(\.npTheme) private var theme
+        let text: String
+        var body: some View {
+            Text(text).font(theme.font(.displaySemi, size: 17, relativeTo: .headline)).foregroundStyle(theme.onSurface)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
 // MARK: - Choices
 
 /// A selectable chip. Chosen: the tint, a tick and the VoiceOver trait, never
@@ -435,6 +455,11 @@ private struct NPToggleTint: ViewModifier {
 }
 
 // MARK: - Fields
+
+public extension NPTheme {
+    /// What an empty field asks for. (The system's own grey is too faint.)
+    func prompt(_ text: String) -> Text { Text(text).foregroundStyle(onSurfaceVariant) }
+}
 
 public extension View {
     /// A text field in the skin's shape; `invalid` marks its edge (the words

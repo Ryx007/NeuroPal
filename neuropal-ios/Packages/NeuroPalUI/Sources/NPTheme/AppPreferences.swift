@@ -64,7 +64,7 @@ public final class AppPreferences {
     public var readerBackground: ReaderBackground { didSet { save() } }
     /// Keep the highlighted word in view while reading aloud.
     public var followAlong: Bool { didSet { save() } }
-    /// Hide Pal's floating bubble ("Sit with me" still shows it).
+    /// Without Pal's bubble on every screen ("Sit with me" still shows it).
     public var palBubbleHidden: Bool { didSet { save() } }
 
     @ObservationIgnored private let defaults: UserDefaults?
@@ -95,7 +95,7 @@ public final class AppPreferences {
         readerLineSpacing = s?.readerLineSpacing ?? 8
         readerBackground = s?.readerBackground ?? .theme
         followAlong = s?.followAlong ?? true
-        palBubbleHidden = s?.palBubbleHidden ?? false
+        palBubbleHidden = s?.palBubbleHidden ?? true
         loading = false
     }
 

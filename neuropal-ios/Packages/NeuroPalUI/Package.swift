@@ -53,7 +53,7 @@ let package = Package(
             .product(name: "NPCore", package: "NeuroPalCore"),
             .product(name: "NPDay", package: "NeuroPalCore"),
         ]),
-        // Settings: look, reading, Pal, account.
+        // Settings: look, reading, Pal, the day, account.
         .target(name: "NPSettings", dependencies: [
             "NPTheme", "NPAccount",
             .product(name: "NPCore", package: "NeuroPalCore"),

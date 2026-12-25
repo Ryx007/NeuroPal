@@ -15,9 +15,11 @@ private func at(_ h: Int, _ m: Int) -> Date {
     utc.date(from: DateComponents(year: 2026, month: 10, day: 29, hour: h, minute: m))!
 }
 
-/// A day for "What now?": no anchors, no tasks unless given.
+/// A day for "What now?", checked in at 8: no anchors, no tasks unless given.
 private func day(_ state: NervousState?, anchors: [DayAnchor] = [], tasks: [DayTask] = []) -> DayData {
-    DayData(state: state, tasks: tasks, anchors: anchors)
+    var d = DayData(tasks: tasks, anchors: anchors)
+    if let state { d.recordCheckIn(state, at: at(8, 0), now: at(8, 0)) }
+    return d
 }
 
 // MARK: - Crisis safety net
@@ -246,6 +248,13 @@ private let pal = Appearance.Pal()
     #expect(list[0].title == "Take a 2-minute reset")
 }
 
+@Test func yesterdaysCheckInSaysNothingAboutToday() {
+    let morning = at(8, 0).addingTimeInterval(24 * 3600)
+    let d = day(.red, tasks: DayData.starter.tasks)
+    #expect(PalLogic.suggestions(for: d, now: morning, pal: pal, calendar: utc).first?.id != "calm")
+    #expect(PalLogic.chatContext(for: d, now: morning, pal: pal, calendar: utc).state == nil)
+}
+
 @Test func aBitOffGetsTheNextSmallThing() {
     let tasks = DayData.starter.tasks
     let list = PalLogic.suggestions(for: day(.yellow, tasks: tasks), now: at(15, 0), pal: pal, calendar: utc)
@@ -374,5 +383,5 @@ private let pal = Appearance.Pal()
 
 @Test func helpLinesAreDialable() {
     #expect(HelpLines.all.map(\.number) == ["112", "02 2327 2327"])
-    #expect(HelpLines.all.allSatisfy { $0.url != nil })
+    #expect(HelpLines.all.map { $0.url?.absoluteString } == ["tel:112", "tel:+390223272327"])
 }

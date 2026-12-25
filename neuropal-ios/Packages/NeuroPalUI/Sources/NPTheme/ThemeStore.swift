@@ -166,6 +166,12 @@ public final class ThemeStore {
         if wasSyncing || (account != nil && account != Self.endedAccount) { remember(Self.endedAccount) }
     }
 
+    /// The account was deleted: Pal's name and the arrangement of Home go with it.
+    public func startOver() {
+        forgetServer()
+        apply(.default)
+    }
+
     /// The saved look's account after a sign-out.
     nonisolated static let endedAccount = "signed-out"
 

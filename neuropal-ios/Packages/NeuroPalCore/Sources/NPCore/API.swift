@@ -22,6 +22,9 @@ public protocol NeuroPalAPI: AnyObject, Sendable {
     func logoutEverywhere() async throws
     /// Returns the new session token (every other session ends).
     func changePassword(current: String, new: String) async throws -> String
+    /// The account and everything in it goes, at once and for good. A wrong
+    /// password is `.forbidden`.
+    func deleteAccount(password: String) async throws
     /// nil = never saved on the server.
     func appearance() async throws -> JSONValue?
     /// Throws `APIError.staleAppearance(stored)` when the server holds a newer copy.
@@ -75,6 +78,7 @@ public extension NeuroPalAPI {
 
     /// Default: a server without the route.
     func reingestDocument(id: String) async throws { throw APIError.notFound }
+    func deleteAccount(password: String) async throws { throw APIError.notFound }
 
     func originalFileURL(documentID: String, ticket: String?) -> URL {
         var c = URLComponents(url: host, resolvingAgainstBaseURL: false)!

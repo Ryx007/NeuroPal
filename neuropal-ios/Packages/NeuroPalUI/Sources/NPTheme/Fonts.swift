@@ -68,9 +68,8 @@ public extension NPTheme {
     var buttonFont: Font { font(isSignal ? .bodyBold : .bodySemi, size: 16, relativeTo: .body) }
 
     // Older names the reader still uses.
+    var title: Font { pageTitle() }
     var headline: Font { sectionTitle }
-    var callout: Font { font(.bodyMedium, size: 15, relativeTo: .callout) }
-    var caption: Font { font(.body, size: 13, relativeTo: .caption) }
 
     /// The reading font: the user's pick (a PostScript name from
     /// `NPReaderFont.all`), else the skin's body face.

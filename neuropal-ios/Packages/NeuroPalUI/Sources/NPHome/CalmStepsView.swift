@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The calming steps (TIPP): the whole screen, one step at a time in large
 /// type, the calm colour and nothing else. Talk to someone stays at the top.
-/// Nothing here waits for a network or a sign-in. "I’m okay for now" asks how
+/// Nothing here waits for a network or a sign-in. "I’m OK for now" asks how
 /// you are, then goes back to where you were.
 ///
 /// The app shows it in a window of its own above everything (CalmWindow), so
@@ -33,16 +33,20 @@ public struct CalmStepsView: View {
 
     private struct Step {
         let title: String
-        let words: [String]
+        let words: String
+        let time: String
+        var hard = false
     }
 
+    /// The same words as in the other apps.
     private static let steps = [
-        Step(title: "Cold on your face",
-             words: ["Hold cold water, or something cold in a cloth, on your eyes and cheeks.", "Hold your breath while you do. 30 seconds are enough.",
-                     "Not if you have a heart condition."]),
-        Step(title: "Move hard for a minute", words: ["Run on the spot, climb the stairs, push against a wall.", "As hard as is right for your body today."]),
-        Step(title: "Breathe out longer than in", words: ["In for 4. Hold for 2. Out for 6.", "Stay with it for a few minutes."]),
-        Step(title: "Tense, then let go", words: ["Make fists and hold them as tight as you can for 5 seconds.", "Let go, and feel the difference. Then shoulders, face, legs."]),
+        Step(title: "Cold water", words: "Splash cold water on your face, or hold something cold to your eyes and cheeks. Cold slows the heart down.",
+             time: "About a minute.", hard: true),
+        Step(title: "Move hard", words: "A short burst: jumping jacks, running on the spot, fast stairs. It uses up the extra energy in your body.",
+             time: "Two minutes.", hard: true),
+        Step(title: "Breathe out slowly", words: "In for 4, hold for 2, out for 6. A long breath out tells the body it is safe.", time: "Four minutes."),
+        Step(title: "Tense and let go",
+             words: "Tense one group of muscles as hard as you can for 5 seconds, then let go completely. Then the next one.", time: "Three minutes."),
     ]
 
     public var body: some View {
@@ -116,9 +120,13 @@ public struct CalmStepsView: View {
     @ViewBuilder private var content: some View {
         switch page {
         case .step(let i):
-            title(Self.steps[i].title)
+            let step = Self.steps[i]
+            title(step.title)
+            words(step.words)
+            Text(step.hard ? "\(step.time) Skip this one if you have a heart condition or it doesn’t feel safe." : step.time)
+                .font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
             if i == 2 { BreathingGuide() }
-            VStack(alignment: .leading, spacing: 16) { ForEach(Self.steps[i].words, id: \.self) { words($0) } }
         case .people:
             title("Talk to someone")
             HelpLinesList()
@@ -162,15 +170,14 @@ public struct CalmStepsView: View {
                             .buttonStyle(.npCalm)
                             .keyboardShortcut(.defaultAction)
                     } else {
-                        Button { go(.step(0)) } label: { Text("Start again").frame(maxWidth: .infinity) }.buttonStyle(.npCalm)
+                        Button { go(.howAreYou) } label: { Text("I’m OK for now").frame(maxWidth: .infinity) }.buttonStyle(.npCalm)
                     }
                 }
-                Button("I’m okay for now") { go(.howAreYou) }.buttonStyle(CalmWord())
             case .people: EmptyView()
             case .howAreYou: Button("Not now") { nav.calmOpen = false }.buttonStyle(CalmWord())
             case .stay:
                 Button { go(.step(0)) } label: { Text("Start the steps again").frame(maxWidth: .infinity) }.buttonStyle(.npCalm)
-                Button("I’m okay for now") { nav.calmOpen = false }.buttonStyle(CalmWord())
+                Button("I’m OK for now") { nav.calmOpen = false }.buttonStyle(CalmWord())
             }
         }
         .padding(.horizontal, 24)

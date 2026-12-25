@@ -102,7 +102,7 @@ public struct CheckInWidgetView: View {
             }
             .frame(maxWidth: size == .medium ? 160 : .infinity)
         }
-        .npTheme(theme)
+        .npThemeOverride(theme)
     }
 
     /// Pal and how it is; the next anchor under it.
@@ -185,7 +185,7 @@ public struct NextAnchorWidgetView: View {
                 later.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .npTheme(theme)
+        .npThemeOverride(theme)
     }
 
     @ViewBuilder private var next: some View {
@@ -279,7 +279,7 @@ public struct ReadingWidgetView: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .npTheme(theme)
+        .npThemeOverride(theme)
     }
 
     /// The title stands on a drawn cover: on a locked device only its shape is left.

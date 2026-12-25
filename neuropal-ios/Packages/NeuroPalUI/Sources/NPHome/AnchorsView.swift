@@ -42,21 +42,24 @@ struct AnchorsView: View {
             .overlay(alignment: .bottom) { NPUndoBar(undo) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                SheetTitle("Anchors")
+                NPBarTitle("Anchors")
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add an anchor", systemImage: "plus") { editing = .anchor(nil) }.keyboardShortcut("n", modifiers: .command)
                 }
             }
             .sheet(item: $editing) { which in
-                if case .anchor(let a) = which { AnchorFormView(anchor: a).npTheme(theme) }
+                if case .anchor(let a) = which { AnchorFormView(anchor: a, deleted: offerUndo).npTheme(theme) }
             }
             .onAppear { day.refreshAnchorReminders() }
         }
     }
 
     private func remove(_ a: DayAnchor) {
-        guard let gone = day.removeAnchor(a.id) else { return }
+        if let gone = day.removeAnchor(a.id) { offerUndo(gone) }
+    }
+
+    private func offerUndo(_ gone: DayAnchor) {
         undo.deleted("Deleted “\(PalLogic.shorten(gone.title, 28))”.") { day.restoreAnchor(gone) }
     }
 }
@@ -167,14 +170,17 @@ struct AnchorFormView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let original: DayAnchor?
+    private let deleted: (DayAnchor) -> Void
     @State private var draft: AnchorDraft
     @State private var time: Date
     @State private var rings = true
     @State private var leaving = false
     @FocusState private var titleFocused: Bool
 
-    init(anchor: DayAnchor?) {
+    /// `deleted`: whoever opened the form offers Undo.
+    init(anchor: DayAnchor?, deleted: @escaping (DayAnchor) -> Void) {
         original = anchor
+        self.deleted = deleted
         // A new one starts at the next full hour.
         let draft = anchor.map(AnchorDraft.init) ?? AnchorDraft(hour: (Calendar.current.component(.hour, from: Date()) + 1) % 24)
         _draft = State(initialValue: draft)
@@ -192,41 +198,47 @@ struct AnchorFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("What is it?", text: $draft.title).focused($titleFocused).submitLabel(.done).frame(minHeight: 32)
-                    TextField("Anything to remember", text: $draft.subtitle, axis: .vertical).frame(minHeight: 32)
-                }
-                Section {
-                    DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-                    Picker("Give or take", selection: $draft.flexMinutes) {
-                        ForEach(choices, id: \.self) { m in Text(m == 0 ? "On time" : DayWords.window(m).capitalizedFirst).tag(m) }
-                    }
-                    Picker("Kind", selection: $draft.category) {
-                        ForEach(AnchorCategory.all) { Label($0.label, systemImage: $0.symbol).tag($0.id) }
-                    }
-                }
-                Section {
-                    Toggle("Remind me", isOn: $rings).npToggleTint()
-                    if rings { RemindersOffNote() }
-                }
-                if let original {
+                Group {
                     Section {
-                        Button("Delete this anchor", role: .destructive) {
-                            day.removeAnchor(original.id)
-                            dismiss()
+                        TextField("What is it?", text: $draft.title, prompt: theme.prompt("What is it?"))
+                            .focused($titleFocused)
+                            .submitLabel(.done)
+                            .frame(minHeight: 32)
+                        TextField("Anything to remember", text: $draft.subtitle, prompt: theme.prompt("Anything to remember"), axis: .vertical)
+                            .frame(minHeight: 32)
+                    }
+                    Section {
+                        DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
+                        Picker("Give or take", selection: $draft.flexMinutes) {
+                            ForEach(choices, id: \.self) { m in Text(m == 0 ? "On time" : DayWords.window(m).capitalizedFirst).tag(m) }
                         }
-                        .foregroundStyle(theme.error)
+                        Picker("Kind", selection: $draft.category) {
+                            ForEach(AnchorCategory.all) { Label($0.label, systemImage: $0.symbol).tag($0.id) }
+                        }
+                    }
+                    Section {
+                        Toggle("Remind me", isOn: $rings).npToggleTint()
+                        if rings { RemindersOffNote() }
+                    }
+                    if let original {
+                        Section {
+                            Button("Delete this anchor", role: .destructive) {
+                                if let gone = day.removeAnchor(original.id) { deleted(gone) }
+                                dismiss()
+                            }
+                            .foregroundStyle(theme.error)
+                        }
                     }
                 }
+                .listRowBackground(theme.surfaceContainer)
             }
             .font(theme.bodyFont)
             .foregroundStyle(theme.onSurface)
-            .listRowBackground(theme.surfaceContainer)
             .scrollContentBackground(.hidden)
             .background(NPBackground())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                SheetTitle(original == nil ? "New anchor" : "Change anchor")
+                NPBarTitle(original == nil ? "New anchor" : "Change anchor")
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { if changed { leaving = true } else { dismiss() } }
                 }
@@ -262,4 +274,4 @@ private extension String {
 
 #Preview("Anchors") { HomePreview(theme: .classic) { AnchorsView() } }
 
-#Preview("New anchor") { HomePreview(theme: .signal) { AnchorFormView(anchor: nil) } }
+#Preview("New anchor") { HomePreview(theme: .signal) { AnchorFormView(anchor: nil) { _ in } } }

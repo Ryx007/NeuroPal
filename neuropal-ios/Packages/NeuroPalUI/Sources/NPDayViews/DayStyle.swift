@@ -48,6 +48,49 @@ public enum DayWords {
     }
 }
 
+/// Pal's careful answer to something that sounds like a crisis: his words, the
+/// calming steps, and people to call. Needs no connection.
+public struct CrisisAnswer: View {
+    @Environment(\.npTheme) private var theme
+    @Environment(AppNavigator.self) private var nav
+    private let text: String
+
+    public init(_ text: String = PalLogic.crisisReply) { self.text = text }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(text).font(theme.bodyFont).foregroundStyle(theme.onSurface)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(theme.appearance.pal.name): \(text)")
+            Button { nav.open(.calm) } label: { NPButtonLabel("Open the calming steps", systemImage: "leaf") }
+                .buttonStyle(.npCalm)
+            HelpLinesList()
+        }
+        .frame(maxWidth: 560, alignment: .leading)
+    }
+}
+
+/// One quiet line where something the person wrote sounded like it was about
+/// themselves: the calming steps, and someone to call. Nothing is sent.
+public struct CalmLine: View {
+    @Environment(AppNavigator.self) private var nav
+    @Environment(\.openURL) private var openURL
+
+    public init() {}
+
+    public var body: some View {
+        NPFlowLayout(spacing: 12, lineSpacing: 8) {
+            Button { nav.open(.calm) } label: { NPButtonLabel("Calming steps", systemImage: "leaf") }.buttonStyle(.npCalm)
+            ForEach(HelpLines.all) { line in
+                Button { if let url = line.url { openURL(url) } } label: { NPButtonLabel("Call \(line.number)", systemImage: "phone") }
+                    .buttonStyle(.npSecondary)
+                    .accessibilityLabel("Call \(line.name), \(line.number)")
+            }
+        }
+    }
+}
+
 /// The people to call, each a button that calls. Works without a connection.
 public struct HelpLinesList: View {
     @Environment(\.npTheme) private var theme

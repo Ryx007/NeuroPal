@@ -301,7 +301,7 @@ public enum PalLogic {
                                     taskID: t.id, anchorID: nil))
         }
 
-        switch day.state {
+        switch day.currentCheckIn(now: now, calendar: calendar)?.state {
         case .red:
             add(Suggestion(id: "calm", title: "Take a 2-minute reset",
                            why: "You said you’re overwhelmed. Body first; everything else can wait.", action: .calm))
@@ -550,7 +550,7 @@ public enum PalLogic {
         let c = calendar.dateComponents([.hour, .minute], from: now)
         let pending = upcomingAnchor(day, now: now, window: 24 * 60, calendar: calendar)
         return PalChatContext(
-            state: day.state?.rawValue,
+            state: day.currentCheckIn(now: now, calendar: calendar)?.state.rawValue,
             localTime: String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0),
             nextAnchor: pending.map { .init(title: String($0.anchor.title.prefix(80)), at: $0.anchor.clock, inMinutes: $0.minutes) },
             minimumDay: day.openTasks(now: now, calendar: calendar).prefix(8).map { String($0.title.prefix(80)) },
