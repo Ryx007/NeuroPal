@@ -148,6 +148,13 @@ ports beside the others). Don't keep a second copy anywhere. Its rules, each of 
 - Only a move by the person or the voice in this app is sent, never the place just loaded, and never because the app went to the background.
 - On coming back to the front, ask again: a newer place from another device wins, with the chip **Back to page …** for the old one.
 - Saved on the device at once, on the server after 1.5 s of quiet and on leaving; without a connection, when it is back.
+- `heard` is the stamp of the server's place this device last heard of; it is kept with the place, and so is whether the server ever got
+  it (`unsent`). When the place here is the newer one but the server's is one this device never heard of, the person read on elsewhere
+  meanwhile: this place stays, and that one is a tap away (**Back to page …**; not when it is on the same page or the next).
+- Nothing is sent before the server has said what it knows, also after a send that failed: ask again first.
+- A place whose document is closed goes when there is a connection. The app asks for the server's first: when `placeMayGo` says no
+  (read elsewhere, unseen here) it waits until the document is opened. A document the server doesn't know (404) is forgotten; one the
+  server refuses doesn't hold up the others; no connection or an ended session stops the round.
 
 `GET /documents/:id/progress` → `{progress, lastWordIndex, lastPage, timeSpentSec, positionAt, lastOpenedAt, completedAt}`
 `PATCH /documents/:id/progress {progress, lastWordIndex, lastPage, timeSpentSec, at}` → the stored session. `at` is when the person was
@@ -161,7 +168,7 @@ and returns the whole list: `{items, now}`. One item: `{id, kind: "highlight"|"b
 createdAt, updatedAt, deletedAt}`, stamps like `2026-12-24T21:00:00.000Z`. Ids are made on the device (UUID). Merging is by id, the
 newest `updatedAt` wins, a deletion wins a tie (`mergeAnnotations`); merge the answer with the list on the device, don't replace it.
 Highlights never overlap: a new one over old ones joins them and keeps their notes (`addHighlight`). When a document was processed again,
-`reanchor` finds the words' new place.
+`reanchor` finds the words' new place. A note is saved while it is being written (every 0.8 s, and when the app or tab goes away).
 
 **The document.** `GET /documents` → a list without contents or page maps: `{_id, title, subtitle, type, status, progress (of preparing),
 ingestStage, ingestError, pageCount, wordCount, meta: {authors}, readingProgress, lastReadAt, finishedAt, hasCover, ingestFinishedAt, createdAt}`.
@@ -176,6 +183,12 @@ a typographic cover from the title in the skin's colours). Both take the header 
 `POST /documents/:id/recap {chapter, word}` → `{where, points: [], terms: [{term, meaning}]}`; 422 when there is too little before the place.
 
 **Offline copies.** Opening a document saves its text (or EPUB chapters) on the device: the last 20 documents, up to 200 MB, oldest first out. Never on a shared browser when the person says so (Settings → Keep documents on this device).
+
+**Whose they are.** What is kept belongs to one account of one server; another one never sees it, and it is never sent for another.
+Signing out or deleting the account removes all of it. When the *server* ends the session (it ran out, the password was changed
+elsewhere), what the server has too goes (texts, covers, the library list); what may exist only here waits unseen for the same account:
+places and marks, flashcards, the talk with Pal. In a browser without "Keep me signed in" everything lives in the tab and goes with it,
+after an attempt to send it; signing out sends first, and asks before something unsent is lost.
 
 ## 7. Speed
 

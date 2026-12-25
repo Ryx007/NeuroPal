@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The Android apps on an emulator, the way a person uses them: sign in, open a
 paper and a book, turn pages, listen with the screen off, select words, turn the
-phone, go offline, come back after the app was closed. Pictures of every step.
+phone, go offline, come back after the app was closed, land in another time zone.
+Pictures of every step.
 
     android-try.py <expo|flutter> <app.apk> <output folder>
 
@@ -17,6 +18,8 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 WHICH, APK, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 APP = {"expo": "io.neuropal.app", "flutter": "io.neuropal.flutter"}[WHICH]
@@ -204,6 +207,19 @@ def playing():
     media = shell("dumpsys media_session")
     part = media[media.find(APP) :][:2500] if APP in media else ""
     return bool(re.search(r"state=(?:PLAYING|3\b)", part)), "isForeground=true" in shell(f"dumpsys activity services {APP}")
+
+
+ALARM = re.compile(rf"Alarm\{{\w+ type \d+ origWhen (\d+) whenElapsed -?\d+ {re.escape(APP)}\}}(.*?)(?=Alarm\{{|\Z)", re.S)
+
+
+def alarm_times(zone, dump=None):
+    """When the app's alarms ring, by a clock in that time zone: ["08:15", …]."""
+    text = shell("dumpsys alarm")
+    if dump:
+        with open(f"{OUT}/{dump}.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(m.group(0)[:600] for m in ALARM.finditer(text)))
+    moments = [int(ms) for ms, about in ALARM.findall(text) if "notifications" in about[:300]]
+    return sorted({datetime.fromtimestamp(ms / 1000, ZoneInfo(zone)).strftime("%H:%M") for ms in moments})
 
 
 def step(name):
@@ -404,6 +420,41 @@ def _():
         if tap(label, 15):
             time.sleep(2)
             shot(name)
+
+
+@step("another time zone, with the app closed: alarms ring by the clock of the new place")
+def _():
+    if WHICH != "expo":  # the Flutter app has no alarms
+        return
+    home = shell("getprop persist.sys.timezone").strip() or "GMT"
+    away = "Asia/Kolkata"
+    before = alarm_times(home, "alarms-before")
+    if not before:
+        return fault("no alarms are set, though the day has anchors")
+    shell("input keyevent 3")  # to the home screen, then ended the way Android ends an app it needs the memory of
+    for _ in range(6):
+        time.sleep(3)
+        shell(f"am kill {APP}")
+        if not shell(f"pidof {APP}").strip():
+            break
+    else:
+        say("  (the app is still running)")
+    try:
+        shell(f"cmd alarm set-timezone {away}")
+        end, after = time.time() + 40, []
+        while after != before and time.time() < end:
+            time.sleep(3)
+            after = alarm_times(away, "alarms-after")
+        ok(f"alarms at {', '.join(before)}, there as here") if after == before else fault(f"alarms at {before} ring at {after} after a flight")
+        start()
+        find(r"home\b.*", 40)
+        time.sleep(4)
+        shot("26-another-time-zone")
+        opened = alarm_times(away)
+        if opened != before:
+            fault(f"once the app is open they ring at {opened}")
+    finally:
+        shell(f"cmd alarm set-timezone {home}")
 
 
 logcat.terminate()
