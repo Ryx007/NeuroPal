@@ -186,7 +186,7 @@ struct ReaderView: View {
         guard DebugLaunch.mock else { return }
         if let json = ReaderLaunch.settings, let s = try? JSONDecoder().decode(ReaderSettings.self, from: Data(json.utf8)) { session.store.settings = s }
         Task {
-            for _ in 0..<100 where session.view == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<600 where session.view == nil { try? await Task.sleep(for: .milliseconds(50)) } // these machines are slow
             if ReaderLaunch.readAloud { session.listen() }
             await session.launch(ReaderLaunch.show)
         }
@@ -236,6 +236,7 @@ extension ReaderSession {
         case "yellow", "green", "blue", "pink": highlightSelection(HighlightColour(rawValue: step)!)
         default:
             #if DEBUG
+            if step == "probe" { await page.probe(); return } // TEMP-PROBE
             // "tap:180,300", "hold:60,300,200,330": a finger on the page, at points of the screen.
             let parts = step.split(separator: ":")
             let numbers = parts.last?.split(separator: ",").compactMap { Double($0) } ?? []

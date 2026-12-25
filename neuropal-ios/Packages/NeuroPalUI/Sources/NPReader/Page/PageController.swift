@@ -42,7 +42,7 @@ final class PageController: NSObject {
         scroll.contentInsetAdjustmentBehavior = .never
         #if DEBUG
         webView.isInspectable = true
-        webView.configuration.userContentController.addUserScript(WKUserScript(source: Self.finger, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        webView.configuration.userContentController.addUserScript(WKUserScript(source: Self.probe + Self.finger, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         #endif
         load()
     }
@@ -67,6 +67,55 @@ final class PageController: NSObject {
         try? await Task.sleep(for: .milliseconds(1000))
     }
 
+    // TEMP-PROBE
+    func probe() async {
+        _ = try? await webView.callAsyncJavaScript("npFinger({ probe: true })", arguments: [:], in: nil, contentWorld: .page)
+        try? await Task.sleep(for: .seconds(3))
+    }
+
+    private static let probe = """
+    async function PROBE(wait) {
+      const from = [...document.querySelectorAll("p")].find((x) => x.querySelector("[data-np-atom]") && /\\w+ \\w+ $/.test(x.firstChild.data || ""));
+      const colours = ["#e00", "#0a0", "#25f", "#c70", "#a0a", "#088"];
+      const css = document.createElement("style");
+      css.textContent = colours.map((c, k) => `::highlight(t${k}){background-color:${c};color:#fff}`).join("");
+      document.head.appendChild(css);
+      const box = document.createElement("div");
+      const lines = colours.map((_, k) => {
+        const c = from.cloneNode(true);
+        c.firstChild.data = `${k} correlation function `;
+        const atom = c.querySelector("[data-np-atom]");
+        while (atom.nextSibling) atom.nextSibling.remove();
+        c.style.margin = "0 0 8px";
+        box.appendChild(c);
+        return c.firstChild;
+      });
+      document.body.prepend(box);
+      const frame = async () => { await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); await wait(120); };
+      const word = (t, i) => { const m = [...t.data.matchAll(/\\S+/g)][i]; const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); return r; };
+      const h = lines.map((t, k) => { const x = new Highlight(word(t, 1)); x.priority = 4; CSS.highlights.set("t" + k, x); return x; });
+      await frame();
+      box.style.display = "none"; await frame(); box.style.display = ""; await frame(); // all of it painted, lit
+      const hidden = new Highlight(), known = new Highlight();
+      CSS.highlights.set("np-none", known);
+      const around = (b) => { const r = document.createRange(); r.selectNode(b); return r; };
+      const edge = (b) => { const r = document.createRange(); r.setStartBefore(b); r.setEnd(b, 0); return r; };
+      const again = [
+        () => {},
+        (b) => { hidden.add(around(b)); hidden.clear(); },
+        (b) => { hidden.add(edge(b)); hidden.clear(); },
+        (b) => { known.add(around(b)); known.clear(); },
+        (b) => { b.style.backgroundColor = b.style.backgroundColor ? "" : "rgba(0,0,0,0.004)"; },
+        (b) => { const r = around(b); hidden.add(r); hidden.delete(r); },
+      ];
+      for (const step of [2, -1]) {
+        lines.forEach((t, k) => { h[k].clear(); if (step > 0) h[k].add(word(t, step)); again[k](t.parentElement); });
+        await frame();
+      }
+    }
+
+    """
+
     /// In the page and in every chapter: the page passes the finger on to the chapter that is showing.
     private static let finger = """
     if (window === window.top) {
@@ -75,6 +124,7 @@ final class PageController: NSObject {
       const m = e.data && e.data.npFinger;
       if (!m) return;
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      if (m.probe) return PROBE(wait);
       const send = (type, x, y) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent(type,
         { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y }));
       const at = m.at;

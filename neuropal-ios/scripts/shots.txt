@@ -61,8 +61,10 @@
 36-select        | iphone      | light | large | 7 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,440,250,472" -NPSkin classic -NPClassicTheme light
 36-select-ipad   | ipad        | light | large | 7 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:100,469,400,501" -NPSkin classic -NPClassicTheme light
 36-select-top    | iphone      | dark  | large | 7 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,70,250,102"
-37-mark          | iphone      | dark  | large | 7 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,440,250,472 green tap:120,441"
+37-mark          | iphone      | dark  | large | 9 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,440,250,472 green tap:120,441"
 38-display       | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow display
+p1-bars          | ipad        | dark  | large | 9 | -NPMock 1 -NPScreen reader -NPReaderShow probe
+p2-bars          | ipad        | light | large | 9 | -NPMock 1 -NPScreen reader -NPReaderShow probe -NPSkin classic -NPClassicTheme light
 39-listening     | iphone,ipad | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1
 40-voice         | iphone      | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1 -NPReaderShow voice
 41-search        | iphone,ipad | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow search -NPSearch "the whole point"
