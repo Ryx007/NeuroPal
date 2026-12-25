@@ -12,9 +12,11 @@ on:
       - "neuropal-flutter/**"
       - ".github/workflows/android.yml"
 
+# A run that has started finishes: its trial on the emulator is worth more than
+# the minutes. Of those waiting only the newest stays.
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
