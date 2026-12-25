@@ -13,7 +13,6 @@ export function readerSettings(state = appStore.getState()) {
 }
 
 export const changeSettings = (patch) => appStore.dispatch(setReader({ settings: normalizeReaderSettings({ ...readerSettings(), ...patch }) }));
-export const resetSettings = () => changeSettings(READER_DEFAULTS);
 
 // ---- the type the page is set in ---------------------------------------------------
 
