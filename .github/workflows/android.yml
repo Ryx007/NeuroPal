@@ -18,6 +18,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   expo:
@@ -64,6 +65,18 @@ jobs:
           name: NeuroPal-android
           path: neuropal-expo-app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+      # The same app for the emulator: its processor, and a server on the runner.
+      - name: Build for the trial
+        working-directory: neuropal-expo-app/android
+        env:
+          EXPO_PUBLIC_API_BASE_URL: http://10.0.2.2:4400
+          NODE_ENV: production
+        run: ./gradlew assembleRelease --build-cache --no-daemon --console=plain -PreactNativeArchitectures=x86_64 > ../trial.log 2>&1 || { tail -60 ../trial.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-expo
+          path: neuropal-expo-app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
 
   flutter:
     name: NeuroPal F (Flutter)
@@ -96,3 +109,14 @@ jobs:
           name: NeuroPal-F-android
           path: neuropal-flutter/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
+      # The same app for the emulator: its processor, and a server on the runner.
+      - run: flutter build apk --release --target-platform android-x64 --dart-define=NEUROPAL_SERVER=http://10.0.2.2:4400
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-flutter
+          path: neuropal-flutter/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
+
+  try:
+    needs: [expo, flutter]
+    uses: ./.github/workflows/android-try.yml
