@@ -2,6 +2,7 @@
 // drawn covers, MathML, note numbers, hidden text, dark boxes; and books that
 // try to be something else.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after as teardown, before, describe, test } from "node:test";
 
@@ -12,6 +13,8 @@ const { chapterWords } = createRequire(import.meta.url)("../../../neuropal-backe
 let net;
 before(async () => (net = await servers()));
 teardown(() => net.close());
+
+const CASES = JSON.parse(readFileSync(new URL("../fixtures/epub-cases.json", import.meta.url), "utf8"));
 
 const REAL = `<h1>Chapter one</h1><p>Caf&eacute;&nbsp;light &amp; un<em>likely</em> events<sup><a href="#n1">3</a></sup>.</p>
 <p><a id="p12"/>After an anchor <span/>and <b/>empty tags.<br/>New line</p>
@@ -42,6 +45,19 @@ for (const name of BROWSERS) {
       const quiet = q.ranges.flatMap(([a, b]) => t.words.slice(a, b + 1));
       assert.deepEqual(quiet, ["3", "Hidden", "words", "here", "note"]);
       assert.deepEqual(page.faults, []);
+      await page.context().close();
+    });
+
+    test("the count without a page (src/epub-words.js) is the page's own", async () => {
+      const page = await fresh();
+      await read(page, CASES.map((c) => ({ ...epubChapter(net.apiUrl, ""), xhtml: c.xhtml })));
+      for (const [i, c] of CASES.entries()) {
+        await say(page, { type: "go", chapter: i, word: 0 });
+        await page.waitForFunction((k) => window.view.frames.get(k)?.ready && window.view.current === k, i, { timeout: 5000 });
+        const t = (await eventsOf(page, "tokens")).find((e) => e.chapter === i);
+        const q = (await eventsOf(page, "quiet")).find((e) => e.chapter === i);
+        assert.deepEqual({ words: t.words, kinds: t.kinds, pids: t.pids, glue: t.glue, quiet: q ? q.ranges : [] }, c.want, c.name);
+      }
       await page.context().close();
     });
 
