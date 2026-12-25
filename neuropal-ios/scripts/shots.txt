@@ -44,6 +44,8 @@
 21-home-large    | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen home
 21-signin-large  | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPSignedOut 1
 21-pal-large     | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen pal -NPSkin signal -NPStill 1
+21-pal-sit-large | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen pal -NPPalTool sit -NPSitMinutes 25 -NPSitReminder off -NPSkin signal -NPStill 1
+21-pal-dump-large | iphone     | light | accessibility-extra-large | 4 | -NPMock 1 -NPScreen pal -NPPalTool dump -NPPalDump 1 -NPCheckIn green
 21-calm-large    | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen calm
 21-settings-large | iphone     | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen settings
 31-home-lying    | ipad        | dark  | large | 6 | -NPMock 1 -NPScreen home -NPLandscape 1

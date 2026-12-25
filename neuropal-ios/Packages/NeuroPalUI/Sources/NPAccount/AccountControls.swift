@@ -35,9 +35,9 @@ struct LabeledField<Focus: Hashable>: View {
                 .onSubmit(onSubmit)
                 .padding(.trailing, secure ? 40 : 0)
                 .npField(invalid: problem != nil)
-                .overlay(alignment: .trailing) { if secure { eye } }
                 .accessibilityLabel(label)
                 .accessibilityHint(problem ?? rule ?? "")
+                .overlay(alignment: .trailing) { if secure { eye } } // after the label: the eye has its own
             if let line = problem ?? rule {
                 Text(line).font(theme.secondLine).foregroundStyle(problem == nil ? theme.onSurfaceVariant : theme.error)
                     .fixedSize(horizontal: false, vertical: true)

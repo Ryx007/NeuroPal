@@ -224,14 +224,15 @@ public struct NPRoundButton: View {
     }
 
     public var body: some View {
+        let loud = filled && isEnabled // until there is something to send, its symbol still reads
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(filled ? theme.accentInk : theme.selectedInk)
+                .foregroundStyle(loud ? theme.accentInk : theme.selectedInk)
                 .frame(width: 48, height: 48)
-                .background(Circle().fill(filled ? theme.accentFill : theme.selected))
+                .background(Circle().fill(loud ? theme.accentFill : theme.selected))
                 .contentShape(Circle())
-                .opacity(isEnabled ? 1 : 0.45)
+                .opacity(isEnabled ? 1 : 0.6)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -468,25 +469,62 @@ public extension NPTheme {
     func prompt(_ text: String) -> Text { Text(text).foregroundStyle(onSurfaceVariant) }
 }
 
+/// A field to write in. VoiceOver says its name also when there are words in
+/// it. With `lines` it grows with them (Return is then `npReturn`).
+public struct NPField: View {
+    @Environment(\.npTheme) private var theme
+    private let name: String
+    @Binding private var text: String
+    private let prompt: String
+    private let lines: ClosedRange<Int>?
+
+    public init(_ name: String, text: Binding<String>, prompt: String, lines: ClosedRange<Int>? = nil) {
+        self.name = name
+        _text = text
+        self.prompt = prompt
+        self.lines = lines
+    }
+
+    public var body: some View {
+        TextField(name, text: $text, prompt: theme.prompt(prompt), axis: lines == nil ? .horizontal : .vertical)
+            .lineLimit(lines ?? 1...1)
+            .npField()
+            .accessibilityLabel(name)
+    }
+}
+
 public extension View {
     /// A text field in the skin's shape; `invalid` marks its edge (the words
     /// about it stand under the field).
     func npField(invalid: Bool = false) -> some View { modifier(NPFieldModifier(invalid: invalid)) }
+
+    /// A field that grows (`axis: .vertical`) takes Return as a new line. With
+    /// this, Return after the last word does `action` instead.
+    func npReturn(in text: Binding<String>, perform action: @escaping () -> Void) -> some View {
+        onChange(of: text.wrappedValue) { old, new in
+            guard new == old + "\n" else { return }
+            text.wrappedValue = old
+            action()
+        }
+    }
 }
 
 private struct NPFieldModifier: ViewModifier {
     @Environment(\.npTheme) private var theme
     let invalid: Bool
+    @FocusState private var typing: Bool
 
     func body(content: Content) -> some View {
         let shape = theme.controlShape
         content
+            .focused($typing)
             .font(theme.bodyFont)
             .foregroundStyle(theme.onSurface)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(minHeight: 50)
-            .background(shape.fill(theme.surfaceLow))
+            // The whole box takes the tap, not only the line of text in it.
+            .background { shape.fill(theme.surfaceLow).onTapGesture { typing = true }.accessibilityHidden(true) }
             .overlay(shape.strokeBorder(invalid ? theme.error : theme.outline, lineWidth: invalid ? 2 : 1))
     }
 }

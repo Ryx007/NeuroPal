@@ -22,13 +22,15 @@ private struct SitPicker: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(DayStore.self) private var day
     @State private var label = ""
+    @FocusState private var writing: Bool
 
     var body: some View {
         let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 16) {
-            TextField("What you’re working on, optional", text: $label, prompt: theme.prompt("What are you working on? (optional)"))
-                .npField()
+            NPField("What you’re working on, optional", text: $label, prompt: "What are you working on? (optional)", lines: 1...3)
+                .focused($writing)
                 .submitLabel(.done)
+                .npReturn(in: $label) { writing = false }
                 .onChange(of: label) { _, t in if t.count > 120 { label = String(t.prefix(120)) } }
             row {
                 ForEach(PalLogic.sitLengths, id: \.self) { m in
@@ -147,9 +149,7 @@ private struct SitEnded: View {
                 let done = day.day.isDone(task)
                 NPChip(task.title, selected: done, symbol: "circle", accessibilityLabel: "Done: \(task.title)") { day.toggleTask(task.id) }
             }
-            TextField("What did you do?", text: $note, prompt: theme.prompt("What did you do?"), axis: .vertical)
-                .lineLimit(3...6)
-                .npField()
+            NPField("What did you do?", text: $note, prompt: "What did you do?", lines: 3...6)
                 .onChange(of: note) { _, t in if t.count > 500 { note = String(t.prefix(500)) } }
             NPFlowLayout(spacing: 16, lineSpacing: 8) {
                 Button("Save") {

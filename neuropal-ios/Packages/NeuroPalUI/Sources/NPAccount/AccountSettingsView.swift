@@ -46,13 +46,12 @@ public struct AccountSettingsView: View {
                     .onAppear { Announce.say(said) }
             }
             if hasAccount {
-                Button("Delete account") { deleting = true }
-                    .font(theme.bodyFont)
-                    .foregroundStyle(theme.onSurfaceVariant)
-                    .frame(minHeight: 48)
-                    .buttonStyle(.npRow)
-                    .disabled(busy)
-                    .padding(.top, 24)
+                Button { deleting = true } label: {
+                    Text("Delete account").font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant).frame(minHeight: 48)
+                }
+                .buttonStyle(.npRow)
+                .disabled(busy)
+                .padding(.top, 24)
             }
         }
         .onAppear {

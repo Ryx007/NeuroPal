@@ -204,9 +204,11 @@ struct AnchorFormView: View {
                     Section {
                         TextField("What is it?", text: $draft.title, prompt: theme.prompt("What is it?"))
                             .focused($titleFocused)
+                            .accessibilityLabel("What is it?")
                             .submitLabel(.done)
                             .frame(minHeight: 32)
                         TextField("Anything to remember", text: $draft.subtitle, prompt: theme.prompt("Anything to remember"), axis: .vertical)
+                            .accessibilityLabel("Anything to remember")
                             .frame(minHeight: 32)
                     }
                     Section {

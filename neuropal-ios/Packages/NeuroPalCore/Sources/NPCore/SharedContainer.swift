@@ -23,11 +23,6 @@ public enum SharedContainer {
         return support
     }
 
-    /// True when the App Group is available (widgets can read what the app writes).
-    public static var isShared: Bool {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
-    }
-
     public static func url(_ name: String) -> URL { directory.appending(path: name) }
 
     public static func read<T: Decodable>(_ type: T.Type, from name: String) -> T? {

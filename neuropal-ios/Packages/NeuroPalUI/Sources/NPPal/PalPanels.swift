@@ -119,11 +119,10 @@ struct BreakdownPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField("The task", text: $model.task, prompt: theme.prompt("Write the intro of my thesis"))
-                .npField()
+            NPField("The task", text: $model.task, prompt: "Write the intro of my thesis", lines: 1...4)
                 .focused($focused)
                 .submitLabel(.go)
-                .onSubmit(run)
+                .npReturn(in: $model.task, perform: run)
                 .onChange(of: model.task) { _, t in
                     // The server counts UTF-16 units (an emoji is two).
                     if t.utf16.count > PalLogic.taskMaxChars { model.task = PalLogic.capUTF16(t, PalLogic.taskMaxChars) }
@@ -247,13 +246,10 @@ struct DumpPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("New line for the brain dump", text: $draft, prompt: theme.prompt("A thought, a worry, a to-do"), axis: .vertical)
-                    .lineLimit(1...6)
-                    .npField()
+                NPField("New line for the brain dump", text: $draft, prompt: "A thought, a worry, a to-do", lines: 1...6)
                     .focused($focused)
                     .submitLabel(.done)
-                    // A field that grows takes Return as a new line; here Return means done.
-                    .onChange(of: draft) { old, new in if new == old + "\n" { add() } }
+                    .npReturn(in: $draft, perform: add)
                 NPRoundButton("plus", label: "Save", filled: true, action: add)
                     .disabled(draft.allSatisfy(\.isWhitespace))
             }

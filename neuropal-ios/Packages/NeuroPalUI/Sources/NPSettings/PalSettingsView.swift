@@ -23,8 +23,7 @@ struct PalSettingsView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Name").font(theme.rowTitle).foregroundStyle(theme.onSurface).accessibilityHidden(true)
-                TextField("Name, up to 14 letters", text: $name, prompt: theme.prompt("Pal"))
-                    .npField()
+                NPField("Name, up to 14 letters", text: $name, prompt: "Pal")
                     .focused($naming)
                     .submitLabel(.done)
                     .textInputAutocapitalization(.words)
