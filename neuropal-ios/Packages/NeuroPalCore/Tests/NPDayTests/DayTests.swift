@@ -694,6 +694,38 @@ private final class FakeReminders: SitReminderScheduling {
     #expect(again.chat.isEmpty && !FileManager.default.fileExists(atPath: chatURL.path))
 }
 
+/// Deleting the account with the real session: what the app does in
+/// `onSessionEnd` and `onAccountDeleted`.
+@MainActor
+@Test func deletingTheAccountLeavesNothingOfTheDay() async throws {
+    let (dayURL, chatURL) = (tempURL(), tempURL("pal-chat.json"))
+    let host = URL(string: "https://mock.neuropal.invalid")!
+    let store = DayStore(day: .starter, fileURL: dayURL, chatURL: chatURL)
+    let keys = MemorySessionStore(StoredSession(host: AppSession.origin(host), token: "mock-token"))
+    let session = AppSession(host: host, store: keys, makeAPI: { MockNeuroPalAPI(host: $0, latency: .zero) })
+    var ends: [String] = []
+    session.onSessionEnd = { ends.append("session"); store.clearChat() }
+    session.onAccountDeleted = { ends.append("account"); store.startOver() }
+    await session.boot()
+    store.checkIn(.red)
+    store.addDump("Something private")
+    store.appendChat(PalChatLine(role: .user, text: "Hello"))
+    try Data("{".utf8).write(to: DayFile.asideURL(dayURL))
+    let asked = store.chatPlace
+
+    await #expect(throws: APIError.forbidden("the password is not right")) { try await session.deleteAccount(password: "wrong-password") }
+    #expect(session.phase == .signedIn && ends.isEmpty && store.day.dump.count == 1, "nothing has changed")
+
+    try await session.deleteAccount(password: "right")
+
+    #expect(session.phase == .signedOut && ends == ["session", "account"])
+    #expect(keys.load(host: host) == nil)
+    #expect(store.day == .starter && DayFile.load(from: dayURL) == .starter)
+    #expect(!FileManager.default.fileExists(atPath: DayFile.asideURL(dayURL).path))
+    #expect(!FileManager.default.fileExists(atPath: chatURL.path))
+    #expect(!store.appendChat(PalChatLine(role: .pal, text: "late"), at: asked))
+}
+
 #if !os(Linux)
 @MainActor
 @Test func theChatStaysOutOfBackupsTheDayDoesNot() throws {

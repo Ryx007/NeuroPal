@@ -23,6 +23,9 @@ public protocol NeuroPalAPI: AnyObject, Sendable {
     func logoutEverywhere() async throws
     /// Returns the new session token (every other session ends).
     func changePassword(current: String, new: String) async throws -> String
+    /// The account and everything in it goes, at once and for good. A wrong
+    /// password is `.forbidden`.
+    func deleteAccount(password: String) async throws
     /// nil = never saved on the server.
     func appearance() async throws -> JSONValue?
     /// Throws `APIError.staleAppearance(stored)` when the server holds a newer copy.
@@ -85,6 +88,7 @@ public extension NeuroPalAPI {
     // A server without these routes (and the tests' stand-ins).
     func uploadParts(fileURL: URL, title: String?) throws -> (request: URLRequest, body: URL)? { nil }
     func reingestDocument(id: String) async throws { throw APIError.notFound }
+    func deleteAccount(password: String) async throws { throw APIError.notFound }
     func syncAnnotations(documentID: String, _ items: [ReadingAnnotation]) async throws -> [ReadingAnnotation] { throw APIError.notFound }
     func study(documentID: String, _ request: StudyRequest) async throws -> QueryAnswer { throw APIError.notFound }
     func flashcards(documentID: String, count: Int) async throws -> [StudyDeck.Card] { throw APIError.notFound }
@@ -120,7 +124,7 @@ public enum APIError: Error, Equatable, Sendable, LocalizedError {
         case .forbidden(let m): return m.isEmpty ? "That isn't allowed." : m
         case .notFound: return "Not found."
         case .staleAppearance: return "Your look changed on another device."
-        case .rateLimited(let s): return s.map { "Too many tries — wait \($0) s." } ?? "Too many tries — wait a moment."
+        case .rateLimited(let s): return s.map { "Too many tries. Wait \($0) seconds." } ?? "Too many tries. Wait a moment."
         case .server(_, let m): return m.isEmpty ? "Something went wrong on the server." : m
         case .decoding: return "The server sent something unexpected."
         }

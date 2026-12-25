@@ -26,11 +26,10 @@ private struct SitPicker: View {
     var body: some View {
         let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 16) {
-            TextField("What are you working on? (optional)", text: $label)
+            TextField("What you’re working on, optional", text: $label, prompt: theme.prompt("What are you working on? (optional)"))
                 .npField()
                 .submitLabel(.done)
                 .onChange(of: label) { _, t in if t.count > 120 { label = String(t.prefix(120)) } }
-                .accessibilityLabel("What you’re working on, optional")
             row {
                 ForEach(PalLogic.sitLengths, id: \.self) { m in
                     Button { day.startSit(minutes: m, label: label) } label: {
@@ -68,7 +67,7 @@ private struct SitRunning: View {
             let left = sit.leftLabel(at: ctx.date)
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(left.prefix(1).uppercased() + left.dropFirst())
+                    Text(left.capitalizedFirst)
                         .font(theme.font(.displaySemi, size: 34, relativeTo: .largeTitle)).tracking(theme.displayTracking)
                         .foregroundStyle(theme.onSurface)
                     if !sit.label.isEmpty { Text(sit.label).font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant) }
@@ -148,7 +147,7 @@ private struct SitEnded: View {
                 let done = day.day.isDone(task)
                 NPChip(task.title, selected: done, symbol: "circle", accessibilityLabel: "Done: \(task.title)") { day.toggleTask(task.id) }
             }
-            TextField("What did you do?", text: $note, axis: .vertical)
+            TextField("What did you do?", text: $note, prompt: theme.prompt("What did you do?"), axis: .vertical)
                 .lineLimit(3...6)
                 .npField()
                 .onChange(of: note) { _, t in if t.count > 500 { note = String(t.prefix(500)) } }

@@ -8,14 +8,17 @@ import NPTheme
 import SwiftUI
 import UIKit
 
-/// The signed-in app: the system's bar at the bottom of an iPhone, its sidebar
-/// on an iPad. Calm is always the last item; it opens over whatever is there.
-/// Pal's sheet opens from anywhere (`nav.open(.pal(tool))`).
+/// The signed-in app: the system's bar, at the bottom of an iPhone and at the
+/// top of an iPad, or its sidebar where there is room beside the content. Calm
+/// is always the last item; it opens over whatever is there. Pal's sheet opens
+/// from anywhere (`nav.open(.pal(tool))`).
 struct MainView: View {
     @Environment(AppNavigator.self) private var nav
     @Environment(AppSession.self) private var session
     @Environment(ThemeStore.self) private var themeStore
     @Environment(\.npTheme) private var theme
+    /// Room for a sidebar beside the content. (In less it would lie over it.)
+    let wide: Bool
 
     var body: some View {
         @Bindable var nav = nav
@@ -31,7 +34,7 @@ struct MainView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .defaultAdaptableTabBarPlacement(.sidebar)
+        .defaultAdaptableTabBarPlacement(wide ? .sidebar : .tabBar)
         .tint(theme.selectedInk)
         .task(id: session.phase == .offline) {
             // VoiceOver hears it once each time the server is out of reach.

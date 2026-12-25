@@ -13,6 +13,7 @@ struct RootView: View {
     @Environment(ThemeStore.self) private var themeStore
     @Environment(DayStore.self) private var dayStore
     let options: LaunchOptions
+    @State private var width: CGFloat = 0
 
     var body: some View {
         ThemedRoot(store: themeStore) {
@@ -24,11 +25,12 @@ struct RootView: View {
                     case .booting: Connecting()
                     case .signedOut:
                         SignInView(creatingAccount: options.signUp, editingServer: options.serverForm, serverText: options.serverText)
-                    case .signedIn, .offline: MainView()
+                    case .signedIn, .offline: MainView(wide: width >= 1100)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .background(NPBackground())
             .background(CalmHost(open: nav.calmOpen, nav: nav, themeStore: themeStore, dayStore: dayStore).accessibilityHidden(true))
             .focusedSceneValue(\.npNavigator, nav)

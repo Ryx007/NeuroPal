@@ -30,8 +30,6 @@ public final class ThemeStore {
 
     public private(set) var appearance: Appearance
     public private(set) var palette: Palette
-    /// The last sync problem, for a quiet status line (nil = fine).
-    public private(set) var syncProblem: String?
 
     @ObservationIgnored private let persist: Bool
     @ObservationIgnored private var api: (any NeuroPalAPI)?
@@ -117,7 +115,6 @@ public final class ThemeStore {
         do {
             let server = try await api.appearance()
             guard self.api === api else { return } // switched servers meanwhile
-            syncProblem = nil
             if let account { remember(account) }
             if newAccount {
                 if let server, !server.isNull { adopt(server) } else { set(Tokens.normalizeAppearance(.default)) }
@@ -146,7 +143,6 @@ public final class ThemeStore {
             accountPending = false
         } catch {
             // Offline, signed out, an older server without the route: stay local.
-            if case APIError.offline = error { syncProblem = "Offline — your look is saved on this device." }
         }
     }
 
@@ -164,6 +160,12 @@ public final class ThemeStore {
         // signs in next gets their own (someone who never had an account
         // keeps theirs when they make one).
         if wasSyncing || (account != nil && account != Self.endedAccount) { remember(Self.endedAccount) }
+    }
+
+    /// The account was deleted: Pal's name and the arrangement of Home go with it.
+    public func startOver() {
+        forgetServer()
+        apply(.default)
     }
 
     /// The saved look's account after a sign-out.
@@ -199,7 +201,6 @@ public final class ThemeStore {
             let saved = try await api.putAppearance(json)
             conflicts = 0
             unsent = false
-            syncProblem = nil
             // The server clamps a fast clock's stamp. If nothing changed here
             // since, take its stamp so the next pull doesn't push the same look.
             let stored = Tokens.normalizeAppearance(saved)
@@ -221,7 +222,6 @@ public final class ThemeStore {
         } catch {
             // Offline / server trouble: keep the local copy; retry on the next sync.
             unsent = true
-            if case APIError.offline = error { syncProblem = "Offline — your look is saved on this device." }
         }
         inFlight = false
         if pending {

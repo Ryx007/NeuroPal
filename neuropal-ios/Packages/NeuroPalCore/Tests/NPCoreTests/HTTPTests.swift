@@ -225,6 +225,17 @@ struct UnauthorizedTests {
         #expect(api.token == "tok-1")
     }
 
+    @Test func deletingTheAccountNeedsThePassword() async throws {
+        let server = StubServer(always: .json(403, #"{"error":"the password is not right"}"#))
+        let api = server.api(token: "tok-1")
+        let calls = Calls()
+        api.onUnauthorized = { calls.add($0) }
+        await #expect(throws: APIError.forbidden("the password is not right")) { try await api.deleteAccount(password: "wrong") }
+        #expect(server.last?.path == "/api/auth/delete-account")
+        #expect(try #require(server.last?.json())["password"] as? String == "wrong")
+        #expect(calls.all.isEmpty && api.token == "tok-1")
+    }
+
     @Test func a401WithoutAnyTokenIsJustAnAnswer() async throws {
         let server = StubServer(always: .json(401, #"{"error":"Missing token"}"#))
         let api = server.api(token: nil)

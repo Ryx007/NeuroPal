@@ -20,9 +20,36 @@ struct LookSettingsView: View {
     private let columns = [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 12, alignment: .top)]
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page.onChange(of: proposal) { _, next in
+                if next != nil { withAnimation(theme.answer) { proxy.scrollTo("offer", anchor: .center) } }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
+                    .disabled(past.isEmpty)
+                    .keyboardShortcut("z", modifiers: .command)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: current)
+        .onAppear {
+            // Mock screenshots only: -NPSettingsAsk "calm it down".
+            if DebugLaunch.mock, let text = DebugLaunch.string("NPSettingsAsk"), !text.isEmpty, proposal == nil {
+                ask = text
+                submit(text)
+            }
+        }
+        .onDisappear { picking?.cancel() }
+    }
+
+    private var page: some View {
         SettingsScroll(SettingsPlace.look.title) {
             NPSection("Signal") {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                    if current.skin == .signal && !signalLooks.contains(where: { $0.next.signal == current.signal }) {
+                        tile("Yours", current, on: true)
+                    }
                     ForEach(signalLooks, id: \.name) { look in
                         tile(look.name, look.next, on: current.skin == .signal && current.signal == look.next.signal)
                     }
@@ -47,22 +74,6 @@ struct LookSettingsView: View {
                 .buttonStyle(.npText)
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
-                    .disabled(past.isEmpty)
-                    .keyboardShortcut("z", modifiers: .command)
-            }
-        }
-        .sensoryFeedback(.selection, trigger: current)
-        .onAppear {
-            // Mock screenshots only: -NPSettingsAsk "calm it down".
-            if DebugLaunch.mock, let text = DebugLaunch.string("NPSettingsAsk"), !text.isEmpty, proposal == nil {
-                ask = text
-                submit(text)
-            }
-        }
-        .onDisappear { picking?.cancel() }
     }
 
     // MARK: Looks
@@ -132,12 +143,11 @@ struct LookSettingsView: View {
         NPSection("Ask \(current.pal.name)") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    TextField("Less busy, warmer, rounder", text: $ask)
+                    TextField("Say what should change", text: $ask, prompt: theme.prompt("Less busy, warmer, rounder"))
                         .npField()
                         .focused($asking)
                         .submitLabel(.send)
                         .onSubmit { submit(ask) }
-                        .accessibilityLabel("Say what should change")
                     NPRoundButton("arrow.up", label: "Ask") { submit(ask) }.disabled(ask.allSatisfy(\.isWhitespace))
                 }
                 NPFlowLayout(spacing: 8, lineSpacing: 8) {
@@ -149,7 +159,7 @@ struct LookSettingsView: View {
                     }
                 }
                 if !said.isEmpty { Note(said) }
-                if let proposal { offer(proposal) }
+                if let proposal { offer(proposal).id("offer") }
             }
         }
     }

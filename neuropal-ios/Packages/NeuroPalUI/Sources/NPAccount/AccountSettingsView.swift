@@ -9,6 +9,7 @@ public struct AccountSettingsView: View {
     @Environment(\.npTheme) private var theme
     @State private var asksEverywhere = false
     @State private var changingPassword = false
+    @State private var deleting = false
     @State private var busy = false
     @State private var trouble: String?
     @State private var said: String?
@@ -44,7 +45,22 @@ public struct AccountSettingsView: View {
                 Text(said).font(theme.bodyFont).foregroundStyle(theme.onSurface).fixedSize(horizontal: false, vertical: true)
                     .onAppear { Announce.say(said) }
             }
+            if hasAccount {
+                Button("Delete account") { deleting = true }
+                    .font(theme.bodyFont)
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(minHeight: 48)
+                    .buttonStyle(.npRow)
+                    .disabled(busy)
+                    .padding(.top, 24)
+            }
         }
+        .onAppear {
+            // Mock screenshots only: -NPAccountSheet password | delete.
+            guard DebugLaunch.mock, let sheet = DebugLaunch.string("NPAccountSheet") else { return }
+            (changingPassword, deleting) = (sheet == "password", sheet == "delete")
+        }
+        .sheet(isPresented: $deleting) { DeleteAccountSheet().npTheme(theme) }
         .confirmationDialog("Sign out on every device?", isPresented: $asksEverywhere, titleVisibility: .visible) {
             Button("Sign out on every device", role: .destructive) { Task { await signOutEverywhere() } }
             Button("Cancel", role: .cancel) {}
@@ -77,6 +93,75 @@ public struct AccountSettingsView: View {
             try await session.signOutEverywhere()
         } catch APIError.offline {
             trouble = "Can’t reach the server, so the other devices are still signed in. Try again when you’re online."
+        } catch {
+            trouble = AccountWords.message(for: error)
+        }
+    }
+}
+
+/// What goes with the account, and the password: this can't be undone. When it
+/// is done the session ends, and sign-in is there instead of all this.
+struct DeleteAccountSheet: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.npTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var trouble: String?
+    @FocusState private var focus: Field?
+
+    enum Field: Hashable { case password }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Your account on \(ServerAddress.label(session.host)) goes, with everything in it: your documents, notes and "
+                         + "questions, and your day. So does what this device has of it.")
+                        .font(theme.bodyFont).foregroundStyle(theme.onSurface)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("It happens at once, and nobody can bring it back.").font(theme.rowTitle).foregroundStyle(theme.onSurface)
+                        .fixedSize(horizontal: false, vertical: true)
+                    LabeledField(label: "Password", text: $password, secure: true, problem: problem, contentType: .password, submitLabel: .done,
+                                 focus: $focus, id: .password)
+                    Button { Task { await delete() } } label: {
+                        BusyLabel(text: busy ? "Deleting…" : "Delete my account", busy: busy).frame(maxWidth: .infinity)
+                            .foregroundStyle(theme.error)
+                    }
+                    .buttonStyle(.npSecondary)
+                    .disabled(busy || password.isEmpty)
+                    ErrorLine(text: trouble)
+                }
+                .padding(20)
+                .frame(maxWidth: 440)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(NPBackground())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                NPBarTitle("Delete account")
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
+            }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func delete() async {
+        guard !busy else { return }
+        (busy, problem, trouble) = (true, nil, nil)
+        focus = nil
+        defer { busy = false }
+        do {
+            try await session.deleteAccount(password: password)
+            Announce.say("Your account is deleted.")
+            dismiss()
+        } catch APIError.forbidden {
+            problem = "That isn’t your password."
+            focus = .password
+        } catch APIError.offline {
+            trouble = "Can’t reach the server, so nothing was deleted. Try again when you’re online."
         } catch {
             trouble = AccountWords.message(for: error)
         }
@@ -157,7 +242,7 @@ struct ChangePasswordSheet: View {
             // (or moved to another server) before the answer came.
             trouble = "Your password was changed. This device was signed out meanwhile: sign in with the new password."
         } catch APIError.server(status: 401, let message) {
-            fail(.current, message.isEmpty ? "That isn’t the current password." : AccountWords.sentence(message))
+            fail(.current, message.isEmpty ? "That isn’t the current password." : message.capitalizedFirst)
         } catch {
             trouble = AccountWords.message(for: error)
         }

@@ -300,6 +300,20 @@ public final class DayStore {
         if !chat.isEmpty { saveChat() }
     }
 
+    /// The account was deleted, and the day with it: this device starts like a
+    /// new one. Nothing stays, also not a damaged file that was put aside.
+    public func startOver() {
+        clearChat()
+        cancelSitReminder()
+        if let fileURL {
+            try? FileManager.default.removeItem(at: fileURL)
+            try? FileManager.default.removeItem(at: DayFile.asideURL(fileURL))
+        }
+        (day, knownCheckins, loaded) = (.starter, [], true)
+        save()
+        updateAnchorReminders()
+    }
+
     // MARK: - Day sync
 
     /// Whose day this is. One that never synced joins `account`; another

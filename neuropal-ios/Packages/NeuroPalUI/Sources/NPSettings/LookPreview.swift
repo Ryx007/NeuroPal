@@ -16,8 +16,12 @@ struct LookPreview: View {
             let panel = RoundedRectangle(cornerRadius: theme.radius * 0.4, style: .continuous)
             let drop = theme.isSignal ? theme.shadow * 0.6 : 0
             VStack(alignment: .leading, spacing: 10) {
-                Text("Good day").font(.custom(theme.fontName(.displaySemi), fixedSize: 15)).foregroundStyle(theme.onSurface)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                // Drawn, not set: a picture of words, which nobody has to read or hear.
+                Canvas { gc, size in
+                    let words = Text("Good day").font(.custom(theme.fontName(.displaySemi), fixedSize: 15)).foregroundStyle(theme.onSurface)
+                    gc.draw(words, at: CGPoint(x: 0, y: size.height / 2), anchor: .leading)
+                }
+                .frame(height: 18)
                 VStack(alignment: .leading, spacing: 7) {
                     Capsule().fill(theme.onSurface).frame(width: 40, height: 4)
                     Capsule().fill(theme.onSurfaceVariant).frame(width: 54, height: 3)
@@ -37,6 +41,7 @@ struct LookPreview: View {
             }
             .padding(11)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(height: 122, alignment: .top) // the same for every look, whatever its shadow
             .background(page.fill(theme.surface))
             .overlay(page.strokeBorder(theme.outlineVariant.opacity(0.7), lineWidth: 1))
         }

@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import NPDay
 
-/// Day sync against a real NeuroPal backend, two devices of one account and
-/// then another account on the first device. Off unless NP_E2E_HOST is set
+/// Day sync against a real NeuroPal backend, two devices of one account, then
+/// another account on the first device, and the first account deleted. Off unless NP_E2E_HOST is set
 /// (see RealServerTests in NPCoreTests; invite code NP_E2E_INVITE, else np-e2e).
 @MainActor
 @Suite("Day sync on a real server", .enabled(if: ProcessInfo.processInfo.environment["NP_E2E_HOST"] != nil))
@@ -76,5 +76,17 @@ struct DaySyncRealServerTests {
         #expect(phone.store.day.tasks.map(\.id) == ["mvd-1", "mvd-2", "mvd-3"])
         await pad.sync.syncNow()
         #expect(pad.store.day.dump.count == 1, "and nothing happened to the first account's day")
+
+        // The first account is deleted: the password is needed, and nothing stays.
+        pad.session.onAccountDeleted = { pad.store.startOver() }
+        await #expect(throws: APIError.forbidden("the password is not right")) {
+            try await pad.session.deleteAccount(password: "wrong horse")
+        }
+        #expect(pad.session.phase == .signedIn && pad.store.day.dump.count == 1)
+        try await pad.session.deleteAccount(password: "correct horse")
+        #expect(pad.session.phase == .signedOut && pad.store.day == .starter)
+        await #expect(throws: APIError.server(status: 401, message: "invalid email or password")) {
+            try await pad.session.signIn(email: email, password: "correct horse")
+        }
     }
 }

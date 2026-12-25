@@ -225,11 +225,11 @@ public struct SignInView: View {
                 if waitUntil == until { (waitUntil, trouble) = (nil, nil) }
             }
         } catch APIError.server(status: 401, let message) {
-            problems[.password] = message.isEmpty ? "That email and password don’t match." : AccountWords.sentence(message)
+            problems[.password] = message.isEmpty ? "That email and password don’t match." : message.capitalizedFirst
         } catch APIError.forbidden(let message) where new {
-            problems[.invite] = message.isEmpty ? "That invite code isn’t right." : AccountWords.sentence(message)
+            problems[.invite] = message.isEmpty ? "That invite code isn’t right." : message.capitalizedFirst
         } catch APIError.server(status: 409, let message) {
-            problems[.email] = message.isEmpty ? "That email already has an account." : AccountWords.sentence(message)
+            problems[.email] = message.isEmpty ? "That email already has an account." : message.capitalizedFirst
         } catch {
             trouble = AccountWords.message(for: error)
         }

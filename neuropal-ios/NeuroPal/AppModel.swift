@@ -87,6 +87,10 @@ final class AppModel {
             themeStore.forgetServer()
             WidgetCenter.shared.reloadAllTimelines()
         }
+        session.onAccountDeleted = { [themeStore, dayStore] in
+            dayStore.startOver()
+            themeStore.startOver()
+        }
         NotificationRouter.shared.onOpen = { [weak self] route in self?.openFromNotification(route) }
     }
 
@@ -110,12 +114,20 @@ final class AppModel {
         pendingRoute = nil
         daySync.start()
         watchConnectivity()
+        // Pictures: the device lies down before the first screen (and may stand up after it).
+        if let turn = options.turns.first { await self.turn(turn) }
         await boot()
+        for turn in options.turns.dropFirst() { await self.turn(turn) }
         if let route = options.then {
             // Pictures: a place opened in the running app, like a tap.
             try? await Task.sleep(for: .seconds(1.5))
             navigator.open(route)
         }
+    }
+
+    private func turn(_ to: UIInterfaceOrientationMask) async {
+        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: to))
+        try? await Task.sleep(for: .seconds(2))
     }
 
     private func boot() async {
@@ -146,10 +158,10 @@ final class AppModel {
 
     // MARK: - Front and back
 
-    /// What a widget wrote meanwhile, the session (at most every few minutes,
-    /// sooner after an offline start), and the day on the other devices.
+    /// The session is checked again (at most every few minutes, sooner after an
+    /// offline start), and the day on the other devices. (What a widget wrote
+    /// meanwhile, the day store takes in by itself.)
     func cameToFront() {
-        dayStore.reloadFromDisk()
         Task { await session.refresh(minimumInterval: session.phase == .offline ? 30 : 180) }
         daySync.cameToFront()
     }

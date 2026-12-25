@@ -40,6 +40,7 @@ enum SettingsPlace: String, Hashable, Identifiable {
 /// Settings: a list of topics, each with what is set now. A topic opens its
 /// page; on a wide screen the page stands beside the list.
 public struct SettingsRootView: View {
+    @Environment(\.npTheme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [SettingsPlace] = SettingsPlace.launch.map { [$0] } ?? []
 
@@ -52,7 +53,8 @@ public struct SettingsRootView: View {
             NavigationStack(path: $path) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
-                        SettingsTitle()
+                        Text("Settings").font(theme.pageTitle()).tracking(theme.displayTracking).foregroundStyle(theme.onSurface)
+                            .accessibilityAddTraits(.isHeader)
                         ForEach(SettingsPlace.topics, id: \.self) { group in
                             VStack(spacing: 0) {
                                 ForEach(group) { place in
@@ -74,14 +76,6 @@ public struct SettingsRootView: View {
     }
 }
 
-private struct SettingsTitle: View {
-    @Environment(\.npTheme) private var theme
-    var body: some View {
-        Text("Settings").font(theme.pageTitle()).tracking(theme.displayTracking).foregroundStyle(theme.onSurface)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 /// The list at the left, the open topic at the right.
 private struct SettingsBeside: View {
     @Environment(\.npTheme) private var theme
@@ -90,10 +84,9 @@ private struct SettingsBeside: View {
     private var topic: SettingsPlace { path.first ?? .look }
 
     var body: some View {
-        HStack(spacing: 0) {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    SettingsTitle().padding(.horizontal, 12)
                     ForEach(SettingsPlace.topics, id: \.self) { group in
                         VStack(spacing: 4) {
                             ForEach(group) { place in
@@ -108,17 +101,21 @@ private struct SettingsBeside: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 32)
+                .padding(12)
             }
-            .frame(width: 340)
-            Rectangle().fill(theme.hairline).frame(width: 1).ignoresSafeArea()
+            .background(NPBackground())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { NPBarTitle("Settings") }
+            .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(min: 300, ideal: 330, max: 380)
+        } detail: {
             NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = [topic] + $0 })) {
                 SettingsPage(place: topic).navigationDestination(for: SettingsPlace.self) { SettingsPage(place: $0) }
             }
             .id(topic)
         }
-        .background(NPBackground())
+        .navigationSplitViewStyle(.balanced)
     }
 }
 

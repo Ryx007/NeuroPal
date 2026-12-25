@@ -358,10 +358,14 @@ struct AccountTracesTests {
     /// (Pal's chat goes with DayStore.clearChat, tested on its real file in NPDayTests.)
     @Test func theReadingPositionGoesTheDayStays() throws {
         let (reading, day) = (SharedContainer.url(ReadingSnapshot.fileName), SharedContainer.url("day.json"))
+        // On a Mac an App Group's folder is only there once something made it.
+        try FileManager.default.createDirectory(at: SharedContainer.directory, withIntermediateDirectories: true)
         let hadDay = FileManager.default.fileExists(atPath: day.path)
         ReadingSnapshot(documentID: "d", title: "A private title", progress: 0.4).save()
         if !hadDay { try Data("{}".utf8).write(to: day) }
         defer { if !hadDay { try? FileManager.default.removeItem(at: day) } }
+
+        #expect(FileManager.default.fileExists(atPath: reading.path))
 
         AccountTraces.remove()
 

@@ -130,6 +130,9 @@ public final class AppSession {
     /// server refusing it, no session at boot): the app forgets what the
     /// account left on this device (`AccountTraces`, read-aloud, caches).
     @ObservationIgnored public var onSessionEnd: (() -> Void)?
+    /// The account is gone: called after `onSessionEnd`, for what stays on this
+    /// device when someone only signs out.
+    @ObservationIgnored public var onAccountDeleted: (() -> Void)?
     @ObservationIgnored private let makeAPI: (URL) -> any NeuroPalAPI
     /// Bumped by every change of session (sign-in, sign-out, a new server, a
     /// new check): an answer to an older check is ignored.
@@ -238,6 +241,24 @@ public final class AppSession {
             return
         }
         endSession()
+    }
+
+    /// Deletes the account and everything in it on the server, then ends the
+    /// session like signing out, and lets the rest of the device follow
+    /// (`onAccountDeleted`). When the server says no, nothing has changed.
+    public func deleteAccount(password: String) async throws {
+        let api = self.api
+        let before = sessionEpoch
+        authenticating += 1
+        defer { authenticating -= 1 }
+        try await api.deleteAccount(password: password)
+        guard self.api === api else { return store.clear(host: api.host) }
+        if sessionEpoch == before {
+            endSession()
+        } else if phase != .signedOut {
+            return // someone else signed in meanwhile: what is here now is theirs
+        }
+        onAccountDeleted?()
     }
 
     /// The server ends every other session and hands this one a new token.

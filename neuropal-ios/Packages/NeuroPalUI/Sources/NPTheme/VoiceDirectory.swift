@@ -1,11 +1,12 @@
 import AVFoundation
 import Foundation
 
-/// Every installed speech voice, grouped by language: the reading's
-/// languages first (the document's when it's known, then the device's),
-/// then all the others by language name; the best quality first in each
-/// group. So an Italian-language phone can still pick an English voice for
-/// an English paper. Both voice pickers (the reader's and Settings') use it.
+/// The installed speech voices, without the joke ones (Bells, Boing), grouped
+/// by language: the reading's languages first (the document's when it's known,
+/// then the device's), then all the others by language name; the best quality
+/// first in each group. So an Italian-language phone can still pick an English
+/// voice for an English paper. Both voice pickers (the reader's and Settings')
+/// use it.
 public enum VoiceDirectory {
     public struct Voice: Identifiable, Hashable, Sendable {
         /// AVSpeechSynthesisVoice identifier.
@@ -35,7 +36,7 @@ public enum VoiceDirectory {
         for code in (languages + [device]).map(base) where !order.contains(code) { order.append(code) }
 
         var byLanguage: [String: [AVSpeechSynthesisVoice]] = [:]
-        for voice in AVSpeechSynthesisVoice.speechVoices() {
+        for voice in AVSpeechSynthesisVoice.speechVoices() where !voice.voiceTraits.contains(.isNoveltyVoice) {
             byLanguage[base(voice.language), default: []].append(voice)
         }
         func group(_ code: String) -> Group {
