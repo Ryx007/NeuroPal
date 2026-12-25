@@ -1,7 +1,7 @@
 // The skin-aware surface every card, sheet and bar is built from.
 //
-//   Classic ("liquid glass"): accent-tinted translucent fill, hairline edge,
-//   big radius, optional backdrop blur.
+//   Classic: a plain fill one step above the page, hairline edge, big radius,
+//   optional backdrop blur.
 //   Signal ("brutal glass"): smoked translucent fill, solid border in
 //   `line`, HARD offset shadow in `shadowColor`, radius from the corners
 //   setting, optional backdrop blur.
@@ -61,24 +61,8 @@ class NpPanel extends StatelessWidget {
           )
         : BoxDecoration(
             borderRadius: shape,
-            color: fill,
-            // Classic glass: accent → container tint over the panel colour.
-            gradient: fill != null
-                ? null
-                : LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color.alphaBlend(
-                        s.accentFill.withValues(alpha: 0.10),
-                        s.panel,
-                      ),
-                      Color.alphaBlend(
-                        s.primaryContainer.withValues(alpha: 0.16),
-                        s.panel,
-                      ),
-                    ],
-                  ),
+            // (nothing behind words: docs/DESIGN.md, rule 7)
+            color: fill ?? s.surfaceContainer,
             border: Border.all(
               color: borderColor ?? s.line.withValues(alpha: 0.5),
               width: s.borderWidth,
@@ -103,11 +87,7 @@ class NpPanel extends StatelessWidget {
     final offset = s.isSignal && shadow ? s.shadowOffset : 0.0;
     if (offset <= 0) return body;
     return CustomPaint(
-      painter: HardShadowPainter(
-        color: s.shadow,
-        offset: offset,
-        radius: r,
-      ),
+      painter: HardShadowPainter(color: s.shadow, offset: offset, radius: r),
       child: body,
     );
   }

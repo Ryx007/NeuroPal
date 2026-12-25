@@ -72,50 +72,49 @@ class NpRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: on ? s.selected : null,
         borderRadius: on ? BorderRadius.circular(s.radiusMedium) : null,
-        border: line && !on
-            ? Border(bottom: BorderSide(color: s.line))
-            : null,
+        border: line && !on ? Border(bottom: BorderSide(color: s.line)) : null,
       ),
-      child: Row(
-        children: [
-          if (leading != null) ...[leading!, const SizedBox(width: 12)],
-          if (icon != null) ...[
-            Icon(icon, size: 22, color: ink),
-            const SizedBox(width: 14),
-          ],
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(title, style: s.bodyText.copyWith(color: ink)),
-                if (subtitle != null) Text(subtitle!, style: s.second),
-                if (value != null && below) Text(value!, style: s.second),
-              ],
-            ),
-          ),
-          if (value != null && !below) ...[
-            const SizedBox(width: 12),
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
+            if (icon != null) ...[
+              Icon(icon, size: 22, color: ink),
+              const SizedBox(width: 14),
+            ],
             Expanded(
-              flex: 2,
-              child: Text(
-                value!,
-                textAlign: TextAlign.end,
-                // One long word (an address) is cut, not broken.
-                softWrap: value!.contains(' '),
-                overflow: TextOverflow.ellipsis,
-                maxLines: 2,
-                style: s.second,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: s.bodyText.copyWith(color: ink)),
+                  if (subtitle != null) Text(subtitle!, style: s.second),
+                  if (value != null && below) Text(value!, style: s.second),
+                ],
               ),
             ),
+            if (value != null && !below) ...[
+              const SizedBox(width: 12),
+              // As wide as it is, up to two thirds of the row.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth * 0.62),
+                child: Text(
+                  value!,
+                  textAlign: TextAlign.end,
+                  // One long word (an address) is cut, not broken.
+                  maxLines: value!.contains(' ') ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: s.second,
+                ),
+              ),
+            ],
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            if (chevron) ...[
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 22, color: s.textMuted),
+            ],
           ],
-          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-          if (chevron) ...[
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 22, color: s.textMuted),
-          ],
-        ],
+        ),
       ),
     );
     if (onTap == null) return MergeSemantics(child: row);
@@ -139,7 +138,10 @@ class NpFieldLabel extends StatelessWidget {
     final s = NpStyle.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(text, style: s.fonts.body(15, s.text, weight: FontWeight.w600)),
+      child: Text(
+        text,
+        style: s.fonts.body(15, s.text, weight: FontWeight.w600),
+      ),
     );
   }
 }
@@ -215,8 +217,7 @@ class NpStepper extends StatelessWidget {
   final String Function(double v)? say;
   final ValueChanged<double> onChanged;
 
-  double _next(int dir) =>
-      ((value + dir * step) / step).roundToDouble() * step;
+  double _next(int dir) => ((value + dir * step) / step).roundToDouble() * step;
 
   @override
   Widget build(BuildContext context) {
@@ -343,7 +344,8 @@ class NpTabs extends StatelessWidget {
           : Wrap(
               spacing: 4,
               children: [
-                for (var i = 0; i < tabs.length; i++) _tab(s, i, stretch: false),
+                for (var i = 0; i < tabs.length; i++)
+                  _tab(s, i, stretch: false),
               ],
             ),
     );
