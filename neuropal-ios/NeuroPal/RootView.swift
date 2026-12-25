@@ -1,91 +1,61 @@
 import NPAccount
 import NPCore
+import NPDay
 import NPHome
 import NPTheme
 import SwiftUI
 
-/// The boot gate: a quiet splash while connecting, sign-in when there's no
-/// session, the app otherwise. The calming steps open over ANY of these —
-/// they never wait for the network or a sign-in. (The cover hangs on the
-/// ZStack, which stays put while its content changes, so it survives the
-/// boot finishing underneath it.)
+/// What a window shows: a plain surface while the session is checked, sign-in
+/// without one, else the app. The calming steps open over any of these.
 struct RootView: View {
     @Environment(AppSession.self) private var session
     @Environment(AppNavigator.self) private var nav
     @Environment(ThemeStore.self) private var themeStore
-    let widgetGallery: Bool
-    var creatingAccount = false
-    var editingServer = false
-    var serverText: String?
+    @Environment(DayStore.self) private var dayStore
+    let options: LaunchOptions
 
     var body: some View {
-        @Bindable var nav = nav
         ThemedRoot(store: themeStore) {
-            ZStack {
-                NPBackground()
-                if widgetGallery {
+            Group {
+                if options.widgetGallery {
                     WidgetGalleryView()
                 } else {
                     switch session.phase {
-                    case .booting: SplashView()
-                    case .signedOut: SignInView(creatingAccount: creatingAccount, editingServer: editingServer,
-                                                    serverText: serverText)
+                    case .booting: Connecting()
+                    case .signedOut:
+                        SignInView(creatingAccount: options.signUp, editingServer: options.serverForm, serverText: options.serverText)
                     case .signedIn, .offline: MainView()
                     }
                 }
             }
-            .fullScreenCover(isPresented: $nav.calmOpen) {
-                ThemedRoot(store: themeStore) { CalmStepsView() }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(NPBackground())
+            .background(CalmHost(open: nav.calmOpen, nav: nav, themeStore: themeStore, dayStore: dayStore).accessibilityHidden(true))
             .focusedSceneValue(\.npNavigator, nav)
         }
     }
 }
 
-/// "Connecting…" while the server answers the session check (at most a
-/// few seconds). If it takes a moment, the calming steps are offered here
-/// too.
-private struct SplashView: View {
+/// While the server answers the session check: nothing at first, so that a
+/// quick start doesn't flicker; after 2 seconds a word, and the calming steps.
+private struct Connecting: View {
     @Environment(AppNavigator.self) private var nav
     @Environment(\.npTheme) private var theme
     @State private var slow = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            Spacer()
-            ProgressView()
-                .tint(theme.accentText)
-                .accessibilityHidden(true)
-            Text("Connecting…")
-                .font(theme.font(.bodyMedium, size: 15, relativeTo: .callout))
-                .foregroundStyle(theme.onSurfaceVariant)
-            Spacer()
+        VStack(spacing: 24) {
             if slow {
-                Button {
-                    nav.open(.calm)
-                } label: {
-                    Label("Need help right now?", systemImage: "heart")
-                        .font(theme.font(.bodyMedium, size: 15, relativeTo: .callout))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("I need help right now — open the calming steps")
-                .padding(.bottom, 24)
-                .transition(.opacity)
+                ProgressView()
+                Text("Connecting to your server…").font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+                Button { nav.open(.calm) } label: { NPButtonLabel("Calming steps", systemImage: "leaf") }.buttonStyle(.npSecondary)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Connecting to your NeuroPal server")
+        .padding(24)
         .task {
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            if theme.animates {
-                withAnimation(.easeOut(duration: 0.3)) { slow = true }
-            } else {
-                slow = true
-            }
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            withAnimation(theme.answer) { slow = true }
         }
     }
 }

@@ -13,6 +13,8 @@ final class LibraryModel {
     private(set) var shown: [NPDocument] = []
     /// The one to go on with.
     private(set) var going: NPDocument?
+    /// Where in it, when it was read on this device.
+    private(set) var goingChapter: String?
     /// Something is known: from this device or from the server.
     private(set) var loaded = false
     private(set) var problem: String?
@@ -54,7 +56,11 @@ final class LibraryModel {
     private func arrange() {
         shown = LibraryRules.arrange(documents, filter: look.filter, sort: look.sort, query: query)
         let next = LibraryRules.continueReading(documents)
-        if next != going { going = next }
+        if next != going {
+            going = next
+            let last = ReadingSnapshot.load()
+            goingChapter = last?.documentID == next?.id ? last?.chapter : nil
+        }
     }
 
     // MARK: Asking
@@ -113,12 +119,16 @@ final class LibraryModel {
 
     func setFinished(_ list: [NPDocument], _ finished: Bool, _ api: any NeuroPalAPI) {
         chosen = nil
-        let before = list.map { ($0.id, $0.readingProgress ?? 0) }
-        for d in list { place(d.id, finished ? ReadingProgressUpdate(progress: 1) : ReadingProgressUpdate(progress: 0, lastWordIndex: 0, lastPage: 0), api) }
+        let update = finished ? ReadingProgressUpdate(progress: 1) : ReadingProgressUpdate(progress: 0, lastWordIndex: 0, lastPage: 0)
+        for d in list { place(d.id, update, api) }
         let what = list.count == 1 ? "“\(list[0].title)”" : "\(list.count) documents"
-        toast = Toast(text: finished ? "\(what) marked as finished." : "\(what) marked as unread.", undo: !finished ? nil : { [weak self] in
-            before.forEach { self?.place($0.0, ReadingProgressUpdate(progress: $0.1), api) }
-        })
+        guard finished else {
+            toast = Toast(text: "\(what) marked as unread.")
+            return
+        }
+        toast = Toast(text: "\(what) marked as finished.") { [weak self] in
+            for d in list { self?.place(d.id, ReadingProgressUpdate(progress: d.readingProgress ?? 0), api) }
+        }
     }
 
     private func place(_ id: String, _ update: ReadingProgressUpdate, _ api: any NeuroPalAPI) {

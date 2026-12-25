@@ -315,7 +315,7 @@ final class ReaderSession: Identifiable {
         isOpenOnPage = false
         openOnPage()
         refresh()
-        ContinueReading.record(documentID: documentID, title: title, progress: l.book.timeline.fraction(of: place.position))
+        noteReading()
         let id = documentID, name = title, version = l.version
         ReaderStores.disk.async { [shelf] in if shelf.entry(id) != nil { shelf.open(id, version: version, title: name) } }
     }
@@ -807,6 +807,15 @@ final class ReaderSession: Identifiable {
         refresh()
     }
 
+    /// For Home and the widget.
+    private func noteReading(leaving: Bool = false) {
+        guard let book, !shelf.isOver else { return }
+        let left = Double(book.timeline.wordsLeftInBook(from: place.position)) / max(60, prefs.wordsPerMinute)
+        let byline = document?.byline ?? ""
+        ContinueReading.record(ReadingSnapshot(documentID: documentID, title: title, author: byline.isEmpty ? nil : byline, chapter: book.chapterTitle(at: place.position),
+                                               minutesLeft: Int(left.rounded()), progress: progressNow), document, api, shelf, leaving: leaving)
+    }
+
     private func countTime() {
         guard let since = readingClock else { return }
         let now = Date()
@@ -834,7 +843,7 @@ final class ReaderSession: Identifiable {
         place.sent(update, answer: answer.place(isEpub: book.isEpub))
         if place.go { settlePlace() } else { savePlaceHere() }
         if place.unsent, !isClosed { placeSaver.soon() }
-        if !shelf.isOver { ContinueReading.record(documentID: documentID, title: title, progress: progressNow) }
+        noteReading()
     }
 
     // MARK: - What the voice and the marks change (their setters are private to this file)
@@ -910,7 +919,7 @@ final class ReaderSession: Identifiable {
         // Closed because the session ended: nothing is left behind, here or on a widget.
         if !shelf.isOver {
             saveNow()
-            ContinueReading.record(documentID: documentID, title: title, progress: progressNow, leaving: true)
+            noteReading(leaving: true)
         }
         isClosed = true
         UIApplication.shared.isIdleTimerDisabled = false

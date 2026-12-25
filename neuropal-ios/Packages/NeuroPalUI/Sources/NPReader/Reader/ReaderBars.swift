@@ -182,7 +182,7 @@ struct PageSlider: View {
             if let title = book?.chapterTitle(at: position) {
                 Text(title).font(theme.font(.bodyMedium, size: 14, relativeTo: .subheadline)).lineLimit(2).multilineTextAlignment(.center)
             }
-            Text(book?.pages.text(at: position) ?? "").font(theme.small).monospacedDigit()
+            Text(book?.pages.text(at: position) ?? "").font(theme.footnote).monospacedDigit()
         }
         .foregroundStyle(theme.surface)
         .padding(.horizontal, 12)
@@ -219,7 +219,7 @@ struct StatusLine: View {
     var body: some View {
         Button { session.nextStatus() } label: {
             Text(session.preparing.map { "Preparing: \($0) %" } ?? session.status)
-                .font(theme.small)
+                .font(theme.footnote)
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .lineLimit(1)
@@ -286,13 +286,13 @@ struct ChipStyle: ButtonStyle {
     var ink: Color?
 
     func makeBody(configuration: Configuration) -> some View {
-        let color = ink ?? theme.chosenInk
+        let color = ink ?? theme.selectedInk
         configuration.label
             .font(theme.font(.bodySemi, size: 14, relativeTo: .subheadline))
             .foregroundStyle(color)
             .padding(.horizontal, 12)
             .frame(minHeight: 34)
-            .background(ink.map { $0.opacity(configuration.isPressed ? 0.22 : 0.13) } ?? theme.chosen, in: Capsule())
+            .background(ink.map { $0.opacity(configuration.isPressed ? 0.22 : 0.13) } ?? theme.selected, in: Capsule())
             .frame(minHeight: 48)
             .contentShape(Capsule())
             .hoverEffect(.highlight)

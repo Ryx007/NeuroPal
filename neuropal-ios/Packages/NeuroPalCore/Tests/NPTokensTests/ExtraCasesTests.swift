@@ -52,7 +52,8 @@ enum Extra {
         let out = Tokens.normalizeAppearance(c["input"])
         #expect(wire(out) == c["output"], "case \(i): input \(String(describing: c["input"]))")
         if let palette = c["palette"], !palette.isNull {
-            #expect(wire(Tokens.palette(for: out)) == palette, "case \(i): input \(String(describing: c["input"]))")
+            let differs = Fixtures.PaletteCase(input: .null, output: palette).differences(Tokens.palette(for: out))
+            #expect(differs.isEmpty, "case \(i): \(differs), input \(String(describing: c["input"]))")
         }
     }
 }

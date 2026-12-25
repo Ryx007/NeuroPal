@@ -1,4 +1,5 @@
 import NPCore
+import NPDayViews
 import NPReading
 import NPTheme
 import SwiftUI
@@ -18,14 +19,8 @@ struct StudyView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(StudyModel.Tool.allCases) { t in
-                        Button { model.tool = t } label: {
-                            HStack(spacing: 6) {
-                                Text(t.title)
-                                if model.slot(t).isWorking { ProgressView().controlSize(.mini).tint(theme.chosenInk) }
-                            }
-                        }
-                        .buttonStyle(ChoiceStyle(chosen: model.tool == t))
-                        .accessibilityLabel(model.slot(t).isWorking ? "\(t.title), being made" : t.title)
+                        let working = model.slot(t).isWorking
+                        NPChip(t.title, selected: model.tool == t, symbol: working ? "hourglass" : nil, accessibilityLabel: working ? "\(t.title), being made" : nil) { model.tool = t }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -65,18 +60,18 @@ private struct TextTool: View {
             switch tool {
             case .summary, .explain:
                 if tool == .summary || model.passage != nil {
-                    Choices(title: "How much", options: [(StudyRequest.Depth.quick, "Short"), (.intuitive, "In plain words"), (.comprehensive, "Thorough")], value: $model.depth)
+                    NPChoiceRow("How much", options: [(StudyRequest.Depth.quick, "Short"), (.intuitive, "In plain words"), (.comprehensive, "Thorough")], value: $model.depth)
                 }
             case .quiz:
-                Choices(title: "Questions", options: [(5, "5"), (10, "10"), (15, "15")], value: $model.questions)
-                Choices(title: "Difficulty", options: [(StudyRequest.Difficulty.mixed, "Mixed"), (.easy, "Easy"), (.hard, "Hard")], value: $model.difficulty)
+                NPChoiceRow("Questions", options: [(5, "5"), (10, "10"), (15, "15")], value: $model.questions)
+                NPChoiceRow("Difficulty", options: [(StudyRequest.Difficulty.mixed, "Mixed"), (.easy, "Easy"), (.hard, "Hard")], value: $model.difficulty)
             case .cheatsheet, .flashcards: EmptyView()
             }
-            if tool != .explain || model.passage != nil {
+            if tool != .explain || model.passage != nil, slot.result?.care != true {
                 if slot.result == nil {
                     Button(first) { model.make(tool, in: session) }.buttonStyle(.npPrimary)
                 } else {
-                    Button("Make another one") { model.make(tool, in: session) }.buttonStyle(WordButtonStyle())
+                    Button("Make another one") { model.make(tool, in: session) }.buttonStyle(.npText)
                 }
             }
         } else {
@@ -86,7 +81,9 @@ private struct TextTool: View {
         if let problem = slot.problem {
             Label(problem, systemImage: "exclamationmark.circle").font(theme.bodyFont).foregroundStyle(theme.onSurface).fixedSize(horizontal: false, vertical: true)
         }
-        if let r = slot.result {
+        if let r = slot.result, r.care {
+            CrisisAnswer(r.text)
+        } else if let r = slot.result {
             if let quiz = r.quiz { QuizView(quiz: quiz, revealed: $model.revealed) } else { AnswerText(r.text) }
             HStack(alignment: .top, spacing: 0) {
                 SourceList(citations: r.citations) { c in
@@ -124,12 +121,12 @@ private struct QuizView: View {
                         Text("\(q.number).").font(theme.font(.bodySemi, size: 16, relativeTo: .body)).monospacedDigit().foregroundStyle(theme.onSurfaceVariant)
                         AnswerText(q.question)
                     }
-                    if let level = q.level { Text(level.prefix(1).uppercased() + level.dropFirst()).font(theme.small).foregroundStyle(theme.onSurfaceVariant).padding(.leading, 26) }
+                    if let level = q.level { Text(level.prefix(1).uppercased() + level.dropFirst()).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).padding(.leading, 26) }
                     if revealed.contains(q.id) { AnswerText(q.answer).padding(.leading, 26) }
                     Button(revealed.contains(q.id) ? "Hide the answer" : "Show the answer") {
                         if revealed.remove(q.id) == nil { revealed.insert(q.id) }
                     }
-                    .buttonStyle(WordButtonStyle())
+                    .buttonStyle(.npText)
                     .padding(.leading, 26)
                 }
                 .padding(.vertical, 12)
@@ -181,11 +178,11 @@ private struct DeckView: View {
         if slot.isWorking {
             WaitingLines(text: "Writing your cards") { model.stop(.flashcards) }
         } else {
-            Choices(title: model.deck == nil ? "Cards" : "Cards in a new deck", options: [(10, "10"), (15, "15"), (25, "25")], value: $model.cardCount)
+            NPChoiceRow(model.deck == nil ? "Cards" : "Cards in a new deck", options: [(10, "10"), (15, "15"), (25, "25")], value: $model.cardCount)
             if model.deck == nil {
                 Button("Make cards") { model.make(.flashcards, in: session) }.buttonStyle(.npPrimary)
             } else {
-                Button("Make a new deck") { model.make(.flashcards, in: session) }.buttonStyle(WordButtonStyle())
+                Button("Make a new deck") { model.make(.flashcards, in: session) }.buttonStyle(.npText)
             }
         }
         if let problem = slot.problem {

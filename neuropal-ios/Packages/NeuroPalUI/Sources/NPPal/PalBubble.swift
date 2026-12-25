@@ -3,10 +3,10 @@ import NPDay
 import NPTheme
 import SwiftUI
 
-/// Pal as a buddy (PalBuddy.jsx): a small floating Pal that opens the
-/// assistant. Its face mirrors the check-in; during "Sit with me" it becomes
-/// a pill with the time left and stays up even when the bubble is hidden.
-/// Drag it to either edge; it remembers its side and height.
+/// Pal beside someone who works: while he sits with them, a small pill with his
+/// face and the time left, on every screen; a tap opens him. Who likes him
+/// there always switches it on in Settings. Drag it to either edge; it
+/// remembers its side and height.
 ///
 /// It lays itself out inside whatever space it's given — overlay it on a
 /// tab's content full-size (not pinned to a corner): it keeps inside the
@@ -134,15 +134,12 @@ public struct PalBubble: View {
             nav.open(.pal(sit != nil ? .sit : nil))
         } label: {
             HStack(spacing: 0) {
-                PalAvatar(pal: pal, palette: theme.palette, mood: PalMood(day.day.state), size: size - 6,
+                PalAvatar(pal: pal, palette: theme.palette, mood: PalMood(day.day.currentCheckIn(now: now)?.state), size: size - 6,
                           motion: theme.motionLevel)
                     .frame(width: size - 4, height: size)
                 if let st {
                     Text(st.short)
-                        .font(theme.isSignal ? theme.font(.label, size: 12, relativeTo: .caption)
-                              : theme.font(.bodySemi, size: 13, relativeTo: .caption))
-                        .tracking(theme.isSignal ? 0.6 : 0)
-                        .textCase(theme.isSignal ? .uppercase : nil)
+                        .font(theme.font(.bodySemi, size: 14, relativeTo: .subheadline))
                         .foregroundStyle(theme.onSurface)
                         .lineLimit(1)
                         .fixedSize()
@@ -158,7 +155,7 @@ public struct PalBubble: View {
             .contentShape(shape)
         }
         .buttonStyle(BubblePress(shift: sh))
-        .accessibilityLabel(st.map { "\($0.spoken) Open \(pal.name), your assistant." } ?? "Open \(pal.name), your assistant")
+        .accessibilityLabel(st.map { "\($0.spoken) Open \(pal.name)." } ?? "Open \(pal.name)")
         .accessibilityAction(named: leading ? "Move to the right edge" : "Move to the left edge") {
             withAnimation(snap) { leading.toggle() }
             settled += 1

@@ -30,22 +30,13 @@ final class UploadCenter {
         var state: State
     }
 
-    private(set) static var existing: UploadCenter?
+    static let shared = UploadCenter()
 
-    static var shared: UploadCenter {
-        if let existing { return existing }
-        let center = UploadCenter()
-        existing = center
-        return center
-    }
-
-    /// Uploads of an earlier start of the app, if there were any.
-    static func resume() { if UploadFiles.areThere { _ = shared } }
+    /// Finds the uploads of an earlier start of the app, if there were any.
+    func resume() { if UploadFiles.areThere { _ = session } }
 
     /// Signed out: nothing of it goes on.
-    static func forget() {
-        if existing != nil || UploadFiles.areThere { shared.cancelAll() }
-    }
+    func forget() { if !uploads.isEmpty || UploadFiles.areThere { cancelAll() } }
 
     private(set) var uploads: [Upload] = []
     /// Counts the files that have arrived: the library asks for its list again.
@@ -54,23 +45,27 @@ final class UploadCenter {
     @ObservationIgnored private var requests: [String: URLRequest] = [:]
     @ObservationIgnored private var sources: [String: URL] = [:]
     @ObservationIgnored private let transfers = Transfers()
-    @ObservationIgnored private var session: URLSession!
+    /// The system's part: made when there is something to send.
+    @ObservationIgnored private lazy var session = connect()
     @ObservationIgnored private var eventsDone = false
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    private init() {
+    private init() {}
+
+    private func connect() -> URLSession {
         let configuration = URLSessionConfiguration.background(withIdentifier: LibraryUploads.sessionID)
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false
         configuration.timeoutIntervalForResource = 2 * 24 * 3600
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
-        session = URLSession(configuration: configuration, delegate: transfers, delegateQueue: .main)
         transfers.center = self
+        let session = URLSession(configuration: configuration, delegate: transfers, delegateQueue: .main)
         session.getAllTasks { [weak self] tasks in
             let running = tasks.compactMap { t in Note(t).map { ($0, t.countOfBytesExpectedToSend > 0 ? Double(t.countOfBytesSent) / Double(t.countOfBytesExpectedToSend) : 0) } }
             Task { @MainActor in running.forEach { self?.sent($0.0, $0.1) } }
         }
+        return session
     }
 
     // MARK: Adding
@@ -203,6 +198,7 @@ final class UploadCenter {
     }
 
     func finishEvents() async {
+        _ = session
         guard !eventsDone else { return eventsDone = false }
         // (the system stops waiting for the app after half a minute)
         Task {

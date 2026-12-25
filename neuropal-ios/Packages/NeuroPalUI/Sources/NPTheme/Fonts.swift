@@ -48,23 +48,28 @@ public extension NPTheme {
         .custom(fontName(role), size: size, relativeTo: style)
     }
 
-    /// Letter spacing of the label role (Signal's mono caps / Classic's eyebrow).
-    var labelTracking: CGFloat { isSignal ? 1.6 : 2.4 }
+    /// Display letter spacing at title sizes.
+    var displayTracking: CGFloat { isSignal ? -0.4 : -0.6 }
 
-    /// Display letter spacing (Expo: Signal -0.4, Classic -0.8 at title sizes).
-    var displayTracking: CGFloat { isSignal ? -0.4 : -0.8 }
+    // The measures of docs/DESIGN.md. Nothing under 13; all of it grows with
+    // the text size chosen on the device.
 
-    // The common sizes.
-    var largeTitle: Font { font(.display, size: isSignal ? 34 : 32, relativeTo: .largeTitle) }
-    var title: Font { font(.display, size: 24, relativeTo: .title) }
-    var headline: Font { font(.displaySemi, size: 18, relativeTo: .headline) }
+    /// Page titles: 28, from 1024 points of width 34.
+    func pageTitle(wide: Bool = false) -> Font { font(.displaySemi, size: wide ? 34 : 28, relativeTo: .largeTitle) }
+    /// Section titles, and the title in a panel.
+    var sectionTitle: Font { font(.displaySemi, size: 19, relativeTo: .title3) }
     var bodyFont: Font { font(.body, size: 16, relativeTo: .body) }
-    var callout: Font { font(.bodyMedium, size: 15, relativeTo: .callout) }
-    var caption: Font { font(.label, size: 12, relativeTo: .caption) }
-    /// Small print under a control (Expo `Why`).
+    /// The words that name a row or a thing.
+    var rowTitle: Font { font(.bodySemi, size: 16, relativeTo: .body) }
+    /// The second line under something.
+    var secondLine: Font { font(.body, size: 14, relativeTo: .subheadline) }
     var footnote: Font { font(.body, size: 13, relativeTo: .footnote) }
     /// Button labels.
-    var buttonFont: Font { isSignal ? font(.bodyBold, size: 15, relativeTo: .headline) : font(.displaySemi, size: 15, relativeTo: .headline) }
+    var buttonFont: Font { font(isSignal ? .bodyBold : .bodySemi, size: 16, relativeTo: .body) }
+
+    // Older names the reader still uses.
+    var title: Font { pageTitle() }
+    var headline: Font { sectionTitle }
 
     /// The reading font: the user's pick (a PostScript name from
     /// `NPReaderFont.all`), else the skin's body face.

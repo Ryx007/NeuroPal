@@ -3,27 +3,9 @@ import NPReading
 import NPTheme
 import SwiftUI
 
-// Pieces of the reader's own look. What is chosen gets a tint, never a block
-// of accent; the one filled button on a screen is the thing to do next.
-// (`selected` and `selectedInk` move to NPTheme with the design round there.)
-extension NPTheme {
-    /// Behind what is chosen: a tab, a filter, a colour.
-    var chosen: Color {
-        guard let accent = Tokens.hexToRgb(palette.accentText), let ground = Tokens.hexToRgb(palette.surfaceContainer) else { return accentText.opacity(0.16) }
-        return Color(token: Tokens.rgbToHex(Tokens.mix(ground, accent, 0.16)))
-    }
-    /// Words on it.
-    var chosenInk: Color {
-        guard let accent = Tokens.hexToRgb(palette.accentText), let ground = Tokens.hexToRgb(palette.surfaceContainer) else { return accentText }
-        return Color(token: Tokens.rgbToHex(Tokens.fitContrast(accent, Tokens.mix(ground, accent, 0.16))))
-    }
-
-    var sectionTitle: Font { font(.displaySemi, size: 19, relativeTo: .title3) }
-    var secondLine: Font { font(.body, size: 14, relativeTo: .subheadline) }
-    var small: Font { font(.body, size: 13, relativeTo: .footnote) }
-    var hairline: Color { outlineVariant.opacity(0.6) }
-    var corner: CGFloat { isSignal ? min(12, radiusControl) : 14 }
-}
+// Pieces the reader and the library share, beside NPTheme's own. What is
+// chosen gets a tint, never a block of accent; the one filled button on a
+// screen is the thing to do next.
 
 /// An icon in the bars: 48 points, quiet.
 struct BarButtonStyle: ButtonStyle {
@@ -32,78 +14,45 @@ struct BarButtonStyle: ButtonStyle {
     var chosen = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: theme.corner, style: .continuous)
+        let shape = theme.controlShape
         configuration.label
             .labelStyle(.iconOnly)
             .font(.system(size: 20, weight: .medium))
-            .foregroundStyle(chosen ? theme.chosenInk : theme.onSurface)
+            .foregroundStyle(chosen ? theme.selectedInk : theme.onSurface)
             .frame(width: 48, height: 48)
-            .background { if chosen || configuration.isPressed { shape.fill(chosen ? theme.chosen : theme.onSurface.opacity(0.08)).padding(3) } }
+            .background { if chosen || configuration.isPressed { shape.fill(chosen ? theme.selected : theme.onSurface.opacity(0.08)).padding(3) } }
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.35)
             .hoverEffect(.highlight)
     }
 }
 
-/// A row or a word that can be chosen: tint, not accent.
+/// Looks like an `NPChip`, for what isn't a plain word: a menu, a font's name in that font.
 struct ChoiceStyle: ButtonStyle {
     @Environment(\.npTheme) private var theme
-    var chosen: Bool
+    var chosen = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: theme.corner, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: min(theme.radiusControl, 24), style: .continuous)
         configuration.label
-            .font(theme.font(chosen ? .bodySemi : .body, size: 15, relativeTo: .body))
-            .foregroundStyle(chosen ? theme.chosenInk : theme.onSurface)
+            .font(theme.font(.bodyMedium, size: 15, relativeTo: .callout))
+            .foregroundStyle(chosen ? theme.selectedInk : theme.onSurface)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(minHeight: 48)
-            .background { shape.fill(chosen ? theme.chosen : configuration.isPressed ? theme.onSurface.opacity(0.06) : theme.surfaceHigh.opacity(0.5)) }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minWidth: 48, minHeight: 48)
+            .background(shape.fill(chosen ? theme.selected : configuration.isPressed ? theme.surfaceHigh : Color.clear))
+            .overlay(shape.strokeBorder(chosen ? theme.selectedLine : theme.outline.opacity(0.6), lineWidth: 1))
             .contentShape(shape)
             .accessibilityAddTraits(chosen ? .isSelected : [])
             .hoverEffect(.highlight)
     }
 }
 
-/// Several words in a row, one of them chosen. Wraps when they don't fit.
-struct Choices<Value: Hashable>: View {
-    @Environment(\.npTheme) private var theme
-    let title: String
-    let options: [(value: Value, label: String)]
-    @Binding var value: Value
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(theme.secondLine)
-                .foregroundStyle(theme.onSurfaceVariant)
-                .accessibilityHidden(true)
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-                ForEach(options, id: \.value) { o in
-                    Button(o.label) { value = o.value }
-                        .buttonStyle(ChoiceStyle(chosen: o.value == value))
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
-    }
-}
-
-/// Text as a button inside a sheet or a row.
-struct WordButtonStyle: ButtonStyle {
-    @Environment(\.npTheme) private var theme
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(theme.font(.bodySemi, size: 16, relativeTo: .body))
-            .foregroundStyle(theme.accentText)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
-            .hoverEffect(.highlight)
+extension NPChoiceRow {
+    /// For something that is kept: changing the choice changes it.
+    init(_ title: String, options: [(value: Value, label: String)], value: Binding<Value>) {
+        self.init(title, options: options, selection: value.wrappedValue) { value.wrappedValue = $0 }
     }
 }
 

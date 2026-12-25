@@ -8,7 +8,13 @@ import Testing
 struct Fixtures: Decodable, Sendable {
     struct PaletteCase: Decodable, Sendable {
         let input: JSONValue
-        let output: Palette
+        let output: JSONValue
+
+        /// The keys where `palette` differs from what the JS computed.
+        func differences(_ palette: Palette) -> [String] {
+            let mine = wire(palette)
+            return (output.objectValue ?? ["": .null]).filter { mine[$0.key] != $0.value }.map(\.key).sorted()
+        }
     }
 
     struct InterpretAppearanceCase: Decodable, Sendable {
@@ -100,8 +106,9 @@ func localDate(_ s: String) -> Date {
 @Test func defaultPalettesMatchTheFixtures() {
     let f = Fixtures.shared
     // classic[0] is dark + ruby, signal[0] the Signal default preset.
-    #expect(f.classic[0].output == Palette.classicDefault)
-    #expect(f.signal[0].output == Palette.signalDefault)
+    #expect(f.classic[0].output["selected"] != nil, "the fixture pins the quiet colours")
+    #expect(f.classic[0].differences(.classicDefault).isEmpty)
+    #expect(f.signal[0].differences(.signalDefault).isEmpty)
     #expect(Tokens.palette(for: .default) == Palette.classicDefault)
     #expect(Tokens.palette(for: Appearance(skin: .signal)) == Palette.signalDefault)
 }
@@ -109,17 +116,17 @@ func localDate(_ s: String) -> Date {
 @Test("classic (resolveClassicPalette)", arguments: Fixtures.shared.classic.indices)
 func classicPalette(_ i: Int) {
     let c = Fixtures.shared.classic[i]
-    #expect(Tokens.resolveClassicPalette(json: c.input) == c.output)
+    #expect(c.differences(Tokens.resolveClassicPalette(json: c.input)).isEmpty)
     let theme = c.input["theme"]?.stringValue ?? ""
     let accent = c.input["accent"]?.stringValue ?? ""
-    #expect(Tokens.resolveClassicPalette(theme: theme, accent: accent) == c.output)
+    #expect(c.differences(Tokens.resolveClassicPalette(theme: theme, accent: accent)).isEmpty)
 }
 
 @Test("signal (resolveSignalPalette)", arguments: Fixtures.shared.signal.indices)
 func signalPalette(_ i: Int) {
     let c = Fixtures.shared.signal[i]
-    #expect(Tokens.resolveSignalPalette(json: c.input) == c.output)
-    #expect(Tokens.resolveSignalPalette(Tokens.normalizeSignal(c.input)) == c.output)
+    #expect(c.differences(Tokens.resolveSignalPalette(json: c.input)).isEmpty)
+    #expect(c.differences(Tokens.resolveSignalPalette(Tokens.normalizeSignal(c.input))).isEmpty)
 }
 
 @Test func hslToHexRebuildsTheFixtureAccents() {

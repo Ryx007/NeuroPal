@@ -13,7 +13,8 @@ public enum ReaderAccount {
     @MainActor public static func forget() {
         ReadAloudPlayer.existing?.stop()
         ReaderSync.stop()
-        UploadCenter.forget()
+        UploadCenter.shared.forget()
+        OfflineCopies.shared.forget()
         CoverLoader.forget()
         ContinueReading.forgetShown()
         ReaderStores.endAccount()

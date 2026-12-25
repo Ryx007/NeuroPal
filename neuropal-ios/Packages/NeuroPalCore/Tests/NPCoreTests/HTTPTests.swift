@@ -24,6 +24,21 @@ struct RequestBuildingTests {
         #expect(server.last?.header("Authorization") == "Bearer tok-1")
     }
 
+    /// Day sync runs in the background: it carries the session, and its 401
+    /// doesn't end it (docs/DAY-SYNC.md §8).
+    @Test func daySyncSendsTheDayAndItsRefusalSignsNobodyOut() async throws {
+        let server = StubServer(always: .json(200, #"{"v":1,"gen":3,"anchors":[]}"#))
+        let answer = try await server.api(token: "t").syncDay(["v": 1, "gen": 2, "tasks": []])
+        let r = try #require(server.last)
+        #expect(r.method == "POST" && r.path == "/api/me/day/sync" && r.header("Authorization") == "Bearer t")
+        #expect(r.json()?["gen"] as? Int == 2)
+        #expect(answer["gen"] == 3)
+
+        let refusing = StubServer(always: .json(401, #"{"error":"no"}"#)).api(token: "t")
+        refusing.onUnauthorized = { _ in Issue.record("a background sync signed someone out") }
+        await #expect(throws: APIError.server(status: 401, message: "no")) { _ = try await refusing.syncDay(["v": 1]) }
+    }
+
     @Test func searchQueryIsEncoded() async throws {
         let server = StubServer(always: .json(200, "[]"))
         let api = server.api(token: "t")
@@ -412,19 +427,6 @@ struct ErrorMappingTests {
 private extension StubURLProtocol.Reply {
     /// A captive portal or an edge page answering 200.
     static var html: Self { .json(200, "<!doctype html><title>Sign in to Wi-Fi</title>", headers: ["Content-Type": "text/html"]) }
-}
-
-/// Counts calls from any thread.
-final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var n = 0
-    /// How many there were before this one.
-    func next() -> Int {
-        lock.withLock {
-            defer { n += 1 }
-            return n
-        }
-    }
 }
 
 @Suite("Pictures and files")

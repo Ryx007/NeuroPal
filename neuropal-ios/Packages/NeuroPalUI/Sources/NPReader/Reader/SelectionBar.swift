@@ -85,7 +85,7 @@ struct SelectionBar: View {
             }
             theme.hairline.frame(height: 0.5)
             // With large type these wrap; nothing is cut.
-            FlowLayout(spacing: 0, lineSpacing: 0) {
+            NPFlowLayout(spacing: 0, lineSpacing: 0) {
                 word("Note", "square.and.pencil") { note() }
                 word("Ask", "bubble.left.and.text.bubble.right") { ask() }
                 word("Copy", "doc.on.doc") {
@@ -97,8 +97,8 @@ struct SelectionBar: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: theme.isSignal ? theme.corner : 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: theme.isSignal ? theme.corner : 20, style: .continuous).strokeBorder(theme.outlineVariant, lineWidth: 1))
+        .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: theme.isSignal ? min(20, theme.radiusControl) : 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: theme.isSignal ? min(20, theme.radiusControl) : 20, style: .continuous).strokeBorder(theme.outlineVariant, lineWidth: 1))
         .shadow(color: theme.shadowColor.opacity(theme.isLight ? 0.18 : 0.5), radius: 14, y: 5)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(mark == nil ? "Selected words" : "Highlight")

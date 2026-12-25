@@ -42,6 +42,9 @@ public extension Tokens {
         let accText = fitContrast(hexToRgb(v("accent")) ?? .white, surf)
         let ratio = min(contrastRatio(hexToRgb(v("onPrimary")) ?? .black, hexToRgb(v("primary")) ?? .white),
                         contrastRatio(accText, surf))
+        let quiet = quietColours(container: surf, surface: hexToRgb(v("surface")) ?? .black,
+                                 onSurface: hexToRgb(v("onSurface")) ?? .white, accentFill: hexToRgb(v("primary")) ?? .white,
+                                 accentText: rgbToHex(accText), dark: dark)
         return Palette(
             surface: v("surface"), surfaceLowest: v("surfaceLowest"), surfaceLow: v("surfaceLow"),
             surfaceContainer: v("surfaceContainer"), surfaceHigh: v("surfaceHigh"), surfaceHighest: v("surfaceHighest"),
@@ -50,7 +53,8 @@ public extension Tokens {
             onPrimary: v("onPrimary"), secondary: v("secondary"), tertiary: v("tertiary"), error: v("error"),
             warn: v("warn"), accent: v("accent"), accentGlow: v("accentGlow"), skin: "classic", dark: dark,
             accentFill: v("primary"), accentInk: v("onPrimary"), accentDeep: v("primaryContainer"),
-            accentText: rgbToHex(accText), line: v("outlineVariant"), control: v("outline"), shadowColor: "#000000",
+            accentText: rgbToHex(accText), selected: quiet.selected, selectedInk: quiet.selectedInk,
+            selectedLine: quiet.selectedLine, calm: quiet.calm, calmInk: quiet.calmInk, line: v("outlineVariant"), control: v("outline"), shadowColor: "#000000",
             panelColor: v("surfaceContainer"), panelAlpha: shape["glassAlpha"] ?? 0.82, grid: "#000000", gridAlpha: 0,
             palBody: dark ? "#E4E2E1" : "#FFFFFF",
             shape: Palette.Shape(radius: shape["radius"] ?? 24, radiusMedium: shape["radiusMedium"] ?? 18,

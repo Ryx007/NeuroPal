@@ -35,7 +35,7 @@ struct DisplayPanel: View {
                     case .light: light($store.settings)
                     case .focus: focus($store.settings)
                     }
-                    Button("Reset all display options", action: reset).buttonStyle(WordButtonStyle())
+                    Button("Reset all display options", action: reset).buttonStyle(.npText)
                 }
                 .padding(20)
             }
@@ -55,7 +55,7 @@ struct DisplayPanel: View {
         StepRow(title: "Size", value: "\(Int(s.wrappedValue.size))", spoken: "\(Int(s.wrappedValue.size)) points", number: fitted(s.size, ReaderSettings.sizes), range: 14...40, step: 1)
         VStack(alignment: .leading, spacing: 8) {
             Text("Font").font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).accessibilityHidden(true)
-            FlowLayout(spacing: 8, lineSpacing: 8) {
+            NPFlowLayout(spacing: 8, lineSpacing: 8) {
                 ForEach(fonts, id: \.font) { f in
                     Button { s.wrappedValue.font = f.font } label: {
                         Text(f.name).font(f.face.map { .custom($0, size: 16, relativeTo: .body) } ?? theme.bodyFont)
@@ -70,9 +70,9 @@ struct DisplayPanel: View {
                 number: fitted(s.lineHeight, ReaderSettings.lineHeights), range: 1.2...2.4, step: 0.1)
         StepRow(title: "Letter spacing", value: s.wrappedValue.letterSpacing == 0 ? "None" : "\(Int((s.wrappedValue.letterSpacing * 100).rounded())) %",
                 spoken: "\(Int((s.wrappedValue.letterSpacing * 100).rounded())) percent", number: fitted(s.letterSpacing, ReaderSettings.letterSpacings), range: 0...0.12, step: 0.02)
-        Choices(title: "Align", options: [(ReaderSettings.Align.left, "Left"), (.justify, "Justified")], value: s.align)
-        Choices(title: "Margins", options: [(ReaderSettings.Margins.narrow, "Narrow"), (.normal, "Normal"), (.wide, "Wide")], value: s.margins)
-        Choices(title: "Layout", options: [(ReaderSettings.Layout.auto, "Auto"), (.one, "One page"), (.two, "Two pages"), (.scroll, "Scroll")], value: s.layout)
+        NPChoiceRow("Align", options: [(ReaderSettings.Align.left, "Left"), (.justify, "Justified")], value: s.align)
+        NPChoiceRow("Margins", options: [(ReaderSettings.Margins.narrow, "Narrow"), (.normal, "Normal"), (.wide, "Wide")], value: s.margins)
+        NPChoiceRow("Layout", options: [(ReaderSettings.Layout.auto, "Auto"), (.one, "One page"), (.two, "Two pages"), (.scroll, "Scroll")], value: s.layout)
     }
 
     private func fitted(_ value: Binding<Double>, _ range: ReaderSettings.Range) -> Binding<Double> {
@@ -105,13 +105,13 @@ struct DisplayPanel: View {
         }
         VStack(alignment: .leading, spacing: 10) {
             Text("Page colour").font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).accessibilityHidden(true)
-            FlowLayout(spacing: 6, lineSpacing: 10) {
+            NPFlowLayout(spacing: 6, lineSpacing: 10) {
                 ForEach(PageColour.allCases) { c in swatch(c, s) }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Page colour")
-        Choices(title: "Night warmth", options: [(ReaderSettings.Warmth.off, "Off"), (.evening, "In the evening"), (.always, "Always")], value: s.warmth)
+        NPChoiceRow("Night warmth", options: [(ReaderSettings.Warmth.off, "Off"), (.evening, "In the evening"), (.always, "Always")], value: s.warmth)
     }
 
     private func swatch(_ c: PageColour, _ s: Binding<ReaderSettings>) -> some View {
@@ -125,7 +125,7 @@ struct DisplayPanel: View {
                     .overlay(Text("Aa").font(theme.font(.bodySemi, size: 17, relativeTo: .body)).foregroundStyle(ink))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(on ? theme.accentText : theme.outlineVariant, lineWidth: on ? 3 : 1))
                     .frame(width: 58, height: 52)
-                Text(c == .theme ? "As the app" : c.label).font(theme.small).foregroundStyle(on ? theme.chosenInk : theme.onSurface).lineLimit(2).multilineTextAlignment(.center)
+                Text(c == .theme ? "As the app" : c.label).font(theme.footnote).foregroundStyle(on ? theme.selectedInk : theme.onSurface).lineLimit(2).multilineTextAlignment(.center)
             }
             .frame(minWidth: 62)
             .contentShape(Rectangle())
@@ -139,11 +139,11 @@ struct DisplayPanel: View {
 
     @ViewBuilder
     private func focus(_ s: Binding<ReaderSettings>) -> some View {
-        Choices(title: "Mark while listening", options: [(ReaderSettings.Highlight.word, "Word"), (.sentence, "Sentence"), (.both, "Both"), (.none, "Nothing")], value: s.highlight)
+        NPChoiceRow("Mark while listening", options: [(ReaderSettings.Highlight.word, "Word"), (.sentence, "Sentence"), (.both, "Both"), (.none, "Nothing")], value: s.highlight)
         switchRow("Turn pages with the voice", s.follow)
         switchRow("Reading ruler", s.ruler)
-        Choices(title: "Page turn", options: [(ReaderSettings.Turn.slide, "Slide"), (.fade, "Fade"), (.none, "None")], value: s.turn)
-        Choices(title: "Under the page", options: [(ReadingStatus.page, "Page"), (.chapter, "Left in chapter"), (.book, "Left in book"), (.percent, "Percent"), (.none, "Nothing")], value: s.status)
+        NPChoiceRow("Page turn", options: [(ReaderSettings.Turn.slide, "Slide"), (.fade, "Fade"), (.none, "None")], value: s.turn)
+        NPChoiceRow("Under the page", options: [(ReadingStatus.page, "Page"), (.chapter, "Left in chapter"), (.book, "Left in book"), (.percent, "Percent"), (.none, "Nothing")], value: s.status)
         if GCKeyboard.coalesced != nil {
             switchRow("One-key shortcuts", Binding(get: { session.store.singleKeys }, set: { session.store.singleKeys = $0 }))
         }

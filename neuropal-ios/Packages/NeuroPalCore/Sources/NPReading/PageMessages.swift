@@ -250,6 +250,15 @@ public enum PageEvent: Sendable, Equatable {
         public let box: PageBox?
         /// The finger has let go.
         public let done: Bool
+
+        public init(chapter: Int, start: Int, end: Int, text: String, box: PageBox?, done: Bool) {
+            self.chapter = chapter
+            self.start = start
+            self.end = end
+            self.text = text
+            self.box = box
+            self.done = done
+        }
     }
 
     /// The page has loaded (again, after its process was killed).

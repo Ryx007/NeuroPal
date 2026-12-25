@@ -259,7 +259,7 @@ body a[href] { text-decoration: underline; text-underline-offset: .15em; }
 body pre, body code { white-space: pre-wrap !important; overflow-wrap: anywhere; }
 body img, body svg, body video { max-width: 100% !important; max-height: ${pictureHeight}px !important; object-fit: contain; break-inside: avoid; }
 body [data-np-big] { display: block !important; margin-left: auto !important; margin-right: auto !important; }
-body img, body video { height: auto; }
+body img, body video, body svg[viewBox][width] { height: auto; }
 body table { max-width: 100% !important; }
 body figure, body tr { break-inside: avoid; }
 ${justify ? "[data-np-align] { text-align: justify !important; }" : "[data-np-align=j] { text-align: start !important; }"}

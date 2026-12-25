@@ -215,7 +215,7 @@ struct RecapPanel: View {
                 }
             }
             highlights
-            Text("Only from what comes before this page.").font(theme.small).foregroundStyle(theme.onSurfaceVariant)
+            Text("Only from what comes before this page.").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
         case .fromHere(let sentences, let why):
             Text(why).font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(sentences.enumerated()), id: \.offset) { _, s in Text(s).font(theme.bodyFont).foregroundStyle(theme.onSurface).fixedSize(horizontal: false, vertical: true) }
@@ -256,7 +256,7 @@ struct WaitingLines: View {
                 Capsule().fill(theme.onSurface.opacity(0.1)).frame(height: 12).frame(maxWidth: .infinity).scaleEffect(x: w, anchor: .leading)
             }
             if seconds >= 2 { Text(seconds >= 10 ? "\(text): \(seconds) seconds so far. It can take a minute." : "\(text)…").font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant) }
-            if seconds >= 10, let cancel { Button("Stop", action: cancel).buttonStyle(WordButtonStyle()) }
+            if seconds >= 10, let cancel { Button("Stop", action: cancel).buttonStyle(.npText) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text)

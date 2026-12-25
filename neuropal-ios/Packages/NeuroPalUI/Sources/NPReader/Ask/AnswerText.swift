@@ -76,7 +76,7 @@ struct SourceList: View {
 
     var body: some View {
         if !citations.isEmpty {
-            FlowLayout(spacing: 8, lineSpacing: 0) {
+            NPFlowLayout(spacing: 8, lineSpacing: 0) {
                 ForEach(Array(citations.enumerated()), id: \.offset) { i, c in
                     Button { open(c) } label: { Text(c.label(i + 1)).lineLimit(1).truncationMode(.tail) }
                         .buttonStyle(ChipStyle())

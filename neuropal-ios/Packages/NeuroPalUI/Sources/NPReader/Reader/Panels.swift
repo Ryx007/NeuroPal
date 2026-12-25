@@ -1,4 +1,6 @@
 import NPCore
+import NPDay
+import NPDayViews
 import NPReading
 import NPTheme
 import SwiftUI
@@ -145,8 +147,7 @@ struct ContentsPanel: View {
             EmptyNote(text: "Press and hold a word to highlight it or to write a note.")
         } else {
             HStack(spacing: 0) {
-                Button("All") { colour = nil }
-                    .buttonStyle(ChoiceStyle(chosen: colour == nil))
+                NPChip("All", selected: colour == nil) { colour = nil }
                 ForEach(HighlightColour.allCases) { c in
                     Button { colour = colour == c ? nil : c } label: { ColourMark(color: c, dark: theme.palette.dark, size: 26, chosen: colour == c).frame(width: 48, height: 48).contentShape(Rectangle()) }
                         .buttonStyle(.plain)
@@ -185,18 +186,18 @@ private struct ChapterRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(entry.title)
                     .font(theme.font(isHere ? .bodySemi : .body, size: 16, relativeTo: .body))
-                    .foregroundStyle(isHere ? theme.chosenInk : theme.onSurface)
+                    .foregroundStyle(isHere ? theme.selectedInk : theme.onSurface)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if isRead { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.onSurfaceVariant) }
-                Text(page).font(theme.secondLine).monospacedDigit().foregroundStyle(isHere ? theme.chosenInk : theme.onSurfaceVariant)
+                Text(page).font(theme.secondLine).monospacedDigit().foregroundStyle(isHere ? theme.selectedInk : theme.onSurfaceVariant)
             }
             .padding(.leading, 20 + CGFloat(entry.depth) * 18)
             .padding(.trailing, 20)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background { if isHere { RoundedRectangle(cornerRadius: theme.corner, style: .continuous).fill(theme.chosen).padding(.horizontal, 8) } }
+            .background { if isHere { theme.controlShape.fill(theme.selected).padding(.horizontal, 8) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -227,7 +228,7 @@ private struct MarkRow: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(theme.bodyFont).foregroundStyle(theme.onSurface).lineLimit(4).multilineTextAlignment(.leading)
                         if !note.isEmpty { Text(note).font(theme.font(.bodyMedium, size: 15, relativeTo: .callout)).foregroundStyle(theme.onSurface).multilineTextAlignment(.leading) }
-                        Text([page.map { "Page \($0)" }, chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.small).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
+                        Text([page.map { "Page \($0)" }, chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 0)
                 }
@@ -264,6 +265,7 @@ struct SearchPanel: View {
             SearchField(prompt: "Words in this document", text: $search.query, focused: $focused)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 8)
+            if PalLogic.soundsLikeOwnCrisis(search.query) { CalmLine().padding(.horizontal, 20).padding(.bottom, 8) }
             results
         }
         .task(id: search.query) {
@@ -290,7 +292,7 @@ struct SearchPanel: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            Text(count(search)).font(theme.small).foregroundStyle(theme.onSurfaceVariant).padding(.horizontal, 20).padding(.vertical, 6)
+                            Text(count(search)).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).padding(.horizontal, 20).padding(.vertical, 6)
                             ForEach(search.hits) { hit in row(hit).id(hit.id) }
                         }
                         .padding(.bottom, 24)
@@ -323,12 +325,12 @@ struct SearchPanel: View {
                     .foregroundStyle(theme.onSurface)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                Text(["Page \(page)", chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.small).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
+                Text(["Page \(page)", chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 11)
-            .background { if on { theme.chosen } }
+            .background { if on { theme.selected } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -365,8 +367,8 @@ struct SearchField: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, text.isEmpty ? 14 : 2)
-        .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: theme.corner, style: .continuous).strokeBorder(theme.isSignal ? theme.control : theme.hairline, lineWidth: 1))
+        .background(theme.surfaceHigh, in: theme.controlShape)
+        .overlay(theme.controlShape.strokeBorder(theme.isSignal ? theme.control : theme.hairline, lineWidth: 1))
     }
 }
 
@@ -395,7 +397,7 @@ struct GoToPanel: View {
                     .onSubmit(go)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 52)
-                    .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
+                    .background(theme.surfaceHigh, in: theme.controlShape)
                     .onChange(of: label) { wrong = false }
                 Text(range)
                     .font(theme.secondLine)
@@ -441,11 +443,11 @@ struct NotePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Button("Cancel") { if changed { asking = true } else { session.panel = nil } }.buttonStyle(WordButtonStyle())
+                Button("Cancel") { if changed { asking = true } else { session.panel = nil } }.buttonStyle(.npText)
                 Spacer()
                 Text("Note").font(theme.sectionTitle).foregroundStyle(theme.onSurface).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Save", action: save).buttonStyle(WordButtonStyle())
+                Button("Save", action: save).buttonStyle(.npText)
             }
             .padding(.horizontal, 20)
             .padding(.top, 10)
