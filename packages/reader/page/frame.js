@@ -899,8 +899,15 @@
     }
   }
 
+  // Words that stay as they are for a moment count as chosen, also with the
+  // finger still down: its bar must come even when the page never hears that the
+  // finger went up (iOS keeps that to itself when the page was busy meanwhile).
+  let restTimer = 0;
+
   function tellSelection(done) {
+    clearTimeout(restTimer);
     if (!sel) return send({ type: "select", none: true });
+    if (!done) restTimer = setTimeout(() => tellSelection(true), 1200);
     const s = Math.min(sel.a, sel.b);
     const e = Math.max(sel.a, sel.b);
     return send({ type: "select", start: s, end: e, text: done ? textOf(s, e) : "", box: selectionBox(s, e), done: !!done });
@@ -909,6 +916,7 @@
   function clearSelection(quiet) {
     if (!sel) return;
     sel = null;
+    clearTimeout(restTimer);
     const n = window.getSelection();
     if (n && n.rangeCount) n.removeAllRanges();
     drawSelection();
@@ -994,6 +1002,7 @@
         press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), mouse: true, moved: false };
         return;
       }
+      if (e.isPrimary && touches.size) forgetFingers();
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) {
         cancelPress();
@@ -1032,6 +1041,17 @@
     },
     { capture: true },
   );
+
+  // The browser calls this finger the first on the screen: the ones before went
+  // up without a word. It would count as the second of two, and nothing but the
+  // type size would answer to it.
+  function forgetFingers() {
+    touches.clear();
+    cancelPress();
+    if (drag) endDrag(false);
+    if (pinch) send({ type: "pinch", scale: pinch.scale, done: true });
+    pinch = null;
+  }
 
   function cancelPress() {
     clearTimeout(holdTimer);

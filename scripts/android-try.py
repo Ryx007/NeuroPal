@@ -331,14 +331,19 @@ def bars_there(wait=1):
 
 @step("words: select, mark")
 def _():
-    if bars_there():  # out of the controls first: they lie over the page
-        centre()
-    shell(f"input swipe {W // 2} {int(H * 0.4)} {W // 2} {int(H * 0.4)} 900")
-    time.sleep(1.5)
+    heights = (0.4, 0.34, 0.46, 0.28)  # the first may be between two paragraphs, or beside an equation
+    for y in heights:
+        if bars_there():  # out of the controls first: they lie over the page
+            centre()
+        shell(f"input swipe {W // 2} {int(H * y)} {W // 2} {int(H * y)} 900")
+        time.sleep(1.5)
+        if find(r".*yellow.*", 3, need=y == heights[-1]):
+            break
     shot("09-selected")
-    if tap(r".*yellow.*", 5):
+    if tap(r".*yellow.*", 5, need=False):
         time.sleep(1)
         shot("10-marked")
+        ok("a word is highlighted")
 
 
 @step("panels")
@@ -365,10 +370,11 @@ def _():
 
 @step("Back leads to the library, then a book")
 def _():
-    for _ in range(4):
-        if find(r"^(add|add a document)$|^search your library.*", 2, need=False):
+    for _ in range(5):  # what is open over the page first, then the page itself
+        if find(r"^library\b.*", 2, need=False):  # the tabs are there again
             break
         back()
+    tap(r"^library\b.*")
     if open_card(r"the long crossing.*"):
         time.sleep(6)
         first = shot("16-book")

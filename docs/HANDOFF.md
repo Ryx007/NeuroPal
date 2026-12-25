@@ -64,9 +64,26 @@ lines for the server and all apps (sync script, 300+ sentences as tests).
 One ingest per document at a time; cutting and anchoring run in the child
 process; deleted things are really gone after 30 days (`services/purge.js`).
 
+**The second review** (of everything this round had written) found another
+two dozen faults; what it settled:
+- *The reading place* knows which place of the server it last heard of
+  (`heard`): read elsewhere meanwhile is offered, never written over
+  (`READER-UX.md` §6).
+- *When the server ends a session* the person's own things wait for the same
+  account; signing out removes everything (`READER-UX.md` §6 "Whose they are").
+  The iPhone app keeps one shelf per account (`DocumentShelves.swift`).
+- *An address typed in Settings* is the only one asked (Expo): away from home
+  the app works from the phone instead of falling back to another server.
+- *Notes* are saved with the version they were written on (`base`); two
+  versions of one note both stay (409, `routes/notes.js`).
+- *Alarms follow the phone* into another time zone (Expo: `ClockReceiver.kt`
+  with the app closed, `timeZone.js` with it open; iPhone: calendar triggers
+  without a calendar or zone).
+- *One book* can't hold up the search of everybody (2 million words, in parts).
+
 **Built on GitHub, no machine needed:** `.github/workflows/ios-native.yml`
-(simulator build, tests, pictures of every screen on an iPhone and an iPad,
-an unsigned `.ipa`) and `.github/workflows/android.yml` (both APKs, signed
+(simulator build, tests, real taps and swipes on an iPhone and an iPad (job
+"Real fingers"), pictures of every screen on both, an unsigned `.ipa`) and `.github/workflows/android.yml` (both APKs, signed
 with the test keys). Find them under Actions → the run → Artifacts.
 
 **Hosting:** the web app is a static site with its own small server
@@ -101,9 +118,16 @@ can use at most 900 MB, keeps the last versions and can go back (`--back`).
   radius (the pill in the tab bar): give it the colour from the start.
 - Firefox on a busy machine has laid nothing out right after a chapter is
   parsed; `laidOut()` in `page/frame.js` waits for it.
+- Android works out the moment of a daily alarm when it is set, not when it
+  rings; Hermes keeps the time zone it started with (hence the reload).
+- iOS may never tell a busy page that a finger went up: a selection at rest
+  gets its bar anyway, and the next first finger clears what was down
+  (`forgetFingers()` in `page/frame.js`).
+- `packages/reader/e2e` tests the generated files: `node scripts/sync.js` first.
+- `npx expo lint` installs eslint and rewrites `package.json`: don't.
 - **The apps are used on an emulator after every build**: `android-try.yml`
   runs `scripts/android-try.py` (sign in, read, listen with the screen off,
-  mark, turn the phone, go offline). Read the `✓`/`✗` lines of the job and the
+  mark, turn the phone, go offline, land in another time zone). Read the `✓`/`✗` lines of the job and the
   pictures and `log.txt` in its artifacts `android-pictures-*`. It installs a
   build of its own that knows the runner's server. It can't show what only the
   S24 has: its voices, the S Pen, Samsung's battery saver.

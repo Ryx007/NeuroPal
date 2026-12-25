@@ -15,6 +15,16 @@ for (const name of BROWSERS) {
     teardown(() => browser.close());
     const fresh = (o) => open(browser, `${net.appUrl}/`, o);
     const W = 390;
+    /** A point on a word of the first paragraph, wherever this browser puts it. */
+    const onAWord = (f) =>
+      f.evaluate(() => {
+        const r = document.createRange();
+        const words = document.querySelector("p").firstChild;
+        r.setStart(words, 16);
+        r.setEnd(words, 24);
+        const b = r.getClientRects()[0];
+        return [b.left + b.width / 2, b.top + b.height / 2];
+      });
 
     test("taps: the edges turn, the corner bookmarks, the middle calls the controls", async () => {
       const page = await fresh();
@@ -38,13 +48,7 @@ for (const name of BROWSERS) {
       const page = await fresh();
       await read(page, [textChapter(20), textChapter(3)]);
       const f = await inside(page, 0);
-      const [x, y] = await f.evaluate(() => {
-        const r = document.createRange();
-        r.setStart(document.querySelector("p").firstChild, 16);
-        r.setEnd(document.querySelector("p").firstChild, 24);
-        const b = r.getClientRects()[0];
-        return [b.left + b.width / 2, b.top + b.height / 2];
-      });
+      const [x, y] = await onAWord(f);
       const twice = async () => {
         await finger(f, [[x, y]]);
         await page.waitForTimeout(90);
@@ -208,11 +212,42 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("a finger that goes up without a word: the bar still comes, and the next tap is a tap", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20)]);
+      const f = await inside(page, 0);
+      await finger(f, [await onAWord(f)], { hold: 520, up: null });
+      assert.equal((await eventsOf(page, "select")).at(-1).done, false, "the finger may still go on");
+      await page.waitForTimeout(1300);
+      const chosen = (await eventsOf(page, "select")).at(-1);
+      assert.ok(chosen.done && chosen.text, JSON.stringify(chosen));
+      await finger(f, [[W / 2, 600]], { id: 8 });
+      assert.equal((await eventsOf(page, "select")).at(-1).none, true, "a tap beside it lets go");
+      await finger(f, [[W / 2, 600]], { id: 9 });
+      assert.equal((await eventsOf(page, "tap")).length, 1);
+      // A page half pulled over goes back, and a pinch ends.
+      await finger(f, line([330, 400], [180, 404], 6), { id: 10, up: null });
+      await finger(f, [[W / 2, 600]], { id: 11 });
+      await page.waitForTimeout(300);
+      assert.equal(await f.evaluate(() => scrollX), 0);
+      await f.evaluate(() => {
+        const fire = (type, id, x) => document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: "touch", isPrimary: id === 12, clientX: x, clientY: 400 }));
+        fire("pointerdown", 12, 150);
+        fire("pointerdown", 13, 250);
+        fire("pointermove", 13, 300);
+      });
+      await finger(f, [[W / 2, 600]], { id: 14 });
+      const p = await eventsOf(page, "pinch");
+      assert.deepEqual([p.at(-1).done, p.at(-1).scale], [true, 1.5]);
+      assert.equal((await eventsOf(page, "tap")).length, 3, "every finger after them is one of its own");
+      await page.context().close();
+    });
+
     test("selected words that move with a new layout: the app hears where they are now", async () => {
       const page = await fresh();
       await read(page, [textChapter(20)]);
       const f = await inside(page, 0);
-      await finger(f, [[W / 2, 300]], { hold: 520 });
+      await finger(f, [await onAWord(f)], { hold: 520 });
       await page.waitForTimeout(80);
       const before = (await eventsOf(page, "select")).at(-1);
       assert.equal(before.done, true);
