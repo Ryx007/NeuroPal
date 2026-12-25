@@ -38,11 +38,14 @@
 58-preparing     | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000004
 59-wide-panel    | ipad        | dark  | large | 9 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow "landscape contents"
 60-wide-display  | ipad        | light | large | 9 | -NPMock 1 -NPScreen reader -NPSkin classic -NPClassicTheme light -NPReaderShow "landscape display"
+49-scroll        | iphone      | dark  | large | 8 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderSettings '{"layout":"scroll"}' -NPReaderShow "turn turn"
+50-signal        | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000002 -NPSkin signal -NPReaderShow skim
 48-about         | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow about
 51-reader-large  | iphone      | dark  | accessibility-extra-large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow skim
 52-display-large | iphone      | dark  | accessibility-extra-large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow display
 53-listen-large  | iphone      | dark  | accessibility-extra-large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1
 # The library
 61-list          | iphone,ipad | dark  | large | 4 | -NPMock 1 -NPScreen library -NPLibraryView list
+64-library-signal | iphone     | dark  | large | 4 | -NPMock 1 -NPScreen library -NPSkin signal
 62-choosing      | iphone      | dark  | large | 4 | -NPMock 1 -NPScreen library -NPLibrarySelect 1
 63-library-large | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen library

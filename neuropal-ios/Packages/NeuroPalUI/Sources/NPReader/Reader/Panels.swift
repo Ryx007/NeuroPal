@@ -34,10 +34,18 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// A sheet lies over the page: going to a place in the document closes it.
+    /// A panel at the side stays.
+    @Entry var panelCoversPage = true
+}
+
 /// What a sheet or the side panel holds.
 struct ReaderPanelView: View {
     let session: ReaderSession
     let panel: ReaderSession.Panel
+    /// It is a sheet.
+    let covers: Bool
 
     var body: some View {
         Group {
@@ -55,6 +63,8 @@ struct ReaderPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay { if covers { ToastView(toast: Bindable(session).toast) } }
+        .environment(\.panelCoversPage, covers)
     }
 }
 
@@ -64,6 +74,7 @@ struct ContentsPanel: View {
     enum Tab: String, CaseIterable { case chapters = "Chapters", bookmarks = "Bookmarks", notes = "Notes" }
 
     @Environment(\.npTheme) private var theme
+    @Environment(\.panelCoversPage) private var covers
     let session: ReaderSession
     @State private var tab: Tab
     @State private var colour: HighlightColour?
@@ -90,7 +101,7 @@ struct ContentsPanel: View {
 
     private func go(_ position: Int, _ flash: ClosedRange<Int>? = nil) {
         session.skimming = false
-        session.panel = nil
+        if covers { session.panel = nil }
         session.jump(to: position, flash: flash)
     }
 
@@ -255,6 +266,7 @@ private struct MarkRow: View {
 
 struct SearchPanel: View {
     @Environment(\.npTheme) private var theme
+    @Environment(\.panelCoversPage) private var covers
     let session: ReaderSession
     @FocusState private var focused: Bool
 
@@ -316,7 +328,7 @@ struct SearchPanel: View {
         return Button {
             session.search.chosen = hit.id
             session.skimming = false
-            session.panel = nil
+            if covers { session.panel = nil }
             session.jump(to: hit.start, flash: hit.start...hit.end)
         } label: {
             VStack(alignment: .leading, spacing: 4) {

@@ -36,11 +36,12 @@ struct ReaderView: View {
             let wide = geo.size.width >= 840
             let stays = voiceOver || (hasPointer && geo.size.width >= 1024)
             let look = self.look
+            let covered = sheetPanel(wide).wrappedValue != nil
             HStack(spacing: 0) {
-                stage(look, geo.safeAreaInsets, stays)
+                stage(look, geo.safeAreaInsets, stays, covered)
                 if wide, let panel = session.panel, !panel.isAlwaysSheet {
                     Rectangle().fill(theme.hairline).frame(width: 1).ignoresSafeArea()
-                    ReaderPanelView(session: session, panel: panel)
+                    ReaderPanelView(session: session, panel: panel, covers: false)
                         .frame(width: min(400, geo.size.width * 0.42))
                         .background(theme.surfaceContainer.ignoresSafeArea())
                         .transition(.move(edge: .trailing))
@@ -48,7 +49,7 @@ struct ReaderView: View {
             }
             .animation(motion, value: session.panel)
             .sheet(item: sheetPanel(wide)) { panel in
-                ReaderPanelView(session: session, panel: panel)
+                ReaderPanelView(session: session, panel: panel, covers: true)
                     .npTheme(theme)
                     .readerSheet(panel, theme)
             }
@@ -106,20 +107,20 @@ struct ReaderView: View {
     // MARK: The page and what lies on it
 
     @ViewBuilder
-    private func stage(_ look: ReaderLook, _ safe: EdgeInsets, _ stays: Bool) -> some View {
+    private func stage(_ look: ReaderLook, _ safe: EdgeInsets, _ stays: Bool, _ covered: Bool) -> some View {
         let bars = showsBars
         ZStack {
             (bars && !stays ? look.desk : look.background).ignoresSafeArea()
             switch session.phase {
             case .stopped(let why): StopView(session: session, why: why, look: look, close: close)
             case .preparing(let percent): PreparingView(percent: percent, look: look, close: close)
-            case .opening, .reading: page(look, safe, bars: bars, stays: stays)
+            case .opening, .reading: page(look, safe, bars: bars, stays: stays, covered: covered)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func page(_ look: ReaderLook, _ safe: EdgeInsets, bars: Bool, stays: Bool) -> some View {
+    private func page(_ look: ReaderLook, _ safe: EdgeInsets, bars: Bool, stays: Bool, covered: Bool) -> some View {
         // The same with and without the status bar, or the text would jump.
         let top = max(safe.top, 24)
         return ZStack {
@@ -171,7 +172,8 @@ struct ReaderView: View {
                     .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .accessibilityHidden(true)
             }
-            ToastView(toast: Bindable(session).toast).padding(.bottom, bars && !stays ? bottomPanel : foot)
+            // (a sheet shows it itself)
+            if !covered { ToastView(toast: Bindable(session).toast).padding(.bottom, bars && !stays ? bottomPanel : foot) }
         }
         .onChange(of: PageRoom(look: look, settings: session.store.settings, voiceOver: voiceOver, top: top + (stays && bars ? topBar : 0),
                                bottom: safe.bottom + foot + (stays && bars ? bottomPanel : 0), barTop: safe.top + topBar, barBottom: safe.bottom + bottomPanel), initial: true) { _, room in

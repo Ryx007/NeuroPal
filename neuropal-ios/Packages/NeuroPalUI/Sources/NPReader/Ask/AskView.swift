@@ -8,6 +8,7 @@ import SwiftUI
 /// the pages; a source shows its passage on the page.
 struct AskView: View {
     @Environment(\.npTheme) private var theme
+    @Environment(\.panelCoversPage) private var covers
     let session: ReaderSession
     @FocusState private var focused: Bool
 
@@ -131,8 +132,7 @@ struct AskView: View {
     }
 
     private func open(_ c: Citation) {
-        // On a phone the sheet would cover the passage.
-        if UIDevice.current.userInterfaceIdiom == .phone { session.panel = nil }
+        if covers { session.panel = nil }
         Task { await session.show(c) }
     }
 }

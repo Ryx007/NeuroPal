@@ -42,6 +42,7 @@ struct StudyView: View {
 /// Summary, quiz, cheat sheet, explain: choices, one button, the result.
 private struct TextTool: View {
     @Environment(\.npTheme) private var theme
+    @Environment(\.panelCoversPage) private var covers
     let session: ReaderSession
     let tool: StudyModel.Tool
 
@@ -87,7 +88,7 @@ private struct TextTool: View {
             if let quiz = r.quiz { QuizView(quiz: quiz, revealed: $model.revealed) } else { AnswerText(r.text) }
             HStack(alignment: .top, spacing: 0) {
                 SourceList(citations: r.citations) { c in
-                    if UIDevice.current.userInterfaceIdiom == .phone { session.panel = nil }
+                    if covers { session.panel = nil }
                     Task { await session.show(c) }
                 }
                 Spacer(minLength: 0)
