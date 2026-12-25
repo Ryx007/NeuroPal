@@ -58,21 +58,6 @@ void main() {
     expect(c.appearance.toJson(), Appearance.initial().toJson());
   });
 
-  test('sync gets the object; its failures are ignored', () async {
-    final sent = <Map<String, Object?>>[];
-    final c = AppearanceController(
-      prefs: await prefsWith({}),
-      sync: (json) async {
-        sent.add(json);
-        throw Exception('404: no /api/me/appearance on this backend');
-      },
-    );
-    c.setSkin('signal');
-    await Future<void>.delayed(Duration.zero);
-    expect(sent.single['skin'], 'signal');
-    expect(c.appearance.skin, 'signal'); // still applied locally
-  });
-
   test('reduce-motion forces a still style', () async {
     final c = AppearanceController(prefs: await prefsWith({}));
     c.applySignalPreset('UV'); // motion: Wild

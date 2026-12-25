@@ -37,7 +37,7 @@ Future<Rig> rig({bool demo = false, http.Client? client, FakeUploadServer? serve
   await backend.probe();
   final added = <DocumentSummary>[];
   final controller = UploadController(
-    source: ApiDocumentSource(backend),
+    source: () => ApiDocumentSource(backend, backend.server),
     isDemo: () => demo,
     onUploaded: added.add,
     stall: const Duration(milliseconds: 300),
@@ -132,7 +132,7 @@ void main() {
       expect(r.controller.status, isNull, reason: 'the row says why; it is only spoken');
       expect(r.added, isEmpty);
       // The 401 rule: a refused data request ends the session.
-      expect(refused, status == 401 ? [tailscaleBase] : isEmpty);
+      expect(refused, status == 401 ? [cloudBase] : isEmpty);
     }
   });
 

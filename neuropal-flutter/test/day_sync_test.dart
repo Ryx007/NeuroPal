@@ -577,7 +577,7 @@ void main() {
 
   test('the same server at another address is the same account: nothing is cleared', () async {
     final server = FakeDayServer(clock: () => Device.now);
-    final reachable = <String>{tailscaleHost};
+    final reachable = <String>{cloudHost};
     final client = MockClient((request) async {
       if (!reachable.contains(request.url.host)) {
         throw http.ClientException('Connection refused', request.url);
@@ -605,13 +605,13 @@ void main() {
     phone.store.setTaskDone('mvd-1', true);
     await phone.timers.fire(DaySync.debounce);
 
-    // Home Wi-Fi with Tailscale off: the same Mac mini at its LAN address.
-    reachable.add('192.168.3.169');
-    await phone.backend.probe();
+    // At home: the same server, at another address the person typed.
+    reachable.add('192.168.1.20');
+    await phone.backend.setServer('192.168.1.20:4000');
     await settle();
     phone.sync.onForeground();
     await settle();
-    expect(phone.backend.active?.base, 'http://192.168.3.169:4000');
+    expect(phone.auth.server, 'http://192.168.1.20:4000');
     expect(phone.store.owner, owner, reason: 'the same account, not another one');
     expect(server.checkins.single['state'], 'red');
     expect(server.anchors.values.single['deletedAt'], isNotNull);
@@ -628,7 +628,7 @@ void main() {
       saved: {
         DayStore.storageKey: jsonEncode({
           'v': 2,
-          'owner': legacyAccountKey(tailscaleBase, 'local'),
+          'owner': legacyAccountKey(cloudBase, 'local'),
           'gen': 1,
           'tasks': [for (final t in starterTasks()) t.toJson()],
           'anchors': [

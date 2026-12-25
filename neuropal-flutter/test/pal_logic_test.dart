@@ -132,7 +132,7 @@ void main() {
         title: 'Correlation plenoptic imaging with entangled photons',
         status: 'ready',
         readingProgress: 0.38,
-        lastReadAt: DateTime(2026, 11, 18),
+        lastReadAt: DateTime(2026, 11, 18).toIso8601String(),
       );
       final first = at(10, 0, state: NervousState.green, reading: doc).first;
       expect(first.id, 'read:d1');
@@ -171,7 +171,7 @@ void main() {
         title: id,
         status: 'ready',
         readingProgress: p,
-        lastReadAt: DateTime(2026, 11, day),
+        lastReadAt: DateTime(2026, 11, day).toIso8601String(),
       );
       expect(unfinishedReading([d('a', 0.5, 10), d('b', 0.2, 12), d('c', 1, 13), d('n', 0, 14)])?.id, 'b');
       expect(unfinishedReading([d('c', 1, 13)]), isNull);

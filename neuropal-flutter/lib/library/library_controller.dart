@@ -22,7 +22,7 @@ class LibraryController extends ChangeNotifier {
     services.settings.addListener(_onSettingsChanged);
     services.backend.addListener(_onBackendChanged);
     uploads = UploadController(
-      source: services.api,
+      source: () => services.api,
       isDemo: () => services.settings.demoMode,
       onUploaded: _adopt,
     );
@@ -98,9 +98,9 @@ class LibraryController extends ChangeNotifier {
 
   bool _reloadPending = false;
 
-  /// Forgets the list (the session ended): the next person to sign in
-  /// never sees it, and the next Library visit loads afresh. A running
-  /// upload belongs to that session: it stops, and its row goes too.
+  /// Forgets the list (another session, or another server): the next person
+  /// to sign in never sees it, and the next Library visit loads afresh. A
+  /// running upload belongs to that session: it stops, and its row goes too.
   void clear() {
     _epoch++;
     _poll?.cancel();

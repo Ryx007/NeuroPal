@@ -122,7 +122,7 @@ void main() {
     expect(find.byType(LibraryScreen), findsNothing);
     // No way around it: no navigation drawer on this screen.
     expect(find.byIcon(Icons.menu_rounded), findsNothing);
-    expect(find.text('Cloud · api.ryx007.work'), findsOneWidget);
+    expect(find.text('api.ryx007.work'), findsOneWidget);
   });
 
   testWidgets('signing in opens Home; requests carry the token', (
@@ -350,8 +350,8 @@ void main() {
     await tester.tap(find.text('Change server'));
     await tester.pumpAndSettle();
     expect(find.text('Backend connection'), findsOneWidget);
-    expect(find.text('Cloud  ·  in use'), findsOneWidget);
-    expect(field('Custom address (tried first)'), findsOneWidget);
+    expect(find.text('Connected to api.ryx007.work'), findsOneWidget);
+    expect(field('Another server'), findsOneWidget);
   });
 
   for (final (skin, look) in [('Classic', null), ('Signal', signalLook)]) {

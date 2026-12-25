@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:provider/provider.dart';
 
+import '../app_routes.dart';
 import '../data/models.dart';
+import '../pal/pal_bits.dart';
 import '../reader/math_text.dart';
 import '../reader/reader_controller.dart';
 import '../theme/np_style.dart';
@@ -49,8 +51,11 @@ class _AskPanelState extends State<_AskPanel> {
     final source = reader.source;
     final question = _input.text.trim();
     if (doc == null || source == null || question.isEmpty) return;
-    _input.clear();
     final ask = context.read<AskController>();
+    // The keyboard's Send still works while an answer is on its way: what
+    // was typed stays until it can go.
+    if (ask.isBusy(doc.id)) return;
+    _input.clear();
     final future = ask.ask(source, doc.id, question);
     _scrollToEnd();
     await future;
@@ -298,13 +303,16 @@ class _AnswerView extends StatelessWidget {
           data: prettifyMathInMarkdown(answer.answer),
           styleSheet: sheet,
           selectable: true,
+          // Nothing an answer says may make the phone load an address: a
+          // document could have told the model to put one there.
+          imageBuilder: (_, _, alt) => Text(alt ?? ''),
         ),
-        if (answer.mode == 'fallback') ...[
-          const SizedBox(height: 8),
-          Text(
-            'Answered from the document’s raw text (its search index was '
-            'unavailable), so there are no exact passages to cite.',
-            style: s.fonts.body(13, s.textFaint),
+        if (answer.crisis) ...[
+          const SizedBox(height: 12),
+          PalCrisisReply(
+            reply: answer.answer,
+            showReply: false,
+            onCalm: () => Navigator.of(context).pushNamed(AppRoutes.calm),
           ),
         ],
         if (answer.citations.isNotEmpty) ...[
@@ -313,13 +321,6 @@ class _AnswerView extends StatelessWidget {
           const SizedBox(height: 8),
           for (var i = 0; i < answer.citations.length; i++)
             _CitationCard(index: i + 1, citation: answer.citations[i]),
-        ],
-        if (answer.model != null || answer.provider != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            [answer.provider, answer.model].whereType<String>().join(' · '),
-            style: s.fonts.mono(11.5, s.textFaint),
-          ),
         ],
       ],
     );

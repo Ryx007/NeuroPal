@@ -205,8 +205,9 @@ class ReaderPages {
     final n = _pageNumber(want);
     if (real) {
       for (final a in anchors) {
-        if (a.label.toLowerCase() == want.toLowerCase())
+        if (a.label.toLowerCase() == want.toLowerCase()) {
           return timeline.positionAt(a.offset);
+        }
       }
       if (n == null || n < 1 || n > count) return null;
       // A page without text of its own (a full-page figure): the one before.
@@ -414,8 +415,9 @@ List<WordRange> searchWords(
         j += 1;
       } while (j < index.length && index[j].isEmpty);
       if (j >= index.length ||
-          !(k == last ? index[j].startsWith(query[k]) : index[j] == query[k]))
+          !(k == last ? index[j].startsWith(query[k]) : index[j] == query[k])) {
         break;
+      }
     }
     if (k > last) {
       hits.add((start: i, end: j));
@@ -905,10 +907,11 @@ List<Annotation> bookmarksIn(List<Annotation> items, int start, int end) => [
       if (searchWord(w).isNotEmpty) searchWord(w),
   ].take(12).toList();
   final inside = start >= 0 && start < words.length;
-  if (want.isEmpty)
+  if (want.isEmpty) {
     return inside
         ? (start: start, end: math.min(end, words.length - 1), moved: false)
         : null;
+  }
   bool matchesAt(int i) {
     var k = 0;
     for (var j = i; j < words.length && k < want.length; j++) {
@@ -922,8 +925,9 @@ List<Annotation> bookmarksIn(List<Annotation> items, int start, int end) => [
 
   bool startsWord(int i) =>
       i >= 0 && i < words.length && searchWord(words[i]) == want[0];
-  if (inside && matchesAt(start))
+  if (inside && matchesAt(start)) {
     return (start: start, end: math.min(end, words.length - 1), moved: false);
+  }
   // From the nearest word there is (the document may have become shorter).
   final from = _clamp(start, 0, words.length - 1);
   for (var d = 0; from - d >= 0 || from + d < words.length; d++) {

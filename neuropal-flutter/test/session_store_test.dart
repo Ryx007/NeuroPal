@@ -22,17 +22,17 @@ void main() {
   test('loads only NeuroPal sessions; save and clear write through', () async {
     final vault = MemorySessionVault({
       'np.session.$cloudBase': 'cloud-token',
-      'np.session.$tailscaleBase': '', // empty = nothing saved
+      'np.session.$homeBase': '', // empty = nothing saved
       'something.else': 'not ours',
     });
     final store = await SessionStore.load(vault);
     expect(store.tokenFor(cloudBase), 'cloud-token');
-    expect(store.tokenFor(tailscaleBase), isNull);
+    expect(store.tokenFor(homeBase), isNull);
     expect(store.servers, [cloudBase]);
 
-    await store.save(tailscaleBase, 'mac-token');
-    expect(store.tokenFor(tailscaleBase), 'mac-token');
-    expect(vault.values['np.session.$tailscaleBase'], 'mac-token');
+    await store.save(homeBase, 'mac-token');
+    expect(store.tokenFor(homeBase), 'mac-token');
+    expect(vault.values['np.session.$homeBase'], 'mac-token');
 
     await store.clear(cloudBase);
     expect(store.tokenFor(cloudBase), isNull);

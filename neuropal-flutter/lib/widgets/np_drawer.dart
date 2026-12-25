@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../app_routes.dart';
 import '../data/backend.dart';
+import '../data/server_address.dart';
 import '../data/settings_controller.dart';
 import '../pal/pal_avatar.dart';
 import '../pal/pal_bubble.dart';
@@ -251,13 +252,7 @@ class _ConnectionLine extends StatelessWidget {
           text = 'Checking the backend…';
         case BackendState.online:
           on = true;
-          final latency = backend.results
-              .where((r) => r.candidate == backend.active)
-              .firstOrNull
-              ?.latencyMs;
-          text =
-              'Connected · ${backend.active!.label}'
-              '${latency == null ? '' : ' · $latency ms'}';
+          text = 'Connected to ${serverName(backend.server)}';
         case BackendState.offline:
           text = 'Backend offline';
       }

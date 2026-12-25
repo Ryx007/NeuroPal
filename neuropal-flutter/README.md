@@ -22,17 +22,15 @@ flutter pub get
 flutter run                 # a connected phone or an emulator
 ```
 
-The app looks for the backend (BRAIN.md §4) in this order and uses the
-**first that answers** `GET /healthz`:
+The app talks to **one server**: `https://api.ryx007.work`, or the one a build
+is given (`--dart-define=NEUROPAL_SERVER=https://…`), or the one the person
+types (Settings → Server, or **Change** on the sign-in screen). It never moves
+to another by itself: another server is another account and another day. Plain
+`http://` is only accepted for machines at home (a private network, `.local`,
+Tailscale), with a note that it isn't encrypted.
 
-1. the custom address typed in **Settings → Backend connection**,
-2. Cloud: `https://api.ryx007.work` (sign-in required),
-3. Tailscale: `http://ryx-mac-mini.tail73ed8.ts.net:4000`,
-4. home Wi-Fi: `http://192.168.3.169:4000`.
-
-If none answers, the Library says so (with each reason) and offers Retry —
-it never shows fake data. To try the app without a backend, turn on
-**Settings → Demo library (offline)**: two short physics samples, bundled.
+If the server doesn't answer, the Library says so and looks again by itself.
+To try the app without one, turn on **Settings → Demo library (offline)**.
 
 ## Sign-in
 
@@ -56,8 +54,8 @@ Rules (server side: `neuropal-backend/src/routes/auth.js`; app side:
   stays and the app opens offline, as before. Only a 401 ends a session.
 - **One session per server**, in secure storage (`flutter_secure_storage`:
   Android Keystore-backed encryption; iOS Keychain, this device only).
-  A token is only ever sent to the server that issued it — never over
-  plain HTTP to the Mac. Switching the address switches sessions.
+  A token is only ever sent to the server that issued it. Switching the
+  address switches sessions.
 - **Settings → Account → Sign out** forgets this server's session on the
   phone (JWTs can't be revoked server-side; this one is simply gone).
 - The sign-in screen can open **Change server** (the Settings connection
@@ -74,8 +72,8 @@ flutter build apk --release --target-platform android-arm64
 flutter build ios --release
 ```
 
-Cleartext HTTP is allowed on purpose (the cloud server is HTTPS, but the
-Mac mini fallbacks are plain HTTP on the owner's own machines):
+Cleartext HTTP is allowed on purpose (a server at home, typed by hand;
+`lib/data/server_address.dart` refuses it for public names):
 `android/app/src/main/res/xml/network_security_config.xml` and
 `NSAppTransportSecurity` in `ios/Runner/Info.plist`. Revisit both before
 any store release.

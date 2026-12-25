@@ -294,7 +294,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       padding: EdgeInsets.only(
                         bottom: settings.readerFontSize * 0.9,
                       ),
-                      child: p.kind == ParagraphKind.equation
+                      child: p.kind == ReaderParagraphKind.equation
                           ? EquationCard(
                               paragraph: p,
                               mathStyle: mathStyle,
