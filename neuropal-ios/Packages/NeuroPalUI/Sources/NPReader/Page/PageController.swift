@@ -78,33 +78,37 @@ final class PageController: NSObject {
     async function PROBE(wait) {
       const out = document.createElement("div");
       out.setAttribute("data-np-ui", "");
-      out.style.cssText = "position:fixed;left:8px;right:8px;top:40px;z-index:99;background:#fff;color:#000;font:11px/1.35 monospace;padding:6px;white-space:pre-wrap";
+      out.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#fff;color:#000 !important;font:11px/1.3 monospace;padding:4px;white-space:pre-wrap";
       document.body.appendChild(out);
-      const say = (s) => { out.appendChild(document.createTextNode(s + "\\n")); };
+      const say = (s) => { const d = document.createElement("div"); d.textContent = s; d.style.cssText = "color:#000 !important;font-size:11px !important;line-height:1.3 !important"; out.appendChild(d); };
       const p = document.querySelector("p");
       const sum = () => { const g = document.createRange(); g.selectNodeContents(p); return Math.round([...g.getClientRects()].reduce((a, r) => a + r.width, 0)); };
-      const box = (fam) => { const s = document.createElement("span"); s.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:20px ${fam}`; s.textContent = "nonlinear crystal, which emits"; document.body.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return Math.round(w); };
-      const f = document.getElementById("np-font");
-      const faces = () => [...document.fonts].map((x) => x.family.replace(/\\W/g, "").slice(2, 5) + x.weight + x.style[0] + ":" + x.status).join(" ");
-      const state = (n) => say(`${n}: real ${sum()} np ${box('"NP Inter", monospace')} sys ${box("system-ui")} ${faces()}`);
-      say(`css ${f.textContent.length} rules ${f.sheet ? f.sheet.cssRules.length : "-"} ${getComputedStyle(p).fontFamily}`);
+      const faces = () => [...document.fonts].filter((x) => /Inter/.test(x.family)).map((x) => x.weight + x.style[0] + ":" + x.status[0]).join(" ");
+      const state = (n) => say(`${n}: ${sum()} ${faces()}`);
       state("now");
-      const st = document.getElementById("np-style"); st.textContent = st.textContent + " "; await wait(300); state("style again");
-      const t = f.textContent; f.textContent = ""; void document.body.offsetWidth; f.textContent = t; await wait(700); state("font again");
-      // ways to move a highlight
-      const css = document.createElement("style"); css.textContent = [0,1,2,3,4].map((k) => `::highlight(t${k}){background-color:#f00;color:#fff}`).join(""); document.head.appendChild(css);
+      const got = await document.fonts.load('400 20px "NP Inter"', "abc").catch((e) => String(e)); await wait(500);
+      state("load() " + (got.length ?? got));
+      for (const f of document.fonts) if (/Inter/.test(f.family)) f.load().catch(() => {});
+      await wait(600); state("each.load()");
+      // ways to move a highlight, in the text itself
+      const colours = ["#e00", "#0a0", "#25f", "#c70", "#a0a"];
+      const css = document.createElement("style"); css.textContent = colours.map((c, k) => `::highlight(t${k}){background-color:${c};color:#fff;text-decoration:underline #fff 2px;text-underline-offset:.18em}`).join(""); document.head.appendChild(css);
+      const put = (k, r) => { const h = new Highlight(r); h.priority = 4; CSS.highlights.set("t" + k, h); };
       const ways = [
-        (k, r) => { CSS.highlights.set("t" + k, new Highlight(r)); },
-        (k, r) => { CSS.highlights.delete("t" + k); CSS.highlights.set("t" + k, new Highlight(r)); },
-        (k, r) => { const h = CSS.highlights.get("t" + k); if (h) { h.clear(); h.add(r); } else CSS.highlights.set("t" + k, new Highlight(r)); },
-        (k, r) => { const h = CSS.highlights.get("t" + k); if (h) { for (const o of [...h]) h.delete(o); h.add(r); } else CSS.highlights.set("t" + k, new Highlight(r)); },
-        (k, r) => { const h = CSS.highlights.get("t" + k); if (h) for (const o of h) { const e = o.startContainer.parentElement; e.style.backgroundColor = e.style.backgroundColor ? "" : "rgba(0,0,0,0.004)"; } CSS.highlights.delete("t" + k); CSS.highlights.set("t" + k, new Highlight(r)); },
+        put,
+        (k, r) => { CSS.highlights.delete("t" + k); put(k, r); },
+        (k, r) => { const h = CSS.highlights.get("t" + k); if (h) { h.clear(); h.add(r); } else put(k, r); },
+        (k, r) => { const h = CSS.highlights.get("t" + k); CSS.highlights.delete("t" + k); put(k, r); if (h) for (const o of h) { const e = o.startContainer.parentElement; e.style.backgroundColor = e.style.backgroundColor ? "" : "rgba(0,0,0,0.004)"; } },
+        (k, r) => { CSS.highlights.delete("t" + k); requestAnimationFrame(() => put(k, r)); },
       ];
-      const rows = ways.map((_, k) => [0, 1, 2].map((n) => { const b = document.createElement("div"); b.textContent = `way ${k} block ${n} with words`; b.style.cssText = "margin:5px 0 9px"; out.appendChild(b); return b; }));
-      const frame = () => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(d, 90))));
-      for (let n = 0; n < 3; n++) for (let w = 0; w < 2; w++) {
-        rows.forEach((r, k) => { const t = r[n].firstChild; const g = document.createRange(); const at = [0, 12][w]; g.setStart(t, at); g.setEnd(t, at + 4); ways[k](k, g); });
-        await frame();
+      const blocks = [...document.querySelectorAll("h1,h2,h3,p,.np-title")].filter((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top > 0 && b.bottom < innerHeight && e.textContent.trim().length > 3; });
+      const texts = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), l = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (/\\S/.test(n.data)) l.push(n); return l; };
+      const word = (e, last) => { const l = texts(e), n = last ? l[l.length - 1] : l[0]; const m = [...n.data.matchAll(/\\S+/g)]; const w = last ? m[m.length - 1] : m[0]; const g = document.createRange(); g.setStart(n, w.index); g.setEnd(n, w.index + w[0].length); return g; };
+      const frame = () => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(d, 120))));
+      say(`${blocks.length} blocks; red set, green delete+set, blue clear+add, orange delete+set+touch, violet delete, set later`);
+      for (let k = 0; k < ways.length && k + 1 < blocks.length; k++) {
+        ways[k](k, word(blocks[k], true)); await frame();
+        ways[k](k, word(blocks[k + 1], false)); await frame();
       }
     }
     """
