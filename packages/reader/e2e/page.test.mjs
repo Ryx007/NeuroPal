@@ -1,5 +1,6 @@
 // The reading page in Chrome (Android's web view), WebKit (iOS) and Firefox.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after as teardown, before, describe, test } from "node:test";
 
 import { BROWSERS, after, epubChapter, eventsOf, inside, lastPage, launch, open, paragraph, read, say, sentence, servers, textChapter } from "./harness.mjs";
@@ -41,6 +42,39 @@ for (const name of BROWSERS) {
     before(async () => (browser = await launch(name)));
     teardown(() => browser.close());
     const fresh = (o) => open(browser, `${net.appUrl}/`, o);
+
+    test("the reading type is there from the first layout, whatever changes meanwhile", async () => {
+      const page = await fresh();
+      const css = readFileSync(new URL("../assets/font-dyslexic.css", import.meta.url), "utf8");
+      const look = { fontFamily: '"NP OpenDyslexic", sans-serif' };
+      await page.evaluate((css) => {
+        const send = PageView.prototype.receive;
+        PageView.prototype.receive = function (m) {
+          // Another style right behind the first, as when a bar opens.
+          send.call(this, m.type === "style" ? { ...m, fontCss: css } : m);
+          if (m.type === "chapter") for (let i = 1; i < 6; i++) send.call(this, { type: "style", insets: { top: 44, bottom: 48 + i } });
+        };
+      }, css);
+      await read(page, [epubChapter(net.apiUrl, "<p>nonlinear crystal, which emits photon pairs</p>")], { look });
+      const f = await inside(page, 0);
+      await f.waitForFunction(() => document.fonts.status === "loaded");
+      const got = await f.evaluate(() => {
+        const width = (family) => {
+          const s = document.createElement("span");
+          s.setAttribute("style", `position:absolute;white-space:nowrap;font-family:${family} !important`);
+          s.textContent = "nonlinear crystal";
+          document.body.append(s);
+          const w = s.getBoundingClientRect().width;
+          s.remove();
+          return w;
+        };
+        return { own: width('"NP OpenDyslexic", monospace'), mono: width("monospace"), faces: [...document.fonts].map((x) => x.status) };
+      });
+      assert.ok(got.faces.length > 0 && got.faces.every((s) => s === "loaded"), got.faces.join());
+      assert.ok(Math.abs(got.own - got.mono) > 5, JSON.stringify(got));
+      assert.deepEqual(page.faults, []);
+      await page.context().close();
+    });
 
     test("a text chapter fills screens, and no word is cut", async () => {
       const page = await fresh();

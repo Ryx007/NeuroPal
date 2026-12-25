@@ -176,8 +176,9 @@ export function chapterDocument(c, env) {
     (origin ? `<base href="${attr(c.base)}">` : "") +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<title>${attr(c.title || "Chapter")}</title>` +
-    (env.mathCss ? `<style>${styleText(env.mathCss)}</style>` : "") +
-    `<style id="np-font"></style><style id="np-style"></style>` +
+    // (not CSS yet: frame.js takes the type out of it first)
+    (env.mathCss ? `<style id="np-mathcss" type="text/x-np">${styleText(env.mathCss)}</style>` : "") +
+    `<style id="np-style"></style>` +
     `<script type="application/json" id="np-config">${scriptJson(config)}</script>` +
     `<script nonce="${nonce}">${env.runtime}</script>` +
     (epub ? cleanBook(c.xhtml) : "</head><body></body></html>")
