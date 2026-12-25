@@ -113,7 +113,9 @@ private func shape(_ d: Json) -> TextDocument {
         var s = ReadingPlaceState(device: nil)
         for (k, step) in run.enumerated() {
             switch step["do"] as! String {
-            case "open": s = ReadingPlaceState(device: place(step["device"]))
+            case "open":
+                let device = step["device"] as? Json
+                s = ReadingPlaceState(device: place(device), heard: device?["heard"] as? String, unsent: device?["unsent"] as? Bool ?? false)
             case "known": s.serverKnows(place(step["server"]))
             case "moved": s.move(to: int(step["position"]), now: step["now"] as! String, how: .init(rawValue: step["how"] as! String)!)
             case "read": s.read(seconds: Double(int(step["seconds"])))
@@ -124,11 +126,15 @@ private func shape(_ d: Json) -> TextDocument {
             }
             let want = step["state"] as! Json
             let where_ = "run \(n), step \(k): \(step["do"]!)"
-            #expect(s.position == int(want["position"]) && s.at == want["at"] as? String, "\(where_)")
+            #expect(s.position == int(want["position"]) && s.at == want["at"] as? String && s.heard == want["heard"] as? String, "\(where_)")
             #expect([s.known, s.unsent, s.moved, s.go] == ["known", "unsent", "moved", "go"].map { want[$0] as! Bool }, "\(where_)")
             #expect(s.back == number(want["back"]) && s.settled == int(want["settled"]) && Int(s.seconds) == int(want["seconds"]), "\(where_)")
             #expect(s.toSend == update(step["send"]), "\(where_)")
         }
+    }
+    for c in places["mayGo"] as! [Json] {
+        let kept = c["kept"] as! Json
+        #expect(place(kept)!.mayGo(over: place(c["server"]), heard: kept["heard"] as? String) == c["out"] as! Bool, "\(c)")
     }
     for c in places["sessions"] as! [Json] {
         let session = c["session"] as? Json

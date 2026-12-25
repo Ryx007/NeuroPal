@@ -21,7 +21,9 @@ struct AnchorNotice: Hashable, Sendable {
     let id: String
     let title: String
     let body: String
-    /// Hour and minute, and a weekday or a whole date.
+    /// Hour and minute, and a weekday or a whole date. Those that repeat name
+    /// no calendar and no time zone: half past eight is half past eight where
+    /// the phone is, also after a flight and without the app being opened.
     let time: DateComponents
     let repeats: Bool
 
@@ -53,13 +55,12 @@ struct AnchorNotice: Hashable, Sendable {
             }
             let settledEarly = a.minuteOfDay > minute && day.status(of: a, now: now, calendar: gregorian) != .upcoming
             guard settledEarly, room >= 6 else {
-                return [notice(id, DateComponents(calendar: gregorian, hour: a.hour, minute: a.minute), repeats: true)]
+                return [notice(id, DateComponents(hour: a.hour, minute: a.minute), repeats: true)]
             }
             room -= 6
             let today = gregorian.component(.weekday, from: now)
             let week = (1...7).filter { $0 != today }.map { weekday in
-                notice("\(id):\(weekday)", DateComponents(calendar: gregorian, hour: a.hour, minute: a.minute, weekday: weekday),
-                       repeats: true)
+                notice("\(id):\(weekday)", DateComponents(hour: a.hour, minute: a.minute, weekday: weekday), repeats: true)
             }
             let next = gregorian.date(byAdding: .day, value: 7, to: now) ?? now
             var once = gregorian.dateComponents([.year, .month, .day], from: next)
@@ -134,7 +135,8 @@ final class SystemAnchorReminders: AnchorReminderScheduling {
     /// Everything that makes a notification what it is.
     private static func print(_ n: AnchorNotice) -> String {
         let t = n.time
-        let when = [t.year, t.month, t.day, t.weekday, t.hour, t.minute].map { $0.map(String.init) ?? "-" }.joined(separator: ".")
+        let when = ([t.year, t.month, t.day, t.weekday, t.hour, t.minute].map { $0.map(String.init) ?? "-" }
+            + [t.calendar?.timeZone.identifier ?? "-"]).joined(separator: ".")
         return [when, n.repeats ? "r" : "1", n.title, n.body].joined(separator: "\u{1F}")
     }
 }

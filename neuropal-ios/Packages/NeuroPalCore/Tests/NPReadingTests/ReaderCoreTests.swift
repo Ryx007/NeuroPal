@@ -289,6 +289,68 @@ private func shelf(_ body: (DocumentShelf) throws -> Void) rethrows {
     #expect(second.place("b") == place)
 }
 
+/// One shelf for each account: what ends with a session and what waits.
+@Test func everyAccountHasItsOwnShelf() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("np-shelves-\(UUID().uuidString)")
+    let suite = "np-shelves-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+        try? FileManager.default.removeItem(at: base)
+        defaults.removePersistentDomain(forName: suite)
+    }
+    let place = DocumentShelf.Place(place: .init(position: 7, at: "2026-12-24T12:00:00.000Z"), progress: 0.5, lastWordIndex: 7, lastPage: 1, unsent: true)
+    func shelves() -> DocumentShelves { DocumentShelves(base: base, defaults: defaults, later: { $0() }) }
+    func fill(_ shelf: DocumentShelf) {
+        shelf.open("a", version: "1", title: "A")
+        shelf.store("a", "text", Data("private".utf8))
+        shelf.saveCover("a", version: "1", Data([1]))
+        shelf.saveList("library", Data("[]".utf8))
+        shelf.savePlace("a", place)
+    }
+    let home = "https://neuropal.home:4000", hosted = "https://api.example.org"
+
+    var s = shelves()
+    #expect(s.use(server: home, user: "ryx"))
+    #expect(!s.use(server: home, user: "ryx"), "the same one")
+    fill(s.current)
+    // Another server and back: both are as they were, and neither is sent the other's.
+    let atHome = s.current
+    #expect(s.use(server: hosted, user: "ryx-2") && s.current.waiting().isEmpty && s.current.entries().isEmpty)
+    #expect(s.use(server: home, user: "ryx") && s.current.waiting() == ["a"] && s.current.entries().count == 1)
+    #expect(!atHome.isOver, "a book closing meanwhile still saves its place")
+
+    // The server ends the session: what it has too goes, the rest waits, also for the next start.
+    let open = s.current
+    s.wait()
+    #expect(open.isOver)
+    s = shelves()
+    s.wait() // (a start without a session)
+    s.use(server: home, user: "ryx")
+    #expect(s.current.entries().isEmpty && s.current.cover("a", version: "1") == nil && s.current.list("library") == nil)
+    #expect(s.current.place("a") == place && s.current.waiting() == ["a"])
+
+    // Somebody else signs in to that server.
+    let before = s.current
+    s.wait()
+    s.use(server: home, user: "mina")
+    #expect(s.current.waiting().isEmpty)
+    s.use(server: home, user: "ryx")
+    #expect(s.current.waiting().isEmpty && before.isOver, "the one before has left")
+
+    // Signing out leaves nothing, whoever still holds the shelf.
+    fill(s.current)
+    let last = s.current
+    s.leave()
+    last.savePlace("a", place)
+    #expect(last.isOver && s.current.waiting().isEmpty)
+    s = shelves()
+    #expect(s.current.waiting().isEmpty)
+    s.use(server: home, user: "ryx")
+    #expect(s.current.waiting().isEmpty && s.current.place("a") == nil)
+    let files = FileManager.default.enumerator(atPath: base.path)?.compactMap { $0 as? String }.filter { $0.contains("places") } ?? []
+    #expect(files.isEmpty, "\(files)")
+}
+
 @Test func namesNeverLeaveTheShelf() {
     #expect(DocumentShelf.safe("64f0c0ffee00000000000001") == "64f0c0ffee00000000000001")
     for bad in ["../../etc/passwd", "", "a/b", "é", ".", "..", String(repeating: "a", count: 300), "2026-12-24T12:00:00.000Z"] {

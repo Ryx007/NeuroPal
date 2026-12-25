@@ -21,8 +21,10 @@ public struct ReadingPlaceState: Sendable, Equatable {
     public private(set) var at: String?
     /// Does anybody (this device, the server) know where the person was?
     public private(set) var known: Bool
+    /// The stamp of the server's place this device last heard of.
+    public private(set) var heard: String?
     /// The place still has to go to the server.
-    public private(set) var unsent = false
+    public private(set) var unsent: Bool
     /// Did the person or the voice move in this app since it was opened?
     public private(set) var moved = false
     /// The page has to be taken to `position`.
@@ -35,11 +37,16 @@ public struct ReadingPlaceState: Sendable, Equatable {
     public private(set) var seconds = 0.0
 
     /// The document is being opened.
-    /// - Parameter device: the place kept on this device, or nil.
-    public init(device: ReadingPlace?) {
+    /// - Parameters:
+    ///   - device: the place kept on this device, or nil.
+    ///   - heard: what this device had heard of the server's place then.
+    ///   - unsent: the server never got the kept one.
+    public init(device: ReadingPlace?, heard: String? = nil, unsent: Bool = false) {
         position = device?.position ?? 0
         at = device?.at
         known = device != nil
+        self.heard = heard
+        self.unsent = unsent
     }
 
     private var here: ReadingPlace? { at.map { ReadingPlace(position: position, at: $0) } }
@@ -52,6 +59,8 @@ public struct ReadingPlaceState: Sendable, Equatable {
             if at != nil { unsent = true }
             return
         }
+        let before = heard
+        heard = server.at
         guard let here else {
             go = server.position != position
             position = server.position
@@ -60,6 +69,9 @@ public struct ReadingPlaceState: Sendable, Equatable {
         }
         if ReadingPlace.newer(here, server) == here {
             unsent = unsent || server != here
+            // Read somewhere else since this device last heard of it: this
+            // place stands, that one is a tap away.
+            if here.misses(server, heard: before) { back = server.position }
             return
         }
         let elsewhere = server.position != position
@@ -95,6 +107,8 @@ public struct ReadingPlaceState: Sendable, Equatable {
         back = nil
         settled = 3
     }
+    /// It is only a few lines away: no other place to go back to.
+    public mutating func withoutBack() { back = nil }
 
     /// What the server should be told, or nil when there is nothing: never a
     /// place nobody knows, never one that only was loaded.
@@ -107,6 +121,7 @@ public struct ReadingPlaceState: Sendable, Equatable {
     /// The server has stored `sent` and says what holds now (nil from an older server).
     public mutating func sent(_ sent: Update, answer: ReadingPlace?) {
         seconds = max(0, seconds - Double(sent.seconds))
+        heard = answer?.at ?? sent.place?.at ?? heard
         // Moved again while it was on its way: that still has to go.
         if let place = sent.place, place == here { unsent = false }
         if let answer, let at, answer.at > at { serverKnows(answer) }
@@ -114,6 +129,18 @@ public struct ReadingPlaceState: Sendable, Equatable {
 }
 
 public extension ReadingPlace {
+    /// Read somewhere else since this device last heard of it, without a word
+    /// about it here.
+    fileprivate func misses(_ server: ReadingPlace, heard: String?) -> Bool {
+        server.position != position && server.at != at && (heard.map { server.at > $0 } ?? true)
+    }
+
+    /// May this place, kept here, go to the server while its document is
+    /// closed? Not over one from another device that the person hasn't seen here.
+    func mayGo(over server: ReadingPlace?, heard: String?) -> Bool {
+        server.map { !misses($0, heard: heard) } ?? true
+    }
+
     /// GET/PATCH …/progress → a place, or nil when the document was never opened.
     /// - Parameter at: `positionAt`, or `lastOpenedAt` from an older server.
     static func fromServer(isEpub: Bool, lastWordIndex: Double?, lastPage: Double?, at: Date?) -> ReadingPlace? {

@@ -126,10 +126,21 @@ public final class AppSession {
     /// Called with a newly chosen address once a NeuroPal server answers
     /// there (the default address at once), so the app can keep it.
     @ObservationIgnored public var onHostChange: ((URL) -> Void)?
-    /// Called whenever a session ends (sign-out, sign-out everywhere, the
-    /// server refusing it, no session at boot): the app forgets what the
-    /// account left on this device (`AccountTraces`, read-aloud, caches).
-    @ObservationIgnored public var onSessionEnd: (() -> Void)?
+    /// How a session ended.
+    public enum End: Sendable {
+        /// The person signed out, here or everywhere, or deleted the account.
+        case left
+        /// The server refused it (it expired, the password was changed
+        /// elsewhere), or there was none at boot: nobody chose to lose anything.
+        case refused
+    }
+    /// Called whenever a session ends: the app forgets what the account left
+    /// on this device (`AccountTraces`, read-aloud, caches). What only this
+    /// device has waits when it was `refused`.
+    @ObservationIgnored public var onSessionEnd: ((End) -> Void)?
+    /// Called just before the app opens for an account the server confirmed:
+    /// the server ("https://host") and the account's id.
+    @ObservationIgnored public var onAccount: ((_ server: String, _ user: String) -> Void)?
     /// The account is gone: called after `onSessionEnd`, for what stays on this
     /// device when someone only signs out.
     @ObservationIgnored public var onAccountDeleted: (() -> Void)?
@@ -222,7 +233,7 @@ public final class AppSession {
 
     /// Sign out on this device only.
     public func signOut() {
-        endSession()
+        endSession(.left)
     }
 
     /// Ends every session of the account, then this one. A session the
@@ -240,7 +251,7 @@ public final class AppSession {
             store.clear(host: api.host)
             return
         }
-        endSession()
+        endSession(.left)
     }
 
     /// Deletes the account and everything in it on the server, then ends the
@@ -254,7 +265,7 @@ public final class AppSession {
         try await api.deleteAccount(password: password)
         guard self.api === api else { return store.clear(host: api.host) }
         if sessionEpoch == before {
-            endSession()
+            endSession(.left)
         } else if phase != .signedOut {
             return // someone else signed in meanwhile: what is here now is theirs
         }
@@ -370,7 +381,7 @@ public final class AppSession {
         if let rejectedToken, rejectedToken != api.token { return }
         guard phase != .signedOut || api.token != nil else { return }
         if deferEndDuringRotation() { return }
-        endSession()
+        endSession(.refused)
     }
 
     /// A data call sent without a token got a 401, and there is still no
@@ -378,7 +389,7 @@ public final class AppSession {
     /// turned accounts on, or a first launch that opened offline). Sign-in shows.
     func tokenlessRequestRefused() {
         guard api.token == nil, phase == .signedIn || phase == .offline else { return }
-        endSession()
+        endSession(.refused)
     }
 
     // MARK: -
@@ -414,6 +425,7 @@ public final class AppSession {
                 // Answered without a session: a single-user server.
                 isLocalMode = true
             }
+            tellAccount()
             phase = .signedIn
         } catch {
             guard epoch == started else { return }
@@ -422,7 +434,7 @@ public final class AppSession {
                 // NeuroPal answered: it wants a sign-in.
                 keepHostIfNew()
                 if !splash, sentToken != nil, deferEndDuringRotation() { return }
-                endSession()
+                endSession(.refused)
             case APIError.notFound where sentToken == nil && !isLocalMode:
                 // Nothing NeuroPal answers here: sign-in shows the address.
                 user = nil
@@ -458,10 +470,15 @@ public final class AppSession {
         keepHostIfNew()
         store.save(StoredSession(host: Self.origin(host), token: result.token, user: result.user,
                                  kind: ServerAddress.kind(of: host)))
+        tellAccount()
         phase = .signedIn
     }
 
-    private func endSession() {
+    private func tellAccount() {
+        if let user { onAccount?(Self.origin(host), user.id) }
+    }
+
+    private func endSession(_ how: End) {
         if api.token != nil || phase == .signedIn || phase == .offline { sessionEpoch += 1 }
         epoch += 1
         api.token = nil
@@ -470,7 +487,7 @@ public final class AppSession {
         lastCheckedAt = nil
         store.clear(host: host)
         phase = .signedOut
-        onSessionEnd?()
+        onSessionEnd?(how)
     }
 
     /// The address chosen last answered as a NeuroPal server: keep it.
@@ -497,7 +514,7 @@ public final class AppSession {
         rotatingAPI = nil
         endedDuringRotation = false
         swappedDuringRotation = false
-        if end { endSession() }
+        if end { endSession(.refused) }
     }
 
     /// 401s from the API in use (a replaced API's late answers are ignored).

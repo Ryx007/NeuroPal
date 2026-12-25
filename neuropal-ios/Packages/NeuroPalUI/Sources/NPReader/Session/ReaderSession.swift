@@ -138,6 +138,7 @@ final class ReaderSession: Identifiable {
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var background: Task<Void, Never>?
     @ObservationIgnored private var placeRetry: Task<Void, Never>?
+    @ObservationIgnored private var placeAnswered = false
     @ObservationIgnored let placeSaver = SaveScheduler(quiet: 1.5)
     @ObservationIgnored let marksSaver = SaveScheduler(quiet: 1.5)
     @ObservationIgnored private var sendingPlace = false
@@ -215,7 +216,7 @@ final class ReaderSession: Identifiable {
         let id = documentID
         let shelf = self.shelf
         let (kept, savedMarks, list) = await Task.detached { (shelf.place(id), shelf.marks(id), ReaderStores.library(on: shelf)) }.value
-        if place.at == nil { place = ReadingPlaceState(device: kept?.place) }
+        if place.at == nil { place = ReadingPlaceState(device: kept?.place, heard: kept?.heard, unsent: kept?.unsent ?? false) }
         if let savedMarks { marks = savedMarks }
         if document == nil {
             document = list?.first { $0.id == id }
@@ -315,6 +316,7 @@ final class ReaderSession: Identifiable {
         }
         if again { stopListening() }
         isOpenOnPage = false
+        dropNearBack()
         openOnPage()
         refresh()
         noteReading()
@@ -776,7 +778,8 @@ final class ReaderSession: Identifiable {
         let (chapter, word) = ReadingPosition.unpack(place.position)
         let kept = DocumentShelf.Place(place: ReadingPlace(position: place.position, at: at), progress: progressNow,
                                        lastWordIndex: book.isEpub ? word : place.position,
-                                       lastPage: book.isEpub ? chapter : Int(book.pages.label(at: place.position)), unsent: place.unsent)
+                                       lastPage: book.isEpub ? chapter : Int(book.pages.label(at: place.position)), unsent: place.unsent,
+                                       heard: place.heard, isEpub: book.isEpub)
         let id = documentID
         ReaderStores.disk.async { [shelf] in shelf.savePlace(id, kept) }
     }
@@ -792,8 +795,10 @@ final class ReaderSession: Identifiable {
         case .failure(let error):
             guard placeRetry == nil, !(error is CancellationError) else { return }
             placeRetry = Task { [weak self] in
-                for wait in [2.0, 5, 15, 30, 60, 120] {
+                var wait = 2.0
+                while true {
                     try? await Task.sleep(for: .seconds(wait))
+                    wait = min(120, wait * 2.5)
                     guard let self, !Task.isCancelled, !self.isClosed else { return }
                     if let p = try? await self.api.readingProgress(id: self.documentID) {
                         self.placeRetry = nil
@@ -801,20 +806,27 @@ final class ReaderSession: Identifiable {
                         return
                     }
                 }
-                self?.placeRetry = nil
             }
         }
     }
 
     private func take(_ server: ReadingPlace?) {
+        placeAnswered = true
         place.serverKnows(server)
         settlePlace()
+    }
+
+    /// Close by is no other place to go back to.
+    private func dropNearBack() {
+        guard let back = place.back, let book, !place.go, abs(book.pages.ordinal(at: back) - book.pages.ordinal(at: place.position)) <= 1 else { return }
+        place.withoutBack()
     }
 
     private func settlePlace() {
         if place.go, book != nil, !voiceLeads {
             if showsOriginal { originals.show(page: originalPage(at: place.position)) } else if isOpenOnPage { showQuietly(place.position) }
         }
+        dropNearBack()
         if place.unsent { placeSaver.soon() }
         savePlaceHere()
         refresh()
@@ -839,7 +851,9 @@ final class ReaderSession: Identifiable {
 
     func sendPlace() async {
         countTime()
-        guard !sendingPlace, let book, let update = place.toSend else { return }
+        // Nothing goes before the server has said what it knows: what was read
+        // elsewhere would be written over unseen.
+        guard placeAnswered, !sendingPlace, let book, let update = place.toSend else { return }
         sendingPlace = true
         var body = ReadingProgressUpdate(timeSpentSec: update.seconds)
         if let p = update.place {
@@ -851,8 +865,13 @@ final class ReaderSession: Identifiable {
         }
         let answer = try? await api.saveReadingProgress(id: documentID, body)
         sendingPlace = false
-        // Without an answer it stays unsent: here, and for ReaderSync later.
-        guard let answer else { return }
+        // Without an answer it stays unsent, here and for ReaderSync later. The
+        // server is asked again first: somebody may read on elsewhere meanwhile.
+        guard let answer else {
+            placeAnswered = false
+            if !isClosed { known(.failure(APIError.offline)) }
+            return
+        }
         place.sent(update, answer: answer.place(isEpub: book.isEpub))
         if place.go { settlePlace() } else { savePlaceHere() }
         if place.unsent, !isClosed { placeSaver.soon() }
@@ -898,16 +917,20 @@ final class ReaderSession: Identifiable {
             return
         }
         // Another device may have gone on meanwhile.
-        Task {
-            known(await Self.attempt { try await self.api.readingProgress(id: self.documentID) })
-            await sendMarks()
-        }
+        askForPlace()
+        marksSaver.soon()
     }
 
     func connectionIsBack() {
         if case .stopped(.notHere) = phase { return reopen() }
-        placeSaver.soon()
+        if placeAnswered { placeSaver.soon() } else { askForPlace() }
         marksSaver.soon()
+    }
+
+    private func askForPlace() {
+        placeRetry?.cancel()
+        placeRetry = nil
+        Task { known(await Self.attempt { try await self.api.readingProgress(id: self.documentID) }) }
     }
 
     func resignedActive() {

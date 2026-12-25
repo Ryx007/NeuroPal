@@ -11,32 +11,22 @@ enum ReaderStores {
     /// Writes to the shelf, one after the other and never on the main thread.
     nonisolated static let disk = DispatchQueue(label: "io.neuropal.shelf", qos: .utility)
 
-    private nonisolated static let folderKey = "np.library.folder"
-    private nonisolated static let base = DebugLaunch.mock ? FileManager.default.temporaryDirectory.appending(path: "np-mock-library")
-        : URL.applicationSupportDirectory.appending(path: "NeuroPal Library")
-
-    private static func folder() -> String {
-        if !DebugLaunch.mock, let name = UserDefaults.standard.string(forKey: folderKey) { return name }
-        return newFolder()
-    }
-
-    private static func newFolder() -> String {
-        let name = UUID().uuidString
-        if !DebugLaunch.mock { UserDefaults.standard.set(name, forKey: folderKey) }
-        return name
-    }
+    /// Whose shelf it is (one per account).
+    private static let shelves = DocumentShelves(
+        base: DebugLaunch.mock ? FileManager.default.temporaryDirectory.appending(path: "np-mock-library/\(UUID().uuidString)")
+            : URL.applicationSupportDirectory.appending(path: "NeuroPal Library"),
+        defaults: DebugLaunch.mock ? nil : .standard, later: { work in disk.async(execute: work) })
 
     /// The signed-in account's.
-    private(set) static var shelf = DocumentShelf(root: base.appending(path: folder()))
+    static var shelf: DocumentShelf { shelves.current }
+
+    /// True when it isn't the account of before.
+    static func use(server: String, user: String) -> Bool { shelves.use(server: server, user: user) }
 
     /// The session ended, whether anything was opened in it or not (a 401 at
-    /// the start): nothing more is written, and what is there is deleted.
-    static func endAccount() {
-        shelf.end()
-        let name = newFolder()
-        shelf = DocumentShelf(root: base.appending(path: name))
-        disk.async { DocumentShelf.removeOthers(in: base, but: name) }
-    }
+    /// the start).
+    /// - Parameter left: the person signed out or deleted the account.
+    static func endAccount(left: Bool) { left ? shelves.leave() : shelves.wait() }
 
     // MARK: The library's list, for when there is no connection
 

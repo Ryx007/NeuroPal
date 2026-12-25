@@ -23,8 +23,10 @@ enum ReaderSync {
                 } catch APIError.notFound {
                     // Deleted on another device.
                     shelf.forget(id)
-                } catch {
+                } catch APIError.offline, APIError.unauthorized {
                     return // no connection yet: next time
+                } catch {
+                    // One the server doesn't take doesn't hold up the others.
                 }
             }
         }
@@ -34,10 +36,14 @@ enum ReaderSync {
 
     private static func sendPlace(_ id: String, _ api: any NeuroPalAPI, _ shelf: DocumentShelf) async throws {
         guard var kept = shelf.place(id), kept.unsent else { return }
+        // Read on elsewhere while this device was offline: it waits until the
+        // document is opened, where the person sees both places.
+        let isEpub = kept.isEpub ?? (kept.place.position != kept.lastWordIndex)
+        guard kept.place.mayGo(over: try await api.readingProgress(id: id).place(isEpub: isEpub), heard: kept.heard) else { return }
         try await api.saveReadingProgress(id: id, ReadingProgressUpdate(progress: kept.progress, lastWordIndex: kept.lastWordIndex, lastPage: kept.lastPage, at: kept.place.at))
-        // (the server keeps a newer one from elsewhere by itself)
         guard shelf.place(id) == kept else { return }
         kept.unsent = false
+        kept.heard = kept.place.at
         shelf.savePlace(id, kept)
     }
 

@@ -77,13 +77,18 @@ final class AppModel {
         // Page images (ticket URLs) and anything else loaded through the
         // shared session stay in memory only, never on disk.
         URLCache.shared = URLCache(memoryCapacity: 24 << 20, diskCapacity: 0)
-        session.onSessionEnd = { [themeStore, dayStore] in
+        session.onAccount = { [dayStore] server, user in
+            ReaderAccount.use(server: server, user: user)
+            dayStore.opens(for: user)
+        }
+        session.onSessionEnd = { [themeStore, dayStore] how in
             // What the account leaves on this device goes with its session. The
             // day stays: it is the person's, and joins only the account it
-            // belongs to (DaySync).
+            // belongs to (DaySync). The talk with Pal is only here: when the
+            // server ended the session it waits, for the same account (DayStore).
             AccountTraces.remove()
-            ReaderAccount.forget()
-            dayStore.clearChat()
+            ReaderAccount.forget(left: how == .left)
+            if how == .left { dayStore.clearChat() }
             themeStore.forgetServer()
             WidgetCenter.shared.reloadAllTimelines()
         }

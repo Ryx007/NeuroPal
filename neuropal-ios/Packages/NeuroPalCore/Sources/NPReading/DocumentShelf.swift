@@ -3,10 +3,9 @@
 // place in each and its marks. The app's own folder, not in backups,
 // readable once the phone was unlocked.
 //
-// A shelf belongs to one signed-in time. When that ends (`end`) it takes
-// nothing more, whoever still holds it: a reader that is just closing, a
-// download on its way. The next one gets a new folder, and `removeOthers`
-// deletes what is left of the old.
+// Whose shelf it is, DocumentShelves.swift says. When its session ends (`end`)
+// it takes nothing more, whoever still holds it: a reader that is just closing,
+// a download on its way.
 //
 // Making a shelf touches no file. Everything else reads and writes where it
 // is called: never on the main thread, but for the small ones (a place).
@@ -34,12 +33,18 @@ public final class DocumentShelf: @unchecked Sendable {
         public var lastPage: Int?
         /// The server hasn't got it yet.
         public var unsent: Bool
-        public init(place: ReadingPlace, progress: Double, lastWordIndex: Int, lastPage: Int?, unsent: Bool) {
+        /// The stamp of the server's place this device had last heard of then.
+        public var heard: String?
+        /// The position is a chapter and a word in it. (Nil in what earlier versions kept.)
+        public var isEpub: Bool?
+        public init(place: ReadingPlace, progress: Double, lastWordIndex: Int, lastPage: Int?, unsent: Bool, heard: String? = nil, isEpub: Bool? = nil) {
             self.place = place
             self.progress = progress
             self.lastWordIndex = lastWordIndex
             self.lastPage = lastPage
             self.unsent = unsent
+            self.heard = heard
+            self.isEpub = isEpub
         }
     }
 
@@ -60,8 +65,13 @@ public final class DocumentShelf: @unchecked Sendable {
     public func end() { lock.withLock { ended = true } }
     public var isOver: Bool { lock.withLock { ended } }
 
+    /// What the server has too: the documents' texts, their covers, the lists.
+    func removeCopies() {
+        lock.withLock { for folder in ["documents", "covers", "lists"] { try? FileManager.default.removeItem(at: url(folder)) } }
+    }
+
     /// Deletes every shelf under `base` but the one that is used now.
-    public static func removeOthers(in base: URL, but name: String?) {
+    static func removeOthers(in base: URL, but name: String) {
         for old in (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [] where old != name {
             try? FileManager.default.removeItem(at: base.appendingPathComponent(old))
         }

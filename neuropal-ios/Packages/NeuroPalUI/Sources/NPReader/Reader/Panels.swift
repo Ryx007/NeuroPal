@@ -444,6 +444,7 @@ struct GoToPanel: View {
 /// Writing on a highlight.
 struct NotePanel: View {
     @Environment(\.npTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
     let session: ReaderSession
     let id: String
     @State private var text = ""
@@ -484,8 +485,12 @@ struct NotePanel: View {
             text = mark?.note ?? ""
             focused = true
         }
-        // Something written never goes with a swipe.
+        // Something written never goes with a swipe, nor with an app that the
+        // system ends in the background.
         .interactiveDismissDisabled(changed)
+        .onChange(of: scenePhase) {
+            if scenePhase != .active, changed { session.write(note: text.trimmingCharacters(in: .whitespacesAndNewlines), on: id) }
+        }
         .confirmationDialog("Keep what you wrote?", isPresented: $asking, titleVisibility: .visible) {
             Button("Save", action: save)
             Button("Discard", role: .destructive) { session.panel = nil }

@@ -288,7 +288,7 @@ public final class DayStore {
         return true
     }
 
-    /// The chat goes, here and on disk: "Clear chat", and every sign-out.
+    /// The chat goes, here and on disk: "Clear chat", and signing out.
     public func clearChat() {
         chat = []
         chatDraft = ""
@@ -296,6 +296,10 @@ public final class DayStore {
         chatRound += 1
         if let chatURL { try? FileManager.default.removeItem(at: chatURL) }
     }
+
+    /// The app is about to open for this account (`AppSession.onAccount`):
+    /// what another person said to Pal on this device goes before anything shows.
+    public func opens(for userID: String) { if !userID.isEmpty { chatBelongs(to: DaySync.key(userID)) } }
 
     /// `account` is signed in now. Another person's chat goes first.
     func chatBelongs(to account: String) {

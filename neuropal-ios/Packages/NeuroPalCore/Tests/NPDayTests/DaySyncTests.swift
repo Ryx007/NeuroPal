@@ -568,6 +568,7 @@ private func at(_ h: Int, _ m: Int, day: Int = 29) -> Date {
     let list = AnchorNotice.all(for: d, now: at(7, 0), calendar: utc)
     #expect(list.map(\.id) == ["anchor:a1", "anchor:a3", "anchor:a4"], "medication first, and not the silent one")
     #expect(list.allSatisfy { $0.repeats && $0.time.weekday == nil && $0.time.day == nil })
+    #expect(list.allSatisfy { $0.time.calendar == nil && $0.time.timeZone == nil }, "at the clock where the phone is, not where it was")
     #expect(list[0].title == "Morning meds" && list[0].body == "With water" && list[0].time.hour == 8 && list[0].time.minute == 30)
     #expect(list[1].body == "13:00")
 }
@@ -578,6 +579,7 @@ private func at(_ h: Int, _ m: Int, day: Int = 29) -> Date {
     let list = AnchorNotice.all(for: d, now: at(8, 0), calendar: utc).filter { $0.id.hasPrefix("anchor:a1") }
     #expect(list.count == 7)
     #expect(list.filter(\.repeats).compactMap(\.time.weekday) == [1, 2, 3, 4, 6, 7], "not today, a Thursday")
+    #expect(list.allSatisfy { !$0.repeats || $0.time.calendar == nil && $0.time.timeZone == nil })
     let once = list.first { !$0.repeats }
     #expect(once?.time.day == 5 && once?.time.month == 11 && once?.time.hour == 8, "next Thursday, once")
     // After its time, and the day after, a daily one does it again.

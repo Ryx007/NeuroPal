@@ -652,7 +652,7 @@ private final class FakeReminders: SitReminderScheduling {
     let store = DayStore(day: .starter, fileURL: nil, chatURL: chatURL)
     let session = AppSession(host: host, store: MemorySessionStore(StoredSession(host: AppSession.origin(host), token: "mock-token")),
                              makeAPI: { MockNeuroPalAPI(host: $0, latency: .zero) })
-    session.onSessionEnd = { store.clearChat() }
+    session.onSessionEnd = { how in if how == .left { store.clearChat() } }
     await session.boot()
     store.chatBelongs(to: "ryx")
     store.appendChat(PalChatLine(role: .user, text: "I don’t want to be here anymore"))
@@ -687,6 +687,21 @@ private final class FakeReminders: SitReminderScheduling {
     #expect(again.chat.isEmpty && again.chatDraft.isEmpty && !FileManager.default.fileExists(atPath: chatURL.path))
 }
 
+/// The server ended the session (it ran out, the password was changed
+/// elsewhere): the talk is only on this device, so it waits for its person.
+@MainActor
+@Test func theChatWaitsWhenTheServerEndsTheSession() async {
+    let chatURL = tempURL("pal-chat.json")
+    let store = DayStore(day: .starter, fileURL: nil, chatURL: chatURL)
+    store.opens(for: "ryx")
+    store.appendChat(PalChatLine(role: .user, text: "Hello"))
+    let again = DayStore(day: .starter, fileURL: nil, chatURL: chatURL) // (the app was closed meanwhile)
+    again.opens(for: "ryx")
+    #expect(again.chat.map(\.text) == ["Hello"])
+    again.opens(for: "mina")
+    #expect(again.chat.isEmpty && !FileManager.default.fileExists(atPath: chatURL.path))
+}
+
 /// Deleting the account with the real session: what the app does in
 /// `onSessionEnd` and `onAccountDeleted`.
 @MainActor
@@ -697,7 +712,7 @@ private final class FakeReminders: SitReminderScheduling {
     let keys = MemorySessionStore(StoredSession(host: AppSession.origin(host), token: "mock-token"))
     let session = AppSession(host: host, store: keys, makeAPI: { MockNeuroPalAPI(host: $0, latency: .zero) })
     var ends: [String] = []
-    session.onSessionEnd = { ends.append("session"); store.clearChat() }
+    session.onSessionEnd = { how in ends.append(how == .left ? "session" : "refused"); store.clearChat() }
     session.onAccountDeleted = { ends.append("account"); store.startOver() }
     await session.boot()
     store.checkIn(.red)
