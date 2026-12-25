@@ -230,7 +230,17 @@ extension ReaderSession {
         case "nextChapter": if let at = contents.first(where: { $0.position > (view?.upperBound ?? 0) }) { jump(to: at.position) }
         case "goBack": goBack()
         case "listen": listen()
+        case "landscape":
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+            try? await Task.sleep(for: .seconds(1))
         case "bookmark": toggleBookmark()
+        #if DEBUG
+        case "fonts":
+            try? await Task.sleep(for: .seconds(2))
+            panel = nil
+            await page.probe() // TEMP-PROBE
+        #endif
         case "yellow", "green", "blue", "pink": highlightSelection(HighlightColour(rawValue: step)!)
         default:
             #if DEBUG

@@ -1,44 +1,9 @@
 # name | devices | appearance | text size | wait | launch arguments (see NeuroPal/LaunchOptions.swift)
-01-signin      | iphone      | dark       | large | 4 | -NPMock 1 -NPSignedOut 1
-02-home        | iphone,ipad | dark       | large | 4 | -NPMock 1 -NPScreen home
-03-library     | iphone,ipad | dark       | large | 4 | -NPMock 1 -NPScreen library
-04-reader      | iphone,ipad | dark       | large | 5 | -NPMock 1 -NPScreen reader
-05-pal         | iphone      | dark       | large | 4 | -NPMock 1 -NPScreen pal
-06-calm        | iphone      | dark       | large | 4 | -NPMock 1 -NPScreen calm
-07-settings    | iphone,ipad | dark       | large | 4 | -NPMock 1 -NPScreen settings
-08-widgets     | iphone      | dark       | large | 4 | -NPMock 1 -NPScreen widgets
-11-home        | iphone      | light      | large | 4 | -NPMock 1 -NPScreen home -NPSkin classic -NPClassicTheme light
-12-library     | iphone      | light      | large | 4 | -NPMock 1 -NPScreen library -NPSkin classic -NPClassicTheme light
-13-reader      | iphone      | light      | large | 5 | -NPMock 1 -NPScreen reader -NPSkin classic -NPClassicTheme light
-21-home-large  | iphone      | dark       | accessibility-extra-large | 4 | -NPMock 1 -NPScreen home
-# The reader. -NPDoc: …02 the EPUB, …07 the long book, …05 a file that couldn't be read.
-31-epub          | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000002
-32-epub-sepia    | iphone      | light | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000002 -NPSkin classic -NPClassicTheme light -NPReaderSettings '{"page":"sepia","font":"serif"}'
-33-skim          | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow skim
-34-contents      | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow contents
-35-notes         | iphone      | light | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow notes -NPSkin classic -NPClassicTheme light
-36-select        | iphone,ipad | light | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,330,300,356" -NPSkin classic -NPClassicTheme light
-37-mark          | iphone      | dark  | large | 7 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,330,300,356 green tap:120,332"
-38-display       | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow display
-39-listening     | iphone,ipad | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1
-40-voice         | iphone      | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1 -NPReaderShow voice
-41-search        | iphone,ipad | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow search -NPSearch "the whole point"
-42-ask           | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen ask
-43-study         | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow study
-44-recap         | iphone      | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReaderShow recap
-45-pages         | iphone      | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReaderShow pages
-46-end           | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow end
-47-unreadable    | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000005
-54-turned        | iphone,ipad | dark  | large | 9 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000002 -NPReaderShow "turn turn turn turn bookmark"
-55-jumped        | iphone      | dark  | large | 8 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow "nextChapter nextChapter"
-56-over-chapters | iphone      | dark  | large | 30 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000002 -NPReaderShow "turn turn listen"
-57-not-here      | iphone      | dark  | large | 5 | -NPMock 1 -NPOffline 1 -NPScreen reader
-58-preparing     | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000004
-48-about         | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow about
-51-reader-large  | iphone      | dark  | accessibility-extra-large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow skim
-52-display-large | iphone      | dark  | accessibility-extra-large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow display
-53-listen-large  | iphone      | dark  | accessibility-extra-large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1
-# The library
-61-list          | iphone,ipad | dark  | large | 4 | -NPMock 1 -NPScreen library -NPLibraryView list
-62-choosing      | iphone      | dark  | large | 4 | -NPMock 1 -NPScreen library -NPLibrarySelect 1
-63-library-large | iphone      | dark  | accessibility-extra-large | 4 | -NPMock 1 -NPScreen library
+p1-plain     | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "fonts"
+p2-display   | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "display fonts"
+p3-voice     | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReadAloud 1 -NPReaderShow "voice fonts"
+p4-display   | iphone,ipad | dark | accessibility-extra-large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "display fonts"
+p5-listen    | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReadAloud 1 -NPReaderShow "fonts"
+p6-contents  | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "contents fonts"
+p7-display   | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "display fonts"
+p8-search    | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "search fonts"
