@@ -12,6 +12,7 @@
 | Second app version | **Flutter for Android and iOS.** Swift only for iOS-native extras Flutter cannot do (WidgetKit widgets, Live Activities, later the Apple Watch app). |
 | Order | **Expo leads.** The existing Expo app gets the v2 design and new modules first; the Flutter app starts with the reader (Module 0) and catches up feature by feature. |
 | Priority (2026-10-31) | **Android and web first.** All four clients stay. New work lands first in Expo, Flutter and the web app (`/app/`). The native iOS app (`neuropal-ios/`) comes last until the Apple Developer account is sorted. |
+| Priority (2026-12-24) | **iOS and web are urgent**, both Android apps follow in the same round. All four clients stay and share one reader (`packages/reader`), one look (`packages/tokens`, `docs/DESIGN.md`) and one crisis check (`packages/care`). |
 | Web | **Two web surfaces:** the existing Expo web build (the NeuroPal app in a browser, served by `neuropal-web` on :8081) **plus** a separate Next.js platform site (`neuropal-platform/`): landing, accounts, the science-for-anyone lessons, WebGL/WebGPU. |
 | Where work happens | Coded in a cloud workspace, pushed as branches/PRs to `Ryx007/NeuroPal`. Android APKs are built there and handed over; iOS builds are verified on GitHub's macOS runners and installed from a Mac. |
 | Look | Two skins, one system: **Classic** (the original, unchanged: 4 themes × 4 accents) and **Signal** (brutal glass, red on graphite by default, every token user-adjustable). Signed off from the v2 render. |
@@ -21,6 +22,8 @@
 ```
 NeuroPal/
 ├── packages/tokens/       ★ design tokens + appearance logic (single source of truth)
+├── packages/reader/       ● the reading page and the reader's rules, for all apps
+├── packages/care/         ● crisis check, answer and help lines, for all apps
 ├── neuropal-backend/      Node/Express API (+ webServer.js for the Expo web build)
 ├── neuropal-expo-app/     Expo SDK 55 app — Android (primary), iOS, web   [LEADS]
 ├── neuropal-flutter/      ★ Flutter app — Android + iOS, reader-first      [FOLLOWS]
@@ -31,7 +34,7 @@ NeuroPal/
 ├── docs/                  BRAIN · HANDOFF · PROJECT-STATUS · this plan
 └── .github/workflows/     ★ CI for all of the above
 ```
-★ = new in v2. ◆ = new in round 3 (2026-10-29, branch `v3-apple-web`, PR #3). Round 4 (2026-11-19, branch `v4-android-web`, PR #4) adds no folders: day sync, the Flutter Home/Pal/upload and the web study tools live in the existing ones.
+● = new in round 5 (2026-12-25, branch `v5-reader`, PR #5). ★ = new in v2. ◆ = new in round 3 (2026-10-29, branch `v3-apple-web`, PR #3). Round 4 (2026-11-19, branch `v4-android-web`, PR #4) adds no folders: day sync, the Flutter Home/Pal/upload and the web study tools live in the existing ones.
 
 ## 3. Shared contracts
 
