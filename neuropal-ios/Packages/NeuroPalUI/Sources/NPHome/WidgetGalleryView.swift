@@ -58,6 +58,7 @@ public struct WidgetGalleryView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .defaultScrollAnchor(DebugLaunch.bool("NPWidgetsEnd") ? .bottom : .top)
         .background(theme.surfaceLowest.ignoresSafeArea())
         .task(id: session.phase) {
             guard session.isSignedIn, let docs = try? await session.api.documents(query: nil) else { return }

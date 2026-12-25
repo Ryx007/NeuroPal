@@ -60,23 +60,31 @@ public struct HomeRootView: View {
 
     private var wide: Bool { width >= 700 }
     private var lying: Bool { height == .compact }
+    private var field: Bool { NPFieldBand.shows(in: theme) && !lying }
 
     private func page(now: Date) -> some View {
         let red = day.day.currentCheckIn(now: now)?.state == .red
         let tiles = visibleTiles(now)
         return ScrollView {
             VStack(alignment: .leading, spacing: 32) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if NPFieldBand.shows(in: theme) && !lying {
-                        NPFieldBand(resting: red).frame(height: wide ? 120 : 88).padding(.horizontal, wide ? -32 : -20).padding(.bottom, 8)
+                VStack(alignment: .leading, spacing: 8) {
+                    if field {
+                        NPFieldBand(resting: red).opacity(red ? 0.35 : 1)
+                            .frame(height: wide ? 120 : 88)
+                            .padding(.horizontal, wide ? -32 : -20)
                     }
-                    Text(greeting(now)).font(theme.pageTitle(wide: width >= 1024)).tracking(theme.displayTracking)
-                        .foregroundStyle(theme.onSurface)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                        .font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant)
+                    // A phone lying down is low: one line, and no big title.
+                    let line = lying ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                        : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    line {
+                        Text(greeting(now)).font(lying ? theme.sectionTitle : theme.pageTitle(wide: width >= 1024)).tracking(theme.displayTracking)
+                            .foregroundStyle(theme.onSurface)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            .font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
                 if wide {
                     columns(tiles, now: now)
                 } else {
@@ -84,7 +92,7 @@ public struct HomeRootView: View {
                 }
             }
             .padding(.horizontal, wide ? 32 : 20)
-            .padding(.top, NPFieldBand.shows(in: theme) && !lying ? 0 : lying ? 12 : 24)
+            .padding(.top, field ? 0 : lying ? 12 : 24)
             .padding(.bottom, 32)
             .frame(maxWidth: 1200)
             .frame(maxWidth: .infinity)

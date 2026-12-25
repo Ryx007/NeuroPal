@@ -15,7 +15,7 @@ struct DaySettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SettingToggle(title: "Keep my day in sync",
                               note: "Check-ins, anchors, the minimum day and the brain dump are the same on all your devices. "
-                                  + "What you say to Pal stays here.",
+                                  + "The talk with Pal isn’t part of it.",
                               isOn: $sync.enabled)
                 Text(sync.status).font(theme.secondLine).foregroundStyle(theme.onSurface)
                     .fixedSize(horizontal: false, vertical: true)

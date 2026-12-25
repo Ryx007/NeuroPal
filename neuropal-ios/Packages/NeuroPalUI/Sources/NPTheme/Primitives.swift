@@ -129,7 +129,8 @@ public struct NPSecondaryButtonStyle: ButtonStyle {
     }
 }
 
-/// A word that does something: Edit, Change, Not now.
+/// A word that does something: Edit, Change, Not now. Without the accent while
+/// the person is overwhelmed.
 public struct NPTextButtonStyle: ButtonStyle {
     let destructive: Bool
     public init(destructive: Bool = false) { self.destructive = destructive }
@@ -138,6 +139,7 @@ public struct NPTextButtonStyle: ButtonStyle {
 
     private struct Face: View {
         @Environment(\.npTheme) private var theme
+        @Environment(\.npQuiet) private var quiet
         @Environment(\.isEnabled) private var isEnabled
         let configuration: Configuration
         let destructive: Bool
@@ -145,7 +147,7 @@ public struct NPTextButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(theme.buttonFont)
-                .foregroundStyle(destructive ? theme.error : theme.accentText)
+                .foregroundStyle(destructive ? theme.error : quiet ? theme.onSurfaceVariant : theme.accentText)
                 .frame(minWidth: 48, minHeight: 48)
                 .contentShape(Rectangle())
                 .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.45)
