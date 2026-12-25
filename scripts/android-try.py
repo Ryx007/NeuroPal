@@ -85,16 +85,28 @@ def fault(what, seen=None):
     shot(f"fault-{len(faults):02d}")
 
 
+stalls = [0]
+
+
 def find(pattern, wait=12, need=True):
     end = time.time() + wait
     while True:
         seen = screen()
-        if any("isn't responding" in s[0] for s in seen):  # the emulator's own programs, while it wakes up
-            shell("input keyevent 4" if not any(s[0] == "Wait" for s in seen) else "input tap %d %d" % next(s[1] for s in seen if s[0] == "Wait"))
-            time.sleep(4)
-            start()
-            time.sleep(3)
-            continue
+        stuck = next((s[0] for s in seen if "isn't responding" in s[0]), None)
+        if stuck and stalls[0] < 12:
+            # Mostly the emulator's own programs while it wakes up; the app itself is a fault.
+            stalls[0] += 1
+            say(f"  ({stuck})")
+            if "NeuroPal" in stuck:
+                fault(stuck)
+            wait_button = next((s[1] for s in seen if s[0] == "Wait"), None)
+            shell(f"input tap {wait_button[0]} {wait_button[1]}" if wait_button else "input keyevent 4")
+            time.sleep(5)
+            if "NeuroPal" not in stuck:
+                start()
+                time.sleep(3)
+            if time.time() < end + 60:
+                continue
         hits = [s for s in seen if re.search(pattern, s[0], re.I)]
         if hits:
             best = [h for h in hits if re.fullmatch(pattern, h[0], re.I)] or hits
