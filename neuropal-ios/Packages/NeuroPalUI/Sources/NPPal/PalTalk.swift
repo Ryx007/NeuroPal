@@ -148,7 +148,8 @@ private struct MessageView: View {
                 .padding(.leading, 48)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else if line.crisis {
-            CrisisAnswer(line.text)
+            // It is scrolled to the top: clear of the sheet's grip there.
+            CrisisAnswer(line.text).padding(.top, 24)
         } else {
             Text(line.text).font(theme.bodyFont).foregroundStyle(theme.onSurface)
                 .textSelection(.enabled)

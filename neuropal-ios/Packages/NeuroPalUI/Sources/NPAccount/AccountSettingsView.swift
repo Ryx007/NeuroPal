@@ -242,7 +242,7 @@ struct ChangePasswordSheet: View {
             // (or moved to another server) before the answer came.
             trouble = "Your password was changed. This device was signed out meanwhile: sign in with the new password."
         } catch APIError.server(status: 401, let message) {
-            fail(.current, message.isEmpty ? "That isn’t the current password." : AccountWords.sentence(message))
+            fail(.current, message.isEmpty ? "That isn’t the current password." : message.capitalizedFirst)
         } catch {
             trouble = AccountWords.message(for: error)
         }

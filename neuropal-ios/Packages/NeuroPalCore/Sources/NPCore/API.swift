@@ -112,7 +112,7 @@ public enum APIError: Error, Equatable, Sendable, LocalizedError {
         case .forbidden(let m): return m.isEmpty ? "That isn't allowed." : m
         case .notFound: return "Not found."
         case .staleAppearance: return "Your look changed on another device."
-        case .rateLimited(let s): return s.map { "Too many tries — wait \($0) s." } ?? "Too many tries — wait a moment."
+        case .rateLimited(let s): return s.map { "Too many tries. Wait \($0) seconds." } ?? "Too many tries. Wait a moment."
         case .server(_, let m): return m.isEmpty ? "Something went wrong on the server." : m
         case .decoding: return "The server sent something unexpected."
         }

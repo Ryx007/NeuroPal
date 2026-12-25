@@ -270,10 +270,6 @@ struct AnchorFormView: View {
     }
 }
 
-private extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-}
-
 #Preview("Anchors") { HomePreview(theme: .classic) { AnchorsView() } }
 
 #Preview("New anchor") { HomePreview(theme: .signal) { AnchorFormView(anchor: nil) { _ in } } }

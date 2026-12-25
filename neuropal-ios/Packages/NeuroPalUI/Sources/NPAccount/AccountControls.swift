@@ -112,17 +112,14 @@ struct BusyLabel: View {
 
 /// Plain words for what went wrong on the way to the server.
 enum AccountWords {
-    /// "invalid email or password" → "Invalid email or password".
-    static func sentence(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
-
     static func message(for error: Error) -> String {
         switch error {
         case APIError.offline: return "Can’t reach the server. Check the address below, then try again."
         case APIError.rateLimited(let seconds): return tooManyTries(seconds)
-        case APIError.forbidden(let m): return m.isEmpty ? "That isn’t allowed on this server." : sentence(m)
+        case APIError.forbidden(let m): return m.isEmpty ? "That isn’t allowed on this server." : m.capitalizedFirst
         case APIError.notFound: return "No NeuroPal server answered at this address."
         case APIError.server(let status, let m):
-            if !m.isEmpty { return sentence(m) }
+            if !m.isEmpty { return m.capitalizedFirst }
             return status >= 500 ? "Something went wrong on the server. Try again in a moment." : "That didn’t work. Try again."
         case APIError.decoding: return "The server sent something unexpected. Try again."
         case APIError.unauthorized: return "Your session has ended. Sign in again."

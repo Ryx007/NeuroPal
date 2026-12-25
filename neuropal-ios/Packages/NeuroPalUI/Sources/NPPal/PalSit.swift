@@ -67,7 +67,7 @@ private struct SitRunning: View {
             let left = sit.leftLabel(at: ctx.date)
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(left.prefix(1).uppercased() + left.dropFirst())
+                    Text(left.capitalizedFirst)
                         .font(theme.font(.displaySemi, size: 34, relativeTo: .largeTitle)).tracking(theme.displayTracking)
                         .foregroundStyle(theme.onSurface)
                     if !sit.label.isEmpty { Text(sit.label).font(theme.bodyFont).foregroundStyle(theme.onSurfaceVariant) }

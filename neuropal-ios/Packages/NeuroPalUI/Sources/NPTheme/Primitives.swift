@@ -458,6 +458,11 @@ private struct NPToggleTint: ViewModifier {
 
 // MARK: - Fields
 
+public extension String {
+    /// "give or take" → "Give or take".
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
 public extension NPTheme {
     /// What an empty field asks for. (The system's own grey is too faint.)
     func prompt(_ text: String) -> Text { Text(text).foregroundStyle(onSurfaceVariant) }

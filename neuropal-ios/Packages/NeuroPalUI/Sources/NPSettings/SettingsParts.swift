@@ -106,7 +106,3 @@ struct PlaceLink: View {
         .accessibilityAddTraits(.isButton)
     }
 }
-
-extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-}

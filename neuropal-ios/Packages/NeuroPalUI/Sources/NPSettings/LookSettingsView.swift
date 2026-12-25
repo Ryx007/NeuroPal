@@ -22,7 +22,7 @@ struct LookSettingsView: View {
     var body: some View {
         ScrollViewReader { proxy in
             page.onChange(of: proposal) { _, next in
-                if next != nil { withAnimation(theme.answer) { proxy.scrollTo("offer", anchor: .bottom) } }
+                if next != nil { withAnimation(theme.answer) { proxy.scrollTo("offer", anchor: .center) } }
             }
         }
         .toolbar {
