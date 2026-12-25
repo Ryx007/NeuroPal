@@ -33,7 +33,8 @@ final class WritingTests: XCTestCase {
     func testAHeavyLineBringsTheCalmingSteps() throws {
         let app = start("pal", "-NPPalTool", "dump")
         let field = app.textFields["New line for the brain dump"]
-        write("I don't want to be here anymore\n", in: field)
+        write("I don't want to be here anymore", in: field)
+        field.typeText("\n")
         XCTAssertTrue(app.buttons["Calming steps"].waitForExistence(timeout: 5))
         XCTAssertNotEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true)
     }

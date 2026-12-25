@@ -1,3 +1,4 @@
+import NPCore
 import NPTokens
 import SwiftUI
 
@@ -516,8 +517,8 @@ public extension View {
     /// this, Return after the last word does `action` instead.
     func npReturn(in text: Binding<String>, perform action: @escaping () -> Void) -> some View {
         onChange(of: text.wrappedValue) { old, new in
-            guard new == old + "\n" else { return }
-            text.wrappedValue = old
+            guard let words = ReturnKey.pressed(old, new) else { return }
+            text.wrappedValue = words
             action()
         }
     }

@@ -373,3 +373,18 @@ struct AccountTracesTests {
         #expect(FileManager.default.fileExists(atPath: day.path), "it's the person's, not the account's")
     }
 }
+
+@Test func returnAfterTheLastWordIsNotALineBreak() {
+    #expect(ReturnKey.pressed("call the lab", "call the lab\n") == "call the lab")
+    #expect(ReturnKey.pressed("", "\n") == "")
+    // The keyboard's correction comes with it.
+    #expect(ReturnKey.pressed("call the lsb", "call the lab\n") == "call the lab")
+    #expect(ReturnKey.pressed("I think alot", "I think a lot\n") == "I think a lot")
+    #expect(ReturnKey.pressed("one\ntwo", "one\ntwo\n") == "one\ntwo")
+    // Something typed, a line break in the middle, one that a deletion laid bare, a paste.
+    #expect(ReturnKey.pressed("call", "calls") == nil)
+    #expect(ReturnKey.pressed("call the lab", "call\n the lab") == nil)
+    #expect(ReturnKey.pressed("one\nt", "one\n") == nil)
+    #expect(ReturnKey.pressed("", "a whole pasted line\n") == nil)
+    #expect(ReturnKey.pressed("see", "see this pasted line\n") == nil)
+}
