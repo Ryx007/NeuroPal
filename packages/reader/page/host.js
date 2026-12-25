@@ -31,7 +31,11 @@
 //   quiet {chapter, ranges: [[s,e]…]}  count, but aren't read aloud (hidden text, note numbers)
 //   page {chapter, page, pages, first, last, atStart, atEnd, words, reason}
 //        reason: open | turn | go | voice | link | scroll | layout
-//   tap {chapter, word, x, y, mouse} · corner {} · leaveSkim {}
+//   tap {chapter, word, x, y, mouse, double?} · corner {} · leaveSkim {}
+//        One tap always calls the controls. While the voice is open (between
+//        speak and hush) two quick ones on a word come as one with double: true,
+//        and a single one comes after the moment that takes: the voice goes
+//        there. A mouse's click has no double; it moves the voice by itself.
 //   select {chapter, start, end, text, box, done} | {none: true}
 //   mark {id, chapter, box} · link {href, external, chapter} · jump {chapter, first}
 //   key {key, shift} · pinch {scale, done} · haptic {kind} · found {ref, index, chapter}
@@ -99,6 +103,7 @@ export class PageView {
     this.rulerOn = false;
     this.skimming = null;
     this.voice = null;
+    this.firstTap = null; // while the voice is open: is it one tap or two?
     this.turnedAt = -Infinity; // by hand
     this.busy = false;
 
@@ -233,6 +238,19 @@ export class PageView {
     if (m.chapter === this.current && f && f.ready) this.post(f, say);
     else if (follow && (!this.target || this.target.chapter !== m.chapter)) this.go({ chapter: m.chapter, word: m.word, reason: "voice" });
     else if (f && f.ready) this.post(f, { ...say, follow: false });
+  }
+
+  tapped(m) {
+    const first = this.firstTap;
+    clearTimeout(first?.timer);
+    this.firstTap = null;
+    if (!this.voice || m.mouse || m.word < 0) return this.emit("tap", m);
+    if (first && first.chapter === m.chapter && Math.hypot(m.x - first.x, m.y - first.y) < 40) return this.emit("tap", { ...m, double: true });
+    const timer = setTimeout(() => {
+      this.firstTap = null;
+      this.emit("tap", m);
+    }, 280);
+    this.firstTap = { chapter: m.chapter, x: m.x, y: m.y, timer };
   }
 
   hush() {
@@ -761,6 +779,8 @@ export class PageView {
         if (here) this.pullEnd(m.dir, m.commit);
         break;
       case "tap":
+        if (here) this.tapped(m);
+        break;
       case "corner":
       case "select":
       case "mark":
