@@ -5,7 +5,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { fetchCover } from "./documents";
 import { onForget } from "./localData";
-import { saveCover, savedCover } from "./offline";
+import { saveCover, savedCover, type SavedCover } from "./offline";
 
 const AT_ONCE = 4;
 /** Sharp at 190 px on a phone's screen, small enough to keep. */
@@ -19,16 +19,19 @@ let running = 0;
 
 const tell = () => listeners.forEach((l) => l());
 
+const urlOf = ({ type, data }: SavedCover) => data && URL.createObjectURL(new Blob([data], { type }));
+
 async function load(id: string, stamp: string): Promise<string | null | undefined> {
   const saved = await savedCover(id);
-  if (saved && saved.stamp === stamp) return saved.blob ? URL.createObjectURL(saved.blob) : null;
+  if (saved?.stamp === stamp) return urlOf(saved);
   try {
     const blob = await fetchCover(id, WIDTH);
-    void saveCover(id, stamp, blob);
-    return blob ? URL.createObjectURL(blob) : null;
+    const cover: SavedCover = { id, stamp, type: blob?.type ?? "", data: blob && (await blob.arrayBuffer()) };
+    void saveCover(cover);
+    return urlOf(cover);
   } catch {
     // Not now (busy, offline): an old picture is better than none.
-    return saved?.blob ? URL.createObjectURL(saved.blob) : undefined;
+    return (saved && urlOf(saved)) || undefined;
   }
 }
 

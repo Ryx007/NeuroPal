@@ -130,6 +130,15 @@ test('files that belong to nothing are cleared after a day; nothing else in the 
     assert.ok(fs.existsSync(path.join(tmp, doc.file.relativePath)) && fs.existsSync(other));
 });
 
+test('files of someone this database knows nothing of are never touched: it may be the wrong database', async () => {
+    const { purgeOnce } = require('../src/services/purge');
+    const dir = path.join(tmp, 'documents', 'a'.repeat(24));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '1700000000000-thesis.pdf'), 'years of work');
+    await purgeOnce(Date.now() + 400 * DAY);
+    assert.ok(fs.existsSync(path.join(dir, '1700000000000-thesis.pdf')));
+});
+
 test('an upload that breaks off leaves no file, and a damaged one is no server error', async () => {
     const before = fs.existsSync(userDir()) ? fs.readdirSync(userDir()).length : 0;
     await new Promise((done) => {

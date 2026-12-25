@@ -731,12 +731,28 @@ main:focus {
   background: var(--np-accent-fill);
 }
 
+/* Windows' contrast themes take tints away: what is chosen keeps a mark, a
+   slider its line, and an icon the colour of its words. */
 @media (forced-colors: active) {
   .np-chip[aria-pressed="true"],
   .np-chip[aria-checked="true"],
   .np-icon-btn[aria-pressed="true"] {
     border-color: Highlight;
     outline: 2px solid Highlight;
+  }
+
+  [aria-current]:not([aria-current="false"]),
+  [role="tab"][aria-selected="true"] {
+    text-decoration: underline 3px;
+    text-underline-offset: 0.35em;
+  }
+
+  .np-range {
+    --track: CanvasText;
+  }
+
+  svg {
+    color: inherit !important;
   }
 }
 

@@ -529,7 +529,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
   font-family: var(--font-display);
-  font-size: 9.2cqw;
   font-variation-settings: "wdth" var(--title-wdth);
   font-weight: var(--title-weight);
   overflow-wrap: break-word;

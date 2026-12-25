@@ -97,5 +97,6 @@ and the reader's settings.
 | `sessionStorage` `np.session` | The sign-in, until the tab closes. With "Keep me signed in" it is `localStorage` `np.session.kept`. Passwords are never kept. |
 | `localStorage` `np.appearance.v1`, `np.app.prefs.v1`, `np.app.reader.v1`, `np.learn.v1` | The look, settings, the reader's page, the lesson's level |
 | `localStorage` `np.app.day.v1`, `np.app.palchat.v1`, `np.app.palsit.v1`, `np.app.studydecks.v1` | The day, the chat with Pal, a sitting, flashcards |
-| IndexedDB `np-offline` | Opened documents, their marks and places |
+| `localStorage` `np.app.place.v1` | The place in the document read last (in `sessionStorage` without "Keep me signed in") |
+| IndexedDB `np-offline` | Opened documents, their marks and places, with "Keep me signed in" |
 | Cache storage `np-app-…` | The app's own files |

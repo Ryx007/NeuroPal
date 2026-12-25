@@ -14,6 +14,7 @@ import { typeLabel } from "@/lib/neuropal/reader/format";
 import { groupVoices, languageName, pickVoice, useVoices, voiceFor, voiceLabel } from "@/lib/neuropal/reader/voices";
 import { durationText, wordsLeftInBook } from "@/lib/neuropal/reader/core";
 import { savedDocument, type SavedDocument } from "@/lib/neuropal/offline";
+import { useMedia } from "@/lib/store";
 import { GoToIcon, InfoIcon, PagesIcon, RecapIcon } from "./icons";
 import { StudyIcon } from "./study/icons";
 import { placeText, useReader, useReading } from "./useReader";
@@ -132,6 +133,7 @@ export function VoicePanel() {
   const lang = useReading((s) => s.book?.lang ?? "en");
   const { matching, others } = groupVoices(voices, lang);
   const picked = voiceFor(lang, prefs.voices, voices);
+  const mouse = useMedia("(hover: hover) and (pointer: fine)");
   return (
     <>
       <div>
@@ -174,6 +176,7 @@ export function VoicePanel() {
           r.sayEquations(equations === "say");
         }}
       />
+      <p className="np-help">{mouse ? "Click a word to hear it from there." : "Tap a word twice to hear it from there."}</p>
       <button type="button" className="np-btn np-btn--ghost" onClick={() => r.stopVoice()}>
         Stop reading aloud
       </button>

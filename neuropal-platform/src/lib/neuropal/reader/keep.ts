@@ -57,6 +57,8 @@ export async function keepNow(doc: NPDocument): Promise<void> {
   await keep({ id, doc, stamp: doc.ingestFinishedAt ?? null, text, manifest }, new AbortController().signal, true);
 }
 
+const sizeOf = (data: string | ArrayBuffer) => (typeof data === "string" ? data.length * 2 : data.byteLength);
+
 async function keepBook(record: SavedDocument, manifest: EpubManifest, signal: AbortSignal) {
   let bytes = 0;
   const seen = new Set<string>();
@@ -70,7 +72,7 @@ async function keepBook(record: SavedDocument, manifest: EpubManifest, signal: A
     const readable = chapters.has(path) || /\.css$/i.test(path);
     const have = await savedFile(record.id, epubPath(path));
     let text = typeof have?.data === "string" ? have.data : null;
-    if (have) bytes += typeof have.data === "string" ? have.data.length * 2 : have.data.size;
+    if (have) bytes += sizeOf(have.data);
     else {
       let res: Response;
       try {
@@ -80,14 +82,14 @@ async function keepBook(record: SavedDocument, manifest: EpubManifest, signal: A
         continue; // a picture the book names and doesn't have
       }
       const type = res.headers.get("Content-Type") || "";
-      const blob = await res.blob();
-      if (blob.size > FILE_BYTES || bytes + blob.size > BOOK_BYTES) {
+      const raw = await res.arrayBuffer();
+      if (raw.byteLength > FILE_BYTES || bytes + raw.byteLength > BOOK_BYTES) {
         if (chapters.has(path)) return;
         continue;
       }
-      if (readable) text = await blob.text();
-      const data = text ?? blob;
-      bytes += typeof data === "string" ? data.length * 2 : data.size;
+      if (readable) text = new TextDecoder().decode(raw);
+      const data = text ?? raw;
+      bytes += sizeOf(data);
       if (!(await saveFile({ id: record.id, path: epubPath(path), type, data }))) return;
       // One file at a time, with air between them: the person is reading.
       await pause(60, signal);

@@ -44,6 +44,7 @@ const U = await import("../src/components/library/uploads.js");
 const { FILTERS, ORDER, refreshLibrary } = await import("../src/components/library/library.js");
 const { forgetCovers, knownCover, loadCover } = await import("../src/components/library/covers.js");
 const { endCopying } = await import("../src/reader/person.js");
+const { coverTitle } = await import("../src/components/coverTitle.js");
 const { equationHeight, equationPage } = await import("../src/components/mathViewHtml.js");
 await link.apiReady;
 await phone.load();
@@ -181,6 +182,21 @@ test("a cover that arrives after the sign-out isn't kept", async () => {
   arrive();
   await loaded;
   assert.deepEqual([[...disk.keys()].filter((k) => k.includes("covers")), knownCover(doc)], [[], undefined]);
+});
+
+test("a cover's title breaks after a dash and at spaces, never inside a word", () => {
+  assert.deepEqual(coverTitle("Hong–Ou–Mandel interference, revisited"), { text: "Hong–\u200BOu–\u200BMandel interference, revisited", size: 20, lines: 4 });
+  assert.equal(coverTitle("A book", true).lines, 4);
+  // How wide these are in the widest of the display faces, in ems (from the font files).
+  for (const [word, ems] of [["Superconductivity", 9.09], ["Elettromagnetismo", 9.29], ["MMMMMMMMMM", 8.78]]) {
+    const { size, lines } = coverTitle(`On ${word} today`);
+    assert.ok(size * ems <= 172 && size > 15, `${word}: ${size}`);
+    assert.ok(lines * size * 1.2 <= 118);
+  }
+  assert.equal(coverTitle("-5 °C – and below").text, "-5 °C – and below");
+  assert.equal(coverTitle("量子光学における光子対の相関とその応用について").size, 20, "these break between their letters");
+  assert.equal(coverTitle("a".repeat(300)).size, 11);
+  assert.equal(coverTitle(undefined).text, "");
 });
 
 // ---- equations -----------------------------------------------------------------------

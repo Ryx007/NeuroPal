@@ -225,22 +225,24 @@ export function LibraryView() {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            className="np-icon-btn"
-            aria-label={prefs.libraryView === "covers" ? "Show as a list" : "Show as covers"}
-            title={prefs.libraryView === "covers" ? "Show as a list" : "Show as covers"}
-            onClick={() => setPrefs({ libraryView: prefs.libraryView === "covers" ? "list" : "covers" })}
-          >
-            {prefs.libraryView === "covers" ? <ListIcon /> : <CoversIcon />}
-          </button>
-          {phone && !chosen ? (
-            <MoreTools onSelect={() => setChosen(new Set())} />
-          ) : (
-            <button type="button" className="np-btn np-btn--quiet np-btn--small" aria-pressed={chosen !== null} onClick={() => setChosen(chosen ? null : new Set())}>
-              {chosen ? "Done" : "Select"}
+          <div className={styles.toolsEnd}>
+            <button
+              type="button"
+              className="np-icon-btn"
+              aria-label={prefs.libraryView === "covers" ? "Show as a list" : "Show as covers"}
+              title={prefs.libraryView === "covers" ? "Show as a list" : "Show as covers"}
+              onClick={() => setPrefs({ libraryView: prefs.libraryView === "covers" ? "list" : "covers" })}
+            >
+              {prefs.libraryView === "covers" ? <ListIcon /> : <CoversIcon />}
             </button>
-          )}
+            {phone && !chosen ? (
+              <MoreTools onSelect={() => setChosen(new Set())} />
+            ) : (
+              <button type="button" className="np-btn np-btn--quiet np-btn--small" aria-pressed={chosen !== null} onClick={() => setChosen(chosen ? null : new Set())}>
+                {chosen ? "Done" : "Select"}
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -13,7 +13,7 @@ import { PageView } from "@/lib/reader-core/page/host.js";
 import { ApiError, errorText } from "../client";
 import { epubManifest, getDocument, getProgress, getRecap, getText, pageImageUrl, reingestDocument, saveProgress, saveProgressOnExit, ticketFor, type PlaceBody } from "../documents";
 import { knownDocument } from "../library";
-import { offlineOn, savedDocument, savedPlace, savePlace, touchSaved, type SavedDocument } from "../offline";
+import { offlineOn, rememberPlace, savedDocument, savedPlace, touchSaved, type SavedDocument } from "../offline";
 import { prefsStore } from "../prefs";
 import { PROCESSING, type Citation, type DocumentStatus, type NPDocument, type Recap } from "../types";
 import { EpubBook, TextBook, type Book, type ChapterCommand, type SearchHit, type Stream, type Tokens } from "./books";
@@ -692,7 +692,8 @@ export class Reader {
       this.set({ selection: null });
       return;
     }
-    if (voice.on && t.word >= 0) {
+    // One tap always calls the controls. Two quick ones on a word send the voice there; a click does, too.
+    if (voice.on && t.word >= 0 && (t.double || t.mouse)) {
       this.listen(book.position(t.chapter, t.word));
       return;
     }
@@ -758,7 +759,7 @@ export class Reader {
     // While the voice reads, the place is the voice's: this is only a look elsewhere.
     if (voice.playing) return;
     const here = position >= first && position <= last;
-    const near = apart(book, position, this.place.position) < 300;
+    const near = apart(book, position, this.place.position) < NEAR;
     this.place = placeMoved(this.place, position, nowIso(), here || near || opts.back ? "turn" : "jump");
     if (opts.back) this.place = placeBackDone(this.place);
     this.moved(true);
@@ -793,6 +794,9 @@ export class Reader {
 
   /** The place changed: show it, keep it here, tell the server soon. */
   private moved(byHand: boolean) {
+    const { book } = this.state;
+    // There again by oneself: nothing to lead back to.
+    if (book && this.place.back !== null && apart(book, this.place.position, this.place.back) < NEAR) this.place = placeBackDone(this.place);
     const { position, back } = this.place;
     this.set({ position, back });
     const t = performance.now();
@@ -823,7 +827,7 @@ export class Reader {
     const { position, at, unsent } = this.place;
     if (!at || !this.state.book) return;
     this.keptAt = performance.now();
-    void savePlace({ id: this.id, position, at, unsent, chapter: this.state.book.hasChapters ? this.state.book.chapterTitle(position) : "", body: this.placeBody() });
+    rememberPlace({ id: this.id, position, at, unsent, chapter: this.state.book.hasChapters ? this.state.book.chapterTitle(position) : "", body: this.placeBody() });
   }
 
   private kind(): "text" | "epub" {
@@ -1672,6 +1676,8 @@ interface Tap {
   word: number;
   x: number;
   mouse: boolean;
+  /** Two quick ones on a word, while the voice is open. */
+  double?: boolean;
 }
 interface Selected {
   chapter: number;
@@ -1690,6 +1696,8 @@ function within(book: Book, position: number): number {
   return book.position(part, word);
 }
 
+/** As many words away is still about the same place. */
+const NEAR = 300;
 /** How many words lie between two positions. */
 const apart = (book: Book, a: number, b: number) => Math.abs(offsetOf(book.timeline, a) - offsetOf(book.timeline, b));
 

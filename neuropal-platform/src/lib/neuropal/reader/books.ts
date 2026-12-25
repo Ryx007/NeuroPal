@@ -481,12 +481,12 @@ const inMedia = (css: string, media: string) => (media.trim() ? `@media ${media.
 async function withSavedFiles(id: string, href: string, xhtml: string): Promise<string> {
   const picture = async (path: string): Promise<string | null> => {
     const f = await savedFile(id, epubPath(path));
-    return f ? dataUrl(typeof f.data === "string" ? new Blob([f.data], { type: f.type }) : f.data) : null;
+    return f ? dataUrl(new Blob([f.data], { type: f.type })) : null;
   };
   const sheet = async (path: string, depth: number): Promise<string | null> => {
     const f = depth < 4 ? await savedFile(id, epubPath(path)) : null;
     if (!f) return null;
-    const css = typeof f.data === "string" ? f.data : await f.data.text();
+    const css = typeof f.data === "string" ? f.data : new TextDecoder().decode(f.data);
     const inside = await loadAll(filesIn(path, css), depth + 1);
     const get = (ref: string) => inside.get(bookPath(path, ref) ?? "");
     return css

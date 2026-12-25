@@ -164,7 +164,7 @@ struct ServerAddressTests {
         ("http://100.128.0.1", .insecure),
         ("http://100.63.255.255", .insecure),
         ("http://192.169.0.1", .insecure),
-        ("http://ryx-mac-mini.tail73ed8.ts.net", .insecure),
+        ("http://mac-mini.tail1.ts.net", .insecure),
         ("ftp://api.ryx007.work", .unsupportedScheme("ftp")),
         ("https://", .invalid),
         ("https://exa mple.org", .invalid),

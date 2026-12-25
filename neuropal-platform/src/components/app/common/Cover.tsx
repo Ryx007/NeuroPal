@@ -15,6 +15,15 @@ interface Jacket {
   lines: { width: number; points: number[] }[];
 }
 
+/** About how wide a word is in the covers' heavy type, in ems: rather too wide than too narrow. */
+const emsOf = (word: string) => [...word].reduce((w, c) => w + (/[iljtfrI.,:;'’()-]/.test(c) ? 0.45 : /[mwMW—]/.test(c) ? 1 : /[^a-zß-ÿ]/.test(c) ? 0.82 : 0.68), 0);
+
+/** The title's size in hundredths of the cover's width: smaller when its longest word wouldn't fit on a line. */
+function titleSize(title: string): number {
+  const words = title.match(/[^\s\-–—/]+[-–—/]*/g) ?? [title];
+  return Math.max(4.5, Math.min(9.2, 84 / Math.max(...words.map(emsOf))));
+}
+
 export const Cover = memo(function Cover({ doc, className }: { doc: Pick<NPDocument, "title" | "meta" | "hasCover" | "ingestFinishedAt" | "_id" | "id">; className?: string }) {
   const picture = useCover(doc.hasCover ? docId(doc) : null, doc.ingestFinishedAt ?? "");
   const j = useMemo(() => coverFor(doc.title) as unknown as Jacket, [doc.title]);
@@ -35,7 +44,7 @@ export const Cover = memo(function Cover({ doc, className }: { doc: Pick<NPDocum
             ))}
           </svg>
           <span className={styles.coverWords}>
-            <b>{doc.title}</b>
+            <b style={{ fontSize: `${titleSize(doc.title)}cqw` }}>{doc.title}</b>
             {author ? <span>{author}</span> : null}
           </span>
         </>
