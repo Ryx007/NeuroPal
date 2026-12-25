@@ -25,7 +25,7 @@
 import { AppState } from "react-native";
 
 import { apiConfigured, apiHost, getApiStatus, subscribeApi } from "../store/ApiLink";
-import { adoptDay, refreshDay, resetDay, setDayOwner, setNervousState } from "../store/slices/homeSlice";
+import { adoptDay, refreshDay, setDayOwner, setNervousState } from "../store/slices/homeSlice";
 import { buildSyncBody, isDayBody, localDate, newestCheckinMs, ownerStep } from "./dayModel";
 import { USE_MOCK, syncDayApi } from "./network";
 
@@ -237,8 +237,13 @@ export function startDaySync(store) {
       // Whose day is it (§8)? Never send one account's day as another's.
       const account = accountOf(store.getState());
       const step = ownerStep(store.getState().home.sync.owner, account);
-      if (step === "reset") quietly(() => store.dispatch(resetDay(account)));
-      else if (step === "join") quietly(() => store.dispatch(setDayOwner(account)));
+      if (step === "other") {
+        // Each account has its own day on this phone (store/persist.js), so this
+        // one is on its way here. Nothing is sent, and nothing is cleared.
+        setPhase("waiting");
+        return;
+      }
+      if (step === "join") quietly(() => store.dispatch(setDayOwner(account)));
 
       const st = store.getState();
       const body = buildSyncBody(st.home, st.pal);

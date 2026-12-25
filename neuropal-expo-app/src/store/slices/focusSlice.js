@@ -1,75 +1,83 @@
 import { createSlice } from "@reduxjs/toolkit";
 
-// Pomodoro state. `endsAt` is an absolute epoch-ms timestamp so the timer
-// survives re-renders, tab switches, app restarts, and clock drift — the UI
-// derives "remaining" from it, never counts down in state.
+import { localDate } from "../../services/dayModel";
+
+// The focus timer. `endsAt` is a moment (epoch ms), so the time left is worked
+// out from the clock and survives anything the app does; paused, `leftMs` keeps
+// what was left. Its alarm follows from this (services/alarms.js).
 
 const initialState = {
   running: false,
-  phase: "work", // 'work' | 'break'
-  endsAt: null, // epoch ms while running
+  phase: "work", // "work" | "break"
+  endsAt: null,
+  leftMs: null,
   workMin: 25,
   breakMin: 5,
+  // Blocks finished on the day `doneOn`; any other day has none yet.
   cyclesDone: 0,
-  notificationId: null,
+  doneOn: null,
 };
+
+const idle = { running: false, endsAt: null, leftMs: null };
+
+function complete(state, at) {
+  if (state.phase === "work") {
+    const day = localDate(new Date(at));
+    state.cyclesDone = state.doneOn === day ? state.cyclesDone + 1 : 1;
+    state.doneOn = day;
+  }
+  Object.assign(state, idle, { phase: state.phase === "work" ? "break" : "work" });
+}
+
+const minutes = (v) => Math.max(1, Math.min(600, Math.round(v)));
 
 const focusSlice = createSlice({
   name: "focus",
   initialState,
   reducers: {
     hydrateFocus(state, action) {
-      Object.assign(state, action.payload || {});
-      // A phase that expired while the app was closed is not "running".
-      if (state.endsAt && state.endsAt <= Date.now()) {
-        if (state.phase === "work") state.cyclesDone += 1;
-        state.phase = state.phase === "work" ? "break" : "work";
-        state.running = false;
-        state.endsAt = null;
-        state.notificationId = null;
-      }
+      const saved = action.payload || {};
+      for (const key of Object.keys(initialState)) if (saved[key] !== undefined) state[key] = saved[key];
+      // It ended while the app was closed.
+      if (state.endsAt && state.endsAt <= Date.now()) complete(state, state.endsAt);
     },
     startPhase(state, action) {
-      state.running = true;
-      state.endsAt = action.payload.endsAt;
-      state.notificationId = action.payload.notificationId || null;
+      Object.assign(state, { running: true, endsAt: action.payload.endsAt, leftMs: null });
     },
-    pausePhase(state) {
-      state.running = false;
-      state.endsAt = null;
-      state.notificationId = null;
+    // Keeps the time that is left; starting again goes on from there.
+    pausePhase: {
+      reducer(state, action) {
+        if (!state.running || !state.endsAt) return;
+        Object.assign(state, idle, { leftMs: Math.max(0, state.endsAt - action.payload) });
+      },
+      prepare: () => ({ payload: Date.now() }),
     },
-    phaseCompleted(state) {
-      if (state.phase === "work") state.cyclesDone += 1;
-      state.phase = state.phase === "work" ? "break" : "work";
-      state.running = false;
-      state.endsAt = null;
-      state.notificationId = null;
+    phaseCompleted: {
+      reducer: (state, action) => complete(state, action.payload),
+      prepare: () => ({ payload: Date.now() }),
     },
+    // Back to a whole block that hasn't started.
     resetFocus(state) {
-      state.running = false;
-      state.phase = "work";
-      state.endsAt = null;
-      state.notificationId = null;
-      state.cyclesDone = 0;
+      Object.assign(state, idle, { phase: "work" });
     },
     setDurations(state, action) {
-      // Arbitrary lengths by request — hour-long deep-work blocks and
-      // 2-minute micro-breaks are both legitimate. Only guard the absurd.
       const { workMin, breakMin } = action.payload;
-      if (workMin) state.workMin = Math.max(1, Math.min(600, Math.round(workMin)));
-      if (breakMin) state.breakMin = Math.max(1, Math.min(600, Math.round(breakMin)));
+      if (workMin) state.workMin = minutes(workMin);
+      if (breakMin) state.breakMin = minutes(breakMin);
+      state.leftMs = null;
     },
   },
 });
 
-export const {
-  hydrateFocus,
-  startPhase,
-  pausePhase,
-  phaseCompleted,
-  resetFocus,
-  setDurations,
-} = focusSlice.actions;
+export const { hydrateFocus, startPhase, pausePhase, phaseCompleted, resetFocus, setDurations } = focusSlice.actions;
+
+/** Finished blocks today. */
+export const blocksToday = (focus, now = new Date()) => (focus.doneOn === localDate(now) ? focus.cyclesDone : 0);
+
+/** Milliseconds left of the block: running, paused or not started. */
+export function focusLeft(focus, now = Date.now()) {
+  if (focus.running && focus.endsAt) return Math.max(0, focus.endsAt - now);
+  return focus.leftMs ?? (focus.phase === "work" ? focus.workMin : focus.breakMin) * 60000;
+}
 
 export default focusSlice.reducer;

@@ -7,7 +7,7 @@
 // sign-in, or a late reply to a request sent with an older token, never
 // signs anyone out. It ends through `endSession`, like every sign-out, so
 // this browser's personal things go with it.
-import { apiBaseStore, mixedContentProblem } from "@/lib/api";
+import { apiBaseStore, unreachableServer } from "@/lib/api";
 import { reportReachable, reportUnreachable } from "./connection";
 import { endSession } from "./localData";
 import { currentSession } from "./owner";
@@ -52,6 +52,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** false for sign-in/sign-up (never sends the session). */
   auth?: boolean;
+  /** Finish even when the page is closing. */
+  keepalive?: boolean;
   /**
    * true where a 401 means "a password you typed is wrong", not "the session
    * is over" (POST /auth/password). The caller then checks the session itself.
@@ -74,7 +76,7 @@ export const seg = (s: string) => encodeURIComponent(s);
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const base = currentBase();
   if (!base) throw new ApiError("Connect to your NeuroPal server first.", 0);
-  const mixed = mixedContentProblem(base);
+  const mixed = unreachableServer(base);
   if (mixed) throw new ApiError(mixed, 0);
   const session = opts.auth === false ? null : currentSession();
   const sentToken = session?.token ?? null;
@@ -95,15 +97,19 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   }
 
   let res: Response;
+  let text: string;
   try {
     res = await fetch(buildUrl(base, path, opts.query), {
       method: opts.method ?? (body ? "POST" : "GET"),
       headers,
       body,
       signal: controller.signal,
+      keepalive: opts.keepalive,
       credentials: "omit",
       cache: "no-store",
     });
+    // Inside the time limit: a body that stops arriving is no answer either.
+    text = await res.text();
   } catch (e) {
     if (opts.signal?.aborted) throw e; // the caller cancelled: not an error to show
     const timedOut = e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError");
@@ -119,7 +125,6 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   }
   reportReachable();
 
-  const text = await res.text();
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;

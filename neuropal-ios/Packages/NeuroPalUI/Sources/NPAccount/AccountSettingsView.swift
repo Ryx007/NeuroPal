@@ -55,6 +55,11 @@ public struct AccountSettingsView: View {
                     .padding(.top, 24)
             }
         }
+        .onAppear {
+            // Mock screenshots only: -NPAccountSheet password | delete.
+            guard DebugLaunch.mock, let sheet = DebugLaunch.string("NPAccountSheet") else { return }
+            (changingPassword, deleting) = (sheet == "password", sheet == "delete")
+        }
         .sheet(isPresented: $deleting) { DeleteAccountSheet().npTheme(theme) }
         .confirmationDialog("Sign out on every device?", isPresented: $asksEverywhere, titleVisibility: .visible) {
             Button("Sign out on every device", role: .destructive) { Task { await signOutEverywhere() } }

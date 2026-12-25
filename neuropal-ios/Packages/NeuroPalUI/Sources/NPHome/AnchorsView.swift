@@ -68,6 +68,8 @@ private struct AnchorRow: View {
     @Environment(\.npTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(DayStore.self) private var day
+    /// Room for "10:00 AM", so that the names stand under each other.
+    @ScaledMetric(relativeTo: .body) private var clock: CGFloat = 84
     let anchor: DayAnchor
     let edit: () -> Void
     let remove: () -> Void
@@ -79,7 +81,7 @@ private struct AnchorRow: View {
             Button(action: edit) {
                 line {
                     Text(DayWords.clock(anchor)).font(theme.rowTitle).monospacedDigit().foregroundStyle(theme.onSurfaceVariant)
-                        .frame(minWidth: typeSize.isAccessibilitySize ? nil : 72, alignment: .leading)
+                        .frame(minWidth: typeSize.isAccessibilitySize ? nil : clock, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(anchor.title).font(theme.rowTitle).strikethrough(status == .done)
                             .foregroundStyle(status == .upcoming ? theme.onSurface : theme.onSurfaceVariant)

@@ -1,8 +1,10 @@
 "use client";
-// A modal dialog on the native <dialog>: the browser traps focus and makes
-// the rest of the page inert; Escape and a click on the backdrop close it;
-// focus goes back to whatever opened it. Content mounts only while open, so
-// every opening starts fresh.
+// A modal on the native <dialog>: focus stays inside, the page behind is
+// inert, focus goes back to whatever opened it. On a phone it comes from
+// below (a grip, a title, Close); from 700 px it is a dialog in the middle.
+// Escape and a press on the backdrop close it, but only a press that began
+// there: selecting text past the edge doesn't. Content mounts only while
+// open, so every opening starts fresh.
 import { useEffect, useRef, type ReactNode } from "react";
 import { CloseIcon } from "./icons";
 import styles from "./common.module.css";
@@ -10,19 +12,25 @@ import styles from "./common.module.css";
 export interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** id of the dialog's visible heading. */
+  /** The heading, beside Close. Without it the content brings its own (labelledBy). */
+  title?: string;
+  /** id of the visible heading. */
   labelledBy: string;
   describedBy?: string;
-  /** Wider layout for two-column content (e.g. the anchors editor). */
+  /** Wider, for two columns. */
   wide?: boolean;
-  /** Label of the corner close button. */
+  /** As tall as it may be, for content with its own scrolling (lists, a chat). */
+  tall?: boolean;
+  /** The page behind stays bright: what is changed here shows there. */
+  clear?: boolean;
   closeLabel?: string;
   children: ReactNode;
 }
 
-export function Dialog({ open, onClose, labelledBy, describedBy, wide, closeLabel = "Close", children }: DialogProps) {
+export function Dialog({ open, onClose, title, labelledBy, describedBy, wide, tall, clear, closeLabel = "Close", children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
+  const pressed = useRef(false);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -53,7 +61,7 @@ export function Dialog({ open, onClose, labelledBy, describedBy, wide, closeLabe
     const onNativeClose = () => {
       const el = returnTo.current;
       returnTo.current = null;
-      if (el && el.isConnected) el.focus();
+      if (el && el.isConnected) el.focus({ preventScroll: true });
     };
     d.addEventListener("cancel", onCancel);
     d.addEventListener("close", onNativeClose);
@@ -67,20 +75,32 @@ export function Dialog({ open, onClose, labelledBy, describedBy, wide, closeLabe
   return (
     <dialog
       ref={ref}
-      className={`${styles.dialog} ${wide ? styles.dialogWide : ""}`}
+      className={[styles.dialog, wide ? styles.dialogWide : "", tall ? styles.dialogTall : "", clear ? styles.dialogClear : ""].filter(Boolean).join(" ")}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
-      onClick={(e) => {
+      onPointerDown={(e) => {
         // Only the backdrop: the dialog box itself has no padding of its own.
-        if (e.target === e.currentTarget) onClose();
+        pressed.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (pressed.current && e.target === e.currentTarget) onClose();
+        pressed.current = false;
       }}
     >
       {open ? (
-        <div className={styles.dialogBody}>
-          <button type="button" className={`np-btn np-btn--ghost np-btn--small ${styles.dialogClose}`} onClick={onClose} aria-label={closeLabel}>
-            <CloseIcon />
-          </button>
-          {children}
+        <div className={styles.dialogBox}>
+          <span className={styles.grip} aria-hidden="true" />
+          <div className={title ? styles.dialogHead : styles.dialogCorner}>
+            {title ? (
+              <h2 id={labelledBy} className="np-heading">
+                {title}
+              </h2>
+            ) : null}
+            <button type="button" className="np-icon-btn" onClick={onClose} aria-label={closeLabel}>
+              <CloseIcon />
+            </button>
+          </div>
+          <div className={styles.dialogBody}>{children}</div>
         </div>
       ) : null}
     </dialog>

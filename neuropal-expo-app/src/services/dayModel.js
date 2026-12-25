@@ -601,12 +601,12 @@ export function adoptDump(localLive, localGone, serverList, erased) {
 // §8 "Whose day it is", for the account signed in now:
 //   "join"  — the day never synced (made signed out): it joins this account
 //   "keep"  — it is this account's day
-//   "reset" — it last synced as someone else: clear it before anything is sent
+//   "other" — it is someone else's: nothing of it may be sent
 //   "none"  — nobody to sync as
 export function ownerStep(owner, account) {
   if (!account) return "none";
   if (!owner) return "join";
-  return owner === account ? "keep" : "reset";
+  return owner === account ? "keep" : "other";
 }
 
 // ------------------------------------------------------- status line ---

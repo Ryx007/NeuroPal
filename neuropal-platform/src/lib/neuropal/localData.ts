@@ -7,6 +7,7 @@
 //   and day sync's own state: its gen, deletions not sent yet) ·
 //   "Sit with me" and its notes · the upload queue · document tickets ·
 //   the study tools' flashcard decks (and, in memory, their summaries) ·
+//   saved documents, covers, reading places and marks (offline.ts) ·
 //   Pal's settings, the Home layout and Undo in the look (the skin and its
 //   colours stay as this device's look, unclaimed, so the next account's
 //   own look wins over them).
@@ -28,6 +29,9 @@ import { writeRaw } from "@/lib/store";
  * module, never the other way round, and drops its in-memory copy itself).
  */
 export const STUDY_DECKS_KEY = "np.app.studydecks.v1";
+
+/** Saved documents, places and marks (offline.ts), deleted here for the same reason. */
+export const OFFLINE_DB = "np-offline";
 
 type Forget = () => number | void;
 const forgetters = new Set<Forget>();
@@ -84,6 +88,11 @@ export function forgetLocalData(): number {
   sitStore.clear();
   forgetDay();
   writeRaw("local", STUDY_DECKS_KEY, null);
+  try {
+    indexedDB.deleteDatabase(OFFLINE_DB);
+  } catch {
+    /* no database here */
+  }
   releaseLook();
   return stopped;
 }

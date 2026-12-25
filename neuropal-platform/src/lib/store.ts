@@ -157,8 +157,13 @@ function mediaStore(query: string) {
   };
 }
 
-const reducedMotionStore = mediaStore("(prefers-reduced-motion: reduce)");
+const mediaStores = new Map<string, ReturnType<typeof mediaStore>>();
 
-export function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(reducedMotionStore.subscribe, reducedMotionStore.get, reducedMotionStore.getServer);
+/** Whether a media query matches (false while rendering on the server). */
+export function useMedia(query: string): boolean {
+  let store = mediaStores.get(query);
+  if (!store) mediaStores.set(query, (store = mediaStore(query)));
+  return useSyncExternalStore(store.subscribe, store.get, store.getServer);
 }
+
+export const usePrefersReducedMotion = (): boolean => useMedia("(prefers-reduced-motion: reduce)");

@@ -39,6 +39,8 @@ import NPTokens
 ///   Settings -NPSettingsPane <page>         look | lookDetails | reading | voices | pal | palLook | day
 ///                                           | account | advanced | about
 ///           -NPSettingsAsk "<text>"         Look, with a proposal by Pal showing
+///           -NPAccountSheet password|delete with the account page: that sheet open
+///   Widgets -NPWidgetsEnd 1                 the lower half of -NPScreen widgets
 ///   Reader  -NPReadAloud 1                  start reading aloud on open
 ///           -NPReaderSheet chapters|options, -NPReaderMode pages, -NPLibrarySearch "<text>"
 struct LaunchOptions {

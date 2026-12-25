@@ -28,9 +28,10 @@ public struct PalAssistantView: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // The tools stay in reach while a long list or a talk scrolls;
-                // with very large text they'd take the whole screen, so they scroll too.
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: typeSize.isAccessibilitySize ? [] : [.sectionHeaders]) {
+                // The tools stay in reach while a long list scrolls. A talk needs
+                // the room, and so does very large text: there they scroll too.
+                LazyVStack(alignment: .leading, spacing: 0,
+                           pinnedViews: tool == .talk || typeSize.isAccessibilitySize ? [] : [.sectionHeaders]) {
                     speaking.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
                     Section {
                         panel

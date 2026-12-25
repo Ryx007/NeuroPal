@@ -4,9 +4,9 @@
 // words, glyphs and colours are the ones the state buttons already use.
 
 export const STATE_REGIONS = [
-  { id: "green", word: "Okay", shape: "circle", icon: "sentiment-satisfied", tint: "secondary", middle: 0.17 },
-  { id: "yellow", word: "Bit off", shape: "triangle", icon: "sentiment-neutral", tint: "tertiary", middle: 0.5 },
-  { id: "red", word: "Overwhelmed", shape: "square", icon: "sentiment-very-dissatisfied", tint: "error", middle: 0.83 },
+  { id: "green", word: "Okay", shape: "circle", tint: "secondary", middle: 0.17 },
+  { id: "yellow", word: "A bit off", shape: "triangle", tint: "tertiary", middle: 0.5 },
+  { id: "red", word: "Overwhelmed", shape: "square", tint: "error", middle: 0.83 },
 ];
 
 // Region edges sit at 33.5 and 66.5 so the 0–100 number shown next to the
@@ -33,12 +33,8 @@ export function regionOf(pos) {
   return pos < 0.335 ? 0 : pos < 0.665 ? 1 : 2;
 }
 
-export function regionIndexOfState(state) {
+function regionIndexOfState(state) {
   return STATE_REGIONS.findIndex((r) => r.id === state);
-}
-
-export function stateForLevel(level) {
-  return STATE_REGIONS[regionOf(clamp01(level))].id;
 }
 
 export function middleOfState(state) {

@@ -1,14 +1,7 @@
-export function formatTime12(time) {
-  const hour = time.hour % 12 === 0 ? 12 : time.hour % 12;
-  const minute = String(time.minute).padStart(2, "0");
-  const suffix = time.hour >= 12 ? "PM" : "AM";
-  return `${hour}:${minute} ${suffix}`;
-}
-
 const neuroPaper = {
   id: "doc-neuro-01",
   title: "Neuroplasticity and the Architecture of Attention",
-  subtitle: "Hale, M. et al. — Journal of Cognitive Neuroscience, 2024",
+  subtitle: "Sample text",
   type: "pdf",
   progress: 0.45,
   pageCount: 24,
@@ -43,7 +36,7 @@ const neuroPaper = {
 const physicsPaper = {
   id: "doc-phys-01",
   title: "Emergent Gauge Fields in Frustrated Magnets",
-  subtitle: "Mukherjee, R. et al. — Physical Review B, 2025",
+  subtitle: "Sample text",
   type: "pdf",
   progress: 0.12,
   pageCount: 38,

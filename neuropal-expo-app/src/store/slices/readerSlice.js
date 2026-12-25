@@ -28,6 +28,7 @@ export const requestReaderAnswer = createAsyncThunk(
       question,
       answer: response.answer,
       citations: response.citations || [],
+      crisis: Boolean(response.crisis),
       at: new Date().toISOString(),
     };
   }
