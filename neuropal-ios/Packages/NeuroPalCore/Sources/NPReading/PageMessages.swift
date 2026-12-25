@@ -269,8 +269,8 @@ public enum PageEvent: Sendable, Equatable {
     case tokens(Int, ChapterWords)
     case quiet(Int, [ClosedRange<Int>])
     case screen(Screen)
-    /// Word -1: beside the text.
-    case tap(chapter: Int, word: Int, mouse: Bool)
+    /// Word -1: beside the text. `double`: two quick ones, while the voice is open.
+    case tap(chapter: Int, word: Int, mouse: Bool, double: Bool)
     case corner
     case leaveSkim
     case select(Selection?)
@@ -326,7 +326,7 @@ public enum PageEvent: Sendable, Equatable {
         case "page":
             self = .screen(Screen(chapter: chapter, first: max(0, int("first") ?? 0), last: max(0, int("last") ?? 0), page: int("page") ?? 0, pages: int("pages") ?? 1,
                                   atStart: flag("atStart"), atEnd: flag("atEnd"), reason: Screen.Reason(rawValue: m["reason"] as? String ?? "") ?? .layout))
-        case "tap": self = .tap(chapter: chapter, word: int("word") ?? -1, mouse: flag("mouse"))
+        case "tap": self = .tap(chapter: chapter, word: int("word") ?? -1, mouse: flag("mouse"), double: flag("double"))
         case "corner": self = .corner
         case "leaveSkim": self = .leaveSkim
         case "select":

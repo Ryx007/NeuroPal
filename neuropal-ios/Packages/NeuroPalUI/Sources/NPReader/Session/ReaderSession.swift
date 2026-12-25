@@ -446,7 +446,7 @@ final class ReaderSession: Identifiable {
         case .quiet(let i, let ranges):
             chapterWords[i, default: ChapterWords()].quiet = ranges
         case .screen(let s): showed(s)
-        case .tap(let chapter, let word, let mouse): tapped(chapter, word, mouse)
+        case .tap(let chapter, let word, let mouse, let double): tapped(chapter, word, mouse: mouse, double: double)
         case .corner: toggleBookmark()
         case .leaveSkim: skimming = false
         case .select(let s):
@@ -667,13 +667,15 @@ final class ReaderSession: Identifiable {
 
     // MARK: - Touches
 
-    private func tapped(_ chapter: Int, _ word: Int, _ mouse: Bool) {
+    /// One tap always calls the controls, also while listening. Two on a word,
+    /// or a mouse's click, send the voice there.
+    private func tapped(_ chapter: Int, _ word: Int, mouse: Bool, double: Bool) {
         lastTouch = Date()
         if selection != nil || openMark != nil {
             closeBars()
             return
         }
-        if word >= 0, isListening, player.isPlaying, let book {
+        if isListening, word >= 0, mouse || double, let book {
             startVoice(at: book.position(chapter: chapter, word: word))
             return
         }

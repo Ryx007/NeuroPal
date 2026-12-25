@@ -144,7 +144,8 @@ private func object(_ json: String) -> [String: Any] { try! JSONSerialization.js
 @Test func eventsFromThePage() {
     #expect(PageEvent(json: #"{"type":"hello","version":1}"#) == .hello)
     #expect(PageEvent(json: #"{"type":"need","chapter":4}"#) == .need(4))
-    #expect(PageEvent(json: #"{"type":"tap","word":-1,"x":3,"y":4,"mouse":false,"chapter":2}"#) == .tap(chapter: 2, word: -1, mouse: false))
+    #expect(PageEvent(json: #"{"type":"tap","word":-1,"x":3,"y":4,"mouse":false,"chapter":2}"#) == .tap(chapter: 2, word: -1, mouse: false, double: false))
+    #expect(PageEvent(json: #"{"type":"tap","word":9,"x":3,"y":4,"mouse":false,"chapter":2,"double":true}"#) == .tap(chapter: 2, word: 9, mouse: false, double: true))
     #expect(PageEvent(json: #"{"type":"select","none":true,"chapter":0}"#) == .select(nil))
     #expect(PageEvent(json: #"{"type":"select","start":4,"end":6,"text":"a b c","box":{"left":1,"top":2.5,"right":3,"bottom":4},"done":true,"chapter":1}"#)
         == .select(.init(chapter: 1, start: 4, end: 6, text: "a b c", box: PageBox(left: 1, top: 2.5, right: 3, bottom: 4), done: true)))

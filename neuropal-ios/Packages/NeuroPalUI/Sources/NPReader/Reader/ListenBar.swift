@@ -103,6 +103,7 @@ struct ListenBar: View {
 struct VoicePanel: View {
     @Environment(AppPreferences.self) private var prefs
     @Environment(\.npTheme) private var theme
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let session: ReaderSession
     @State private var groups: [VoiceDirectory.Group] = []
     @State private var allLanguages = false
@@ -117,6 +118,8 @@ struct VoicePanel: View {
             PanelHead(title: "Listening") { session.panel = nil }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    // (VoiceOver has two taps of its own; there it is Read from here, in a selection.)
+                    if !voiceOver { Text("Tap a word twice to hear it from there.").font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant) }
                     StepRow(title: "Speed", value: "\(Int(prefs.wordsPerMinute)) words a minute", spoken: "\(Int(prefs.wordsPerMinute)) words a minute",
                             number: $prefs.wordsPerMinute, range: AppPreferences.wordsPerMinuteRange, step: 10)
                     StepRow(title: "Pitch", value: String(format: "%.1f", prefs.pitch), spoken: String(format: "%.1f", prefs.pitch), number: $prefs.pitch, range: 0.5...2, step: 0.1)

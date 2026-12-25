@@ -40,15 +40,16 @@ final class ReaderFlowTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
-    /// The beginning of a paragraph that stands on this page as a whole: there is a word for sure.
-    private func aWord(_ app: XCUIApplication) throws -> XCUICoordinate {
-        var found: CGRect?
+    /// The beginning of a paragraph that stands on this page as a whole (the
+    /// first one, or the last): there is a word for sure.
+    private func aWord(_ app: XCUIApplication, last: Bool = false) throws -> XCUICoordinate {
+        var found: [CGRect] = []
         func look(_ e: any XCUIElementSnapshot) {
-            if found == nil, e.elementType == .staticText, e.frame.height > 60, app.frame.contains(e.frame) { found = e.frame }
-            if found == nil { e.children.forEach(look) }
+            if e.elementType == .staticText, e.frame.height > 60, app.frame.contains(e.frame) { found.append(e.frame) }
+            e.children.forEach(look)
         }
         look(try app.webViews.firstMatch.snapshot())
-        let paragraph = try XCTUnwrap(found, "no paragraph on this page")
+        let paragraph = try XCTUnwrap(last ? found.last : found.first, "no paragraph on this page")
         return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: paragraph.minX + paragraph.width * 0.3, dy: paragraph.minY + 12))
     }
 
@@ -102,11 +103,16 @@ final class ReaderFlowTests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 5), "it is there again")
     }
 
-    func testListeningGoesOnFromATappedWordAndStops() throws {
-        let app = open(long, ["-NPReadAloud", "1"])
+    func testWhileListeningATapCallsTheControlsAndTheVoiceStops() throws {
+        let app = open(nil, ["-NPReadAloud", "1"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
-        try aWord(app).tap()
-        XCTAssertFalse(app.buttons["Back to the library"].waitForExistence(timeout: 1.5), "a tapped word is where the voice goes, not the way to the controls")
+        let word = try aWord(app)
+        word.tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 5), "one tap calls the controls, also on a word")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["Contents"].exists, "and they stay")
+        word.tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 5))
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         app.buttons["Voice and more"].tap()
@@ -133,13 +139,18 @@ final class ReaderFlowTests: XCTestCase {
         wait("opened again at the same page", 12) { status(app).exists && page(app) == there }
     }
 
-    /// Through the end of a page: one word is lit, always, and nothing stays lit behind it.
-    func testTheSpokenWordIsLitAndThePageFollows() throws {
+    /// Two taps send the voice to a word. From there to the end of the page one
+    /// word is lit, always, also in a heading; nothing stays lit behind it.
+    func testTheVoiceGoesToAWordAndThePageShowsWhereItIs() throws {
         let app = open(nil, ["-NPReadAloud", "1"])
         let pause = app.buttons["Pause"]
         XCTAssertTrue(pause.waitForExistence(timeout: 10))
         let button = pause.frame
         let first = page(app)
+        let word = try aWord(app, last: true)
+        word.doubleTap()
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertFalse(app.buttons["Contents"].exists, "two taps aren't one")
         var lit: [[ClosedRange<Int>]] = []
         let end = Date().addingTimeInterval(90)
         while page(app) == first, Date() < end {
@@ -147,6 +158,7 @@ final class ReaderFlowTests: XCTestCase {
             lit.append(picture.bands(of: picture[Int(button.minX) + 10, Int(button.midY)], above: Int(button.minY) - 60))
         }
         print("A11Y-FLOW lit: \(lit)")
+        XCTAssertLessThan(abs(Double(lit.first?.first?.lowerBound ?? 0) - word.screenPoint.y), 60, "the voice went to the word")
         XCTAssertGreaterThan(page(app), first, "the page follows the voice")
         // (while the page turns there may be none)
         XCTAssertLessThanOrEqual(lit.filter(\.isEmpty).count, 1, "a word is lit")
@@ -182,7 +194,7 @@ private struct Picture {
             for i in stride(from: y * width * 4, to: (y + 1) * width * 4, by: 4)
             where abs(Int(dots[i]) - color[0]) < 12 && abs(Int(dots[i + 1]) - color[1]) < 12 && abs(Int(dots[i + 2]) - color[2]) < 12 { filled += 1 }
             guard filled > 8 else { continue }
-            if let last = bands.last, y - last.upperBound < 12 { bands[bands.count - 1] = last.lowerBound...y } else { bands.append(y...y) }
+            if let last = bands.last, y - last.upperBound < 20 { bands[bands.count - 1] = last.lowerBound...y } else { bands.append(y...y) }
         }
         return bands
     }
