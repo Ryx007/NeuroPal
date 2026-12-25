@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { useSelector } from "react-redux";
 
 import { copyText } from "../../reader/device";
@@ -7,7 +7,7 @@ import { chooseOption, chooseTool, make, quizFrom, reveal, stopMaking, useStudy 
 import { announce } from "../../services/announce";
 import { usePalette } from "../../theme/ThemeProvider";
 import { MarkdownBlocks } from "../notes/markdownPreview";
-import { Button, Choices, Rows, T, withAlpha } from "../primitives";
+import { Button, Choices, Press, Rows, T, withAlpha } from "../primitives";
 import Toast from "../toast";
 import { Sources } from "./AskPanel";
 import { Tabs } from "./controls";
@@ -137,7 +137,7 @@ function Cards({ cards }) {
   return (
     <View style={{ gap: 12 }}>
       <T as="note">{`${known} known, ${left.length} to go`}</T>
-      <Pressable
+      <Press
         onPress={() => setTurned(!turned)}
         accessibilityRole="button"
         accessibilityLabel={turned ? `Answer: ${card.back}` : `Question: ${card.front}`}
@@ -146,7 +146,7 @@ function Cards({ cards }) {
       >
         <T as="note">{turned ? "Answer" : "Question"}</T>
         <MarkdownBlocks markdown={turned ? card.back : card.front} palette={palette} fontSize={17} />
-      </Pressable>
+      </Press>
       {turned ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           <Button kind="quiet" label="Again" accessibilityHint="Shows this card again later" onPress={() => answer(false)} />

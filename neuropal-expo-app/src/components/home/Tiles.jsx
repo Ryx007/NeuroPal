@@ -13,7 +13,7 @@ import { useLayout } from "../../theme/layout";
 import { usePalette } from "../../theme/ThemeProvider";
 import { clock } from "../../utils/time";
 import { DocCover } from "../library/DocCover";
-import { Button, Field, IconButton, Panel, Progress, Row, Rows, Section, T, Tick, withAlpha } from "../primitives";
+import { Button, Field, IconButton, Panel, Press, Progress, Row, Rows, Section, T, Tick, withAlpha } from "../primitives";
 import { Pal } from "../pal/Pal";
 import { useSuggestion } from "../pal/useSuggestion";
 import { undoToast } from "../toast";
@@ -140,7 +140,7 @@ export function ReadingTile({ size, document, navigation }) {
   return (
     <Section title="Continue reading" first>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-        <Pressable
+        <Press
           onPress={open}
           accessibilityRole="button"
           accessibilityLabel={`Continue reading ${document.title}, ${line}`}
@@ -161,7 +161,7 @@ export function ReadingTile({ size, document, navigation }) {
             </T>
             <Progress value={read} style={{ marginTop: 10 }} />
           </View>
-        </Pressable>
+        </Press>
         {listenButton}
       </View>
     </Section>
@@ -281,7 +281,7 @@ export function PalTile({ size, state, navigation }) {
   const { big } = useLayout();
   const says = helloFor(pal, state);
   return (
-    <Pressable
+    <Press
       onPress={() => navigation.navigate("Pal")}
       accessibilityRole="button"
       accessibilityLabel={`${pal.name}: ${says}`}
@@ -295,6 +295,6 @@ export function PalTile({ size, state, navigation }) {
           {says}
         </T>
       </View>
-    </Pressable>
+    </Press>
   );
 }
