@@ -122,7 +122,13 @@ can use at most 900 MB, keeps the last versions and can go back (`--back`).
   rings; Hermes keeps the time zone it started with (hence the reload).
 - iOS may never tell a busy page that a finger went up: a selection at rest
   gets its bar anyway, and the next first finger clears what was down
-  (`forgetFingers()` in `page/frame.js`).
+  (`forgetFingers()` in `page/frame.js`). And it may send a finger's click
+  seconds later, as a mouse's: a click without its own pointer is an echo
+  (`fingerAt`).
+- `predictiveBackGestureEnabled` stays off: with it, React Native 0.83 hears
+  Back only from Android 16 on, and on 13 to 15 it closed the whole app.
+- An iframe whose `color-scheme` differs from its host's gets an opaque white
+  behind it: the host page takes the chapter's (`--np-scheme`).
 - `packages/reader/e2e` tests the generated files: `node scripts/sync.js` first.
 - `npx expo lint` installs eslint and rewrites `package.json`: don't.
 - **The apps are used on an emulator after every build**: `android-try.yml`

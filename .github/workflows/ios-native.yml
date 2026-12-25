@@ -93,7 +93,7 @@ jobs:
           xcode-version: latest-stable
       - run: brew install --quiet xcodegen
       - run: neuropal-ios/scripts/ci-fingers.sh fingers ${{ matrix.device }}
-      - if: failure()
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios-fingers-${{ matrix.device }}

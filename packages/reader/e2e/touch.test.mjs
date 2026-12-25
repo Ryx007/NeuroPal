@@ -77,13 +77,33 @@ for (const name of BROWSERS) {
       const page = await fresh();
       await read(page, [textChapter(5), textChapter(6)]);
       const f = await inside(page, 0);
-      const click = (pointerType) => f.evaluate((t) => document.body.dispatchEvent(new PointerEvent("click", { bubbles: true, detail: 1, pointerType: t, clientX: 200, clientY: 300 })), pointerType);
-      await click("touch");
-      await page.waitForTimeout(60);
+      const send = (type, pointerType) => f.evaluate(([t, p]) => document.body.dispatchEvent(new PointerEvent(t, { bubbles: true, detail: t === "click" ? 1 : 0, pointerType: p, pointerId: 1, isPrimary: true, clientX: 200, clientY: 300 })), [type, pointerType]);
+      const taps = async () => (await page.waitForTimeout(60), (await eventsOf(page, "tap")).length);
+      await send("click", "touch");
+      assert.equal(await taps(), 0);
+      await send("click", "mouse");
+      assert.equal(await taps(), 0, "nothing went down in this chapter: it belongs to the tap that led here");
+      await send("pointerdown", "mouse");
+      await send("pointerup", "mouse");
+      await send("click", "mouse");
+      assert.equal(await taps(), 1, "a mouse");
+      await page.waitForTimeout(1600);
+      await send("click", "mouse");
+      assert.equal(await taps(), 2, "a screen reader's press has no pointer at all");
+      await page.context().close();
+    });
+
+    test("the click of a long press, seconds later and called a mouse's, leaves the selection alone", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20)]);
+      const f = await inside(page, 0);
+      const at = await onAWord(f);
+      await finger(f, [at], { hold: 520 });
+      await page.waitForTimeout(1600);
+      await f.evaluate(([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("click", { bubbles: true, detail: 1, pointerType: "mouse", clientX: x, clientY: y })), at);
+      await page.waitForTimeout(80);
+      assert.equal((await eventsOf(page, "select")).at(-1).done, true);
       assert.equal((await eventsOf(page, "tap")).length, 0);
-      await click("mouse");
-      await page.waitForTimeout(60);
-      assert.equal((await eventsOf(page, "tap")).length, 1);
       await page.context().close();
     });
 

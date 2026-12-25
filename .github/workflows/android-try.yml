@@ -17,13 +17,15 @@ permissions:
 
 jobs:
   try:
-    name: On an emulator (${{ matrix.app }})
+    name: On an emulator (${{ matrix.app }}, Android ${{ matrix.api == 35 && 15 || 16 }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         app: [expo, flutter]
+        # Android 15, and 16 as on the owner's phone: they treat Back differently.
+        api: [35, 36]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -53,7 +55,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_7_pro
@@ -65,7 +67,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-pictures-${{ matrix.app }}
+          name: android-pictures-${{ matrix.app }}-${{ matrix.api }}
           path: |
             pictures
             api.log

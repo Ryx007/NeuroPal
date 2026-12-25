@@ -571,6 +571,7 @@
   }
 
   function place(at, reason) {
+    fingerAt = Math.max(fingerAt, performance.now() - 2500);
     if (at.last) goPage(maxPage(), reason);
     else if (at.anchor) goAnchor(at.anchor, reason);
     else if (typeof at.word === "number") goWord(at.word, reason);
@@ -990,6 +991,12 @@
   let holdTimer = 0;
   let edgeTimer = 0;
   let swallowClick = 0;
+  // A finger's click is its echo: it was dealt with when it went up. iOS calls it
+  // a mouse's, and when the phone was busy it comes seconds later, as a tap that
+  // would take away what the finger has just selected. A real mouse goes down
+  // before it clicks; a click without that is an echo while a finger was here
+  // (4 s), or brought this chapter with a tap in the one before (1.5 s).
+  let fingerAt = -1e9;
   let fingerUp = false;
 
   const isUi = (t) => t && t.closest && t.closest(".np-handle, .np-note, #np-next, button");
@@ -1170,6 +1177,7 @@
         pinch = null;
         send({ type: "pinch", scale: wasPinch.scale, done: true });
         swallowClick = performance.now() + 400;
+        fingerAt = performance.now();
       }
       return;
     }
@@ -1182,6 +1190,7 @@
     }
     cancelPress();
     swallowClick = performance.now() + 500;
+    fingerAt = performance.now();
     fingerUp = e.type === "pointerup";
     if (p.selecting) {
       drawSelection();
@@ -1276,6 +1285,7 @@
       // A touch was dealt with when the finger went up. Its click can land in another
       // chapter than the finger did, when that tap turned to it.
       if (performance.now() < swallowClick || /touch|pen/.test(e.pointerType)) return;
+      if (!(p && p.mouse) && performance.now() - fingerAt < 4000) return;
       if (isUi(e.target)) return;
       if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       // A keyboard or a screen reader presses links with a click of its own.

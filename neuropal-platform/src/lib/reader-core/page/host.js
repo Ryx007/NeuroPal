@@ -47,7 +47,7 @@ import { chapterDocument, frameStyle, randomNonce } from "./chapter.js";
 import { FRAME_SOURCE } from "./frame-source.js";
 
 const HOST_CSS = `
-.np-stage { position: absolute; inset: 0; overflow: hidden; background: var(--np-desk, transparent); contain: strict; -webkit-user-select: none; user-select: none; }
+.np-stage { position: absolute; inset: 0; overflow: hidden; color-scheme: var(--np-scheme, light); background: var(--np-desk, transparent); contain: strict; -webkit-user-select: none; user-select: none; }
 .np-card { position: absolute; inset: 0; background: var(--np-page, #fff); transform-origin: 50% 0; transition: transform .24s cubic-bezier(.2,.8,.2,1), border-radius .24s, box-shadow .24s; overflow: hidden; }
 .np-strip { position: absolute; inset: 0; }
 .np-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; margin: 0; padding: 0; display: block; background: var(--np-page, #fff); }
@@ -197,6 +197,9 @@ export class PageView {
     const k = this.look.colours || {};
     const w = this.look.warmth || 0;
     const set = (name, v) => this.stage.style.setProperty(name, v || "");
+    // The same as in the chapter's own page: where they differ a browser puts
+    // white behind the chapter, and shows it until the words are drawn.
+    set("--np-scheme", this.look.dark ? "dark" : "light");
     set("--np-page", warmColor(k.background || "#FFFFFF", w));
     set("--np-text", warmColor(k.text || "#1A1A1A", w));
     set("--np-dim", warmColor(k.dim || "#777777", w));
