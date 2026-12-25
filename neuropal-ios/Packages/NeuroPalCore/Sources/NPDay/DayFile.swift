@@ -94,6 +94,11 @@ public enum DayFile {
         url.deletingLastPathComponent().appending(path: "\(url.deletingPathExtension().lastPathComponent)-damaged.json")
     }
 
+    /// Where the day of an account that isn't signed in waits for them.
+    static func awayURL(_ url: URL, _ account: String) -> URL {
+        url.deletingLastPathComponent().appending(path: "\(url.deletingPathExtension().lastPathComponent)-of-\(account).json")
+    }
+
     /// A check-in from a widget button: the app's own rule, straight into the file.
     @discardableResult
     public static func recordCheckIn(_ state: NervousState, at: Date = Date(), url: URL = DayFile.url) -> DayData? {

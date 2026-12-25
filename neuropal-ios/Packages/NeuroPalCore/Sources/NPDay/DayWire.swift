@@ -64,14 +64,6 @@ extension DayData {
         sync.at = Stamp(now)
     }
 
-    /// Another account takes this device over: nothing of the last one's day
-    /// may reach it (§8, "Whose day it is"). "Sit with me" goes too: its notes
-    /// say what someone worked on.
-    mutating func startOver(for owner: String) {
-        self = .starter
-        sync.owner = owner
-    }
-
     // MARK: Sections from the server or a save
 
     mutating func setAnchors(_ list: [Arrived<DayAnchor>]) {

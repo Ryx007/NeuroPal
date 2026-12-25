@@ -507,6 +507,21 @@ func aRefusalStopsUntilTheNextStart(_ error: APIError) async {
     #expect(sent["dump"] == [] && sent["anchors"] == [] && sent["checkins"] == [] && sent["gen"] == nil)
     #expect(sent["tasks"]?.arrayValue?.compactMap { $0["id"]?.stringValue } == ["mvd-1", "mvd-2", "mvd-3"])
     #expect(phone.store.day.sit == nil && phone.store.day.checkins.allSatisfy { $0.state != .yellow })
+
+    // The first one signs in again, and everything is back, also what was never sent.
+    phone.store.addDump("Someone's thought")
+    await phone.pause()
+    phone.session.signOut()
+    await phone.settle()
+    let sofar = theirs.bodies.count
+    try await phone.signIn("ryx@example.com")
+    let back = try #require(theirs.bodies[sofar...].first)
+    #expect(back["dump"]?.arrayValue?.compactMap { $0["text"]?.stringValue } == ["Ryx's own thought"] && back["gen"]?.intValue == 1)
+    #expect(back["checkins"]?.arrayValue?.contains { $0["state"]?.stringValue == "yellow" } == true, "from the widget, while signed out")
+    #expect(phone.store.day.sit?.label == "Ryx's thesis")
+    let waiting = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+        .filter { $0.hasPrefix(url.deletingPathExtension().lastPathComponent + "-of-") }
+    #expect(waiting.count == 1, "only the other one's day waits now")
 }
 
 @MainActor

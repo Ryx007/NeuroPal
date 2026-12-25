@@ -20,7 +20,7 @@ import Observation
 ///
 /// Whose day it is: the day remembers the account it last synced as, by the
 /// account's id and never by the address. One that never synced joins the
-/// first account; another account's is cleared before anything is sent.
+/// first account; another account's is put away before anything is sent.
 @MainActor
 @Observable
 public final class DaySync {
