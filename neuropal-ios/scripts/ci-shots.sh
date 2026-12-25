@@ -100,6 +100,13 @@ while IFS='|' read -r name devices looks size wait args; do
     say "$name $look"
   done
 done < "$HERE/shots.txt"
+# One time: the reader's flow tests, and on the iPhone the audits. The next commit takes it out.
+brew install --quiet xcodegen >/dev/null 2>&1
+sim ui "$ID" content_size large; sim ui "$ID" appearance dark; sim status_bar "$ID" clear
+for only in ReaderFlowTests $([ "$WHICH" = iphone ] && echo AccessibilityAuditTests); do
+  NP_ONLY_TESTING=NeuroPalUITests/$only NP_IPHONE_ID="$ID" NP_IPAD_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=900 zsh "$HERE/mac-build.sh" ui-test "$WHICH" > "$OUT/$only.txt" 2>&1
+  cp "$PWD/dd.uitest.log" "$OUT/$only.log"
+done
 limit 60 xcrun simctl shutdown "$ID" >/dev/null 2>&1
 
 python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow
