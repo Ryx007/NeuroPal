@@ -30,7 +30,8 @@ const css = ({ surface, onSurface, onSurfaceVariant, control, accentText, dark }
 
 /**
  * One self-contained page: the canvas, its controls, what it shows. `still`: it
- * starts paused (less motion), and moves only when a control does.
+ * starts paused (less motion), and moves only when a control does. The policy in
+ * its head keeps it off the network: some of these scripts are written by AI.
  */
 export function buildVizPage({ blurb, sliders = [], script, extraHtml = "" }, palette, still = false) {
   const rows = sliders
@@ -40,6 +41,7 @@ export function buildVizPage({ blurb, sliders = [], script, extraHtml = "" }, pa
     )
     .join("");
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>${css(palette)}</style></head><body>
 <canvas id="c" role="img" aria-label="The simulation"></canvas>
