@@ -52,8 +52,9 @@ OURS = re.compile(r"ReactNativeJS|flutter|AndroidRuntime|chromium|neuropal|DEBUG
 
 
 def screen():
-    """What a screen reader sees: [(words, (x, y), clickable)]."""
-    for _ in range(2):
+    """What a screen reader sees: [(words, (x, y), clickable)]. While something moves
+    all the time (the lit word of the voice) Android may refuse: then once more."""
+    for _ in range(4):
         raw = adb("exec-out", "uiautomator dump /dev/tty", wait=30)
         i, j = raw.find("<?xml"), raw.rfind("</hierarchy>")
         if i >= 0 and j > i:
@@ -308,8 +309,14 @@ def _():
     tap(r"pause.*", 5, need=False)
 
 
+def bars_there(wait=1):
+    return find(r"^(contents|search in|display|text and light)\b.*", wait, need=False)
+
+
 @step("words: select, mark")
 def _():
+    if bars_there():  # out of the controls first: they lie over the page
+        centre()
     shell(f"input swipe {W // 2} {int(H * 0.4)} {W // 2} {int(H * 0.4)} 900")
     time.sleep(1.5)
     shot("09-selected")
@@ -320,7 +327,8 @@ def _():
 
 @step("panels")
 def _():
-    for label, name in ((r"contents.*", "11-contents"), (r"display.*", "12-display"), (r"search.*", "13-search")):
+    centre()  # whatever is still selected
+    for label, name in ((r"contents.*", "11-contents"), (r"display.*|text and light.*", "12-display"), (r"search.*", "13-search")):
         if not find(label, 3, need=False):
             centre()
         if tap(label, 6):
