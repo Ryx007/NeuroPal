@@ -1,5 +1,6 @@
 import Foundation
 @_exported import NPTokens
+import NPReading
 
 // The server's JSON, as the backend sends it (docs/BRAIN.md §4). Every
 // optional field decodes leniently: an older or newer server never breaks
@@ -131,10 +132,18 @@ public struct NPDocument: Codable, Hashable, Sendable, Identifiable {
     public var lastReadAt: Date?
     public var createdAt: Date?
     public var ingestError: String?
+    public var authors: [String]
+    /// When the last word was reached (it may be read again since).
+    public var finishedAt: Date?
+    /// When the text was prepared: another time, another text under the same id.
+    public var ingestFinishedAt: Date?
+    /// The server has a picture for it (GET …/cover).
+    public var hasCover: Bool
 
     public init(id: String, title: String, subtitle: String? = nil, type: DocumentType, status: DocumentStatus,
                 progress: Double? = nil, pageCount: Int? = nil, wordCount: Int? = nil, readingProgress: Double? = nil,
-                lastReadAt: Date? = nil, createdAt: Date? = nil, ingestError: String? = nil) {
+                lastReadAt: Date? = nil, createdAt: Date? = nil, ingestError: String? = nil, authors: [String] = [],
+                finishedAt: Date? = nil, ingestFinishedAt: Date? = nil, hasCover: Bool = false) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -147,12 +156,18 @@ public struct NPDocument: Codable, Hashable, Sendable, Identifiable {
         self.lastReadAt = lastReadAt
         self.createdAt = createdAt
         self.ingestError = ingestError
+        self.authors = authors
+        self.finishedAt = finishedAt
+        self.ingestFinishedAt = ingestFinishedAt
+        self.hasCover = hasCover
     }
 
     enum CodingKeys: String, CodingKey {
         case id, _id, title, subtitle, type, status, progress, pageCount, wordCount, readingProgress, lastReadAt,
-             createdAt, ingestError
+             createdAt, ingestError, meta, finishedAt, ingestFinishedAt, hasCover
     }
+
+    private struct Meta: Codable { var authors: [String]? }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -168,6 +183,10 @@ public struct NPDocument: Codable, Hashable, Sendable, Identifiable {
         lastReadAt = try? c.decodeIfPresent(Date.self, forKey: .lastReadAt)
         createdAt = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
         ingestError = try? c.decodeIfPresent(String.self, forKey: .ingestError)
+        authors = (try? c.decodeIfPresent(Meta.self, forKey: .meta))?.authors ?? []
+        finishedAt = try? c.decodeIfPresent(Date.self, forKey: .finishedAt)
+        ingestFinishedAt = try? c.decodeIfPresent(Date.self, forKey: .ingestFinishedAt)
+        hasCover = (try? c.decodeIfPresent(Bool.self, forKey: .hasCover)) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -184,6 +203,10 @@ public struct NPDocument: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(lastReadAt, forKey: .lastReadAt)
         try c.encodeIfPresent(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(ingestError, forKey: .ingestError)
+        if !authors.isEmpty { try c.encode(Meta(authors: authors), forKey: .meta) }
+        try c.encodeIfPresent(finishedAt, forKey: .finishedAt)
+        try c.encodeIfPresent(ingestFinishedAt, forKey: .ingestFinishedAt)
+        try c.encode(hasCover, forKey: .hasCover)
     }
 }
 
@@ -251,31 +274,44 @@ public struct DocumentText: Codable, Hashable, Sendable {
     }
 }
 
-/// GET /api/documents/:id/progress — the resume point (nil fields: never opened).
+/// GET and PATCH /api/documents/:id/progress — where the account is in a
+/// document (nil fields: never opened).
 public struct ReadingProgress: Codable, Hashable, Sendable {
     public var progress: Double?
-    public var lastWordIndex: Int?
-    public var lastPage: Int?
+    public var lastWordIndex: Double?
+    public var lastPage: Double?
     public var lastOpenedAt: Date?
-    public init(progress: Double? = nil, lastWordIndex: Int? = nil, lastPage: Int? = nil, lastOpenedAt: Date? = nil) {
+    /// When the person was at this place.
+    public var positionAt: Date?
+    public init(progress: Double? = nil, lastWordIndex: Double? = nil, lastPage: Double? = nil, lastOpenedAt: Date? = nil,
+                positionAt: Date? = nil) {
         self.progress = progress
         self.lastWordIndex = lastWordIndex
         self.lastPage = lastPage
         self.lastOpenedAt = lastOpenedAt
+        self.positionAt = positionAt
+    }
+
+    /// Nil when the document was never opened.
+    public func place(isEpub: Bool) -> ReadingPlace? {
+        ReadingPlace.fromServer(isEpub: isEpub, lastWordIndex: lastWordIndex, lastPage: lastPage, at: positionAt ?? lastOpenedAt)
     }
 }
 
-/// PATCH /api/documents/:id/progress body.
+/// PATCH /api/documents/:id/progress body. Without a place it only counts the time.
 public struct ReadingProgressUpdate: Codable, Hashable, Sendable {
-    public var progress: Double
-    public var lastWordIndex: Int
+    public var progress: Double?
+    public var lastWordIndex: Int?
     public var lastPage: Int?
     public var timeSpentSec: Int?
-    public init(progress: Double, lastWordIndex: Int, lastPage: Int? = nil, timeSpentSec: Int? = nil) {
+    /// When the person was there (`ReadingStamp`): an older place never replaces a newer one.
+    public var at: String?
+    public init(progress: Double? = nil, lastWordIndex: Int? = nil, lastPage: Int? = nil, timeSpentSec: Int? = nil, at: String? = nil) {
         self.progress = progress
         self.lastWordIndex = lastWordIndex
         self.lastPage = lastPage
         self.timeSpentSec = timeSpentSec
+        self.at = at
     }
 }
 
@@ -392,89 +428,174 @@ public struct DocTicket: Codable, Hashable, Sendable {
     }
 }
 
-/// GET /api/documents/:id/epub-manifest
+/// GET /api/documents/:id/epub-manifest — a book's files in reading order with
+/// their lengths, its contents and its printed pages.
 public struct EpubManifest: Codable, Hashable, Sendable {
     public struct SpineItem: Codable, Hashable, Sendable {
-        public var index: Int
         public var href: String
-        public init(index: Int, href: String) {
-            self.index = index
+        public var words: Int
+        public init(href: String, words: Int) {
             self.href = href
+            self.words = words
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            href = try c.decode(String.self, forKey: .href)
+            words = (try? c.decodeIfPresent(Int.self, forKey: .words)) ?? 250
         }
     }
 
     public struct TocNode: Codable, Hashable, Sendable {
         public var title: String
-        public var href: String?
-        public var anchor: String?
+        /// The file (its number in the spine) and the word it points to; nil when it leads nowhere.
+        public var chapter: Int?
+        public var word: Int
         public var children: [TocNode]
-        public init(title: String, href: String? = nil, anchor: String? = nil, children: [TocNode] = []) {
+        public init(title: String, chapter: Int?, word: Int = 0, children: [TocNode] = []) {
             self.title = title
-            self.href = href
-            self.anchor = anchor
+            self.chapter = chapter
+            self.word = word
             self.children = children
         }
-
-        enum CodingKeys: String, CodingKey { case title, href, anchor, children }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
-            href = try? c.decodeIfPresent(String.self, forKey: .href)
-            anchor = try? c.decodeIfPresent(String.self, forKey: .anchor)
+            chapter = try? c.decodeIfPresent(Int.self, forKey: .chapter)
+            word = (try? c.decodeIfPresent(Int.self, forKey: .word)) ?? 0
             children = (try? c.decodeIfPresent([TocNode].self, forKey: .children)) ?? []
+        }
+
+        var node: ReadingBook.Node {
+            ReadingBook.Node(title: title, position: chapter.map { ReadingPosition.pack(chapter: $0, word: word) }, children: children.map(\.node))
         }
     }
 
     public struct PrintPage: Codable, Hashable, Sendable {
+        /// "12", "xiv"
         public var page: String
-        public var href: String
-        public var anchor: String?
-        public init(page: String, href: String, anchor: String? = nil) {
+        public var chapter: Int?
+        public var word: Int
+        public init(page: String, chapter: Int?, word: Int = 0) {
             self.page = page
-            self.href = href
-            self.anchor = anchor
+            self.chapter = chapter
+            self.word = word
         }
-
-        enum CodingKeys: String, CodingKey { case page, href, anchor }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            // Print page labels can be numbers or roman numerals ("xii").
-            if let n = try? c.decode(Int.self, forKey: .page) {
-                page = String(n)
-            } else {
-                page = (try? c.decode(String.self, forKey: .page)) ?? ""
-            }
-            href = (try? c.decode(String.self, forKey: .href)) ?? ""
-            anchor = try? c.decodeIfPresent(String.self, forKey: .anchor)
+            page = (try? c.decode(String.self, forKey: .page)) ?? (try? c.decode(Int.self, forKey: .page)).map(String.init) ?? ""
+            chapter = try? c.decodeIfPresent(Int.self, forKey: .chapter)
+            word = (try? c.decodeIfPresent(Int.self, forKey: .word)) ?? 0
         }
     }
 
-    public var id: String
+    public struct Meta: Codable, Hashable, Sendable {
+        public var language: String?
+        public init(language: String? = nil) { self.language = language }
+    }
+
     public var title: String
     public var spine: [SpineItem]
     public var toc: [TocNode]
     public var pageList: [PrintPage]
+    public var meta: Meta
 
-    public init(id: String, title: String, spine: [SpineItem], toc: [TocNode] = [], pageList: [PrintPage] = []) {
-        self.id = id
+    public init(title: String, spine: [SpineItem], toc: [TocNode] = [], pageList: [PrintPage] = [], language: String? = nil) {
         self.title = title
         self.spine = spine
         self.toc = toc
         self.pageList = pageList
+        meta = Meta(language: language)
     }
-
-    enum CodingKeys: String, CodingKey { case id, title, spine, toc, pageList }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
-        spine = (try? c.decodeIfPresent([SpineItem].self, forKey: .spine)) ?? []
+        spine = try c.decode([SpineItem].self, forKey: .spine)
         toc = (try? c.decodeIfPresent([TocNode].self, forKey: .toc)) ?? []
         pageList = (try? c.decodeIfPresent([PrintPage].self, forKey: .pageList)) ?? []
+        meta = (try? c.decodeIfPresent(Meta.self, forKey: .meta)) ?? Meta()
     }
+
+    /// The book as the reader knows it.
+    public var book: ReadingBook {
+        ReadingBook(chapters: spine.map(\.words), contents: toc.map(\.node),
+                    pageList: pageList.compactMap { p in p.chapter.map { (p.page, ReadingPosition.pack(chapter: $0, word: p.word)) } },
+                    language: meta.language)
+    }
+}
+
+/// GET /api/documents/:id/epub-search — hits are words of a chapter, both ends included.
+public struct BookSearch: Codable, Hashable, Sendable {
+    public struct Hit: Codable, Hashable, Sendable {
+        public var chapter: Int
+        public var start: Int
+        public var end: Int
+        public var before: String
+        public var match: String
+        public var after: String
+        public init(chapter: Int, start: Int, end: Int, before: String, match: String, after: String) {
+            self.chapter = chapter
+            self.start = start
+            self.end = end
+            self.before = before
+            self.match = match
+            self.after = after
+        }
+    }
+
+    public var hits: [Hit]
+    /// There are more than the server sends.
+    public var more: Bool
+    public init(hits: [Hit], more: Bool = false) {
+        self.hits = hits
+        self.more = more
+    }
+}
+
+/// POST /api/documents/:id/recap — what came before this place, and nothing after it.
+public struct Recap: Codable, Hashable, Sendable {
+    public struct Term: Codable, Hashable, Sendable {
+        public var term: String
+        public var meaning: String
+        public init(term: String, meaning: String) {
+            self.term = term
+            self.meaning = meaning
+        }
+    }
+
+    /// Where the person stopped, in one sentence.
+    public var `where`: String
+    public var points: [String]
+    public var terms: [Term]
+    public init(where: String, points: [String], terms: [Term] = []) {
+        self.where = `where`
+        self.points = points
+        self.terms = terms
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        `where` = (try? c.decodeIfPresent(String.self, forKey: .where)) ?? ""
+        points = (try? c.decodeIfPresent([String].self, forKey: .points)) ?? []
+        terms = (try? c.decodeIfPresent([Term].self, forKey: .terms)) ?? []
+    }
+}
+
+/// What the study tools can make from a document (backend routes/study.js).
+public enum StudyRequest: Hashable, Sendable {
+    public enum Depth: String, CaseIterable, Codable, Sendable { case quick, intuitive, comprehensive }
+    public enum Difficulty: String, CaseIterable, Codable, Sendable { case mixed, easy, hard }
+
+    case summary(Depth)
+    case quiz(count: Int, Difficulty)
+    case cheatsheet
+    case explain(passage: String, Depth)
+
+    /// The server explains at most this much of a passage.
+    public static let longestPassage = 2000
 }
 
 /// POST /api/pal/breakdown → 3–7 small steps. A task that sounds like a

@@ -17,7 +17,15 @@ final class AccessibilityAuditTests: XCTestCase {
     func testAnchors() throws { try audit("anchors", ["-NPScreen", "home", "-NPHomeSheet", "anchors"]) }
     func testAnchorForm() throws { try audit("anchor-form", ["-NPScreen", "home", "-NPHomeSheet", "editAnchor"]) }
     func testLibrary() throws { try audit("library", ["-NPScreen", "library"]) }
+    func testLibraryAsAList() throws { try audit("library-list", ["-NPScreen", "library", "-NPLibraryView", "list", "-NPClassicTheme", "light"]) }
     func testReader() throws { try audit("reader", ["-NPScreen", "reader"]) }
+    func testReaderControls() throws { try audit("reader-controls", ["-NPScreen", "reader", "-NPReaderShow", "skim"]) }
+    func testReaderListening() throws { try audit("reader-listening", ["-NPScreen", "reader", "-NPReadAloud", "1", "-NPClassicTheme", "light"]) }
+    func testReaderContents() throws { try audit("reader-contents", ["-NPScreen", "reader", "-NPReaderShow", "contents"], sheet: true) }
+    func testReaderNotes() throws { try audit("reader-notes", ["-NPScreen", "reader", "-NPReaderShow", "notes", "-NPClassicTheme", "light"], sheet: true) }
+    func testReaderDisplay() throws { try audit("reader-display", ["-NPScreen", "reader", "-NPReaderShow", "display"], sheet: true) }
+    func testReaderSearch() throws { try audit("reader-search", ["-NPScreen", "reader", "-NPReaderShow", "search", "-NPSearch", "correlation"]) }
+    func testReaderStudy() throws { try audit("reader-study", ["-NPScreen", "reader", "-NPReaderShow", "study", "-NPSkin", "signal"]) }
     func testAsk() throws { try audit("ask", ["-NPScreen", "ask"]) }
     func testPal() throws { try audit("pal", ["-NPScreen", "pal"]) }
     func testPalSteps() throws { try audit("pal-steps", ["-NPScreen", "pal", "-NPPalTask", "write the intro of my thesis"]) }
@@ -77,10 +85,12 @@ final class AccessibilityAuditTests: XCTestCase {
             // A cover (2:3) is a picture, though it shows a title. While the
             // device is locked, a widget's words are grey bars.
             if abs(f.width * 3 - f.height * 2) < 3 || f.minY > locked { return true }
+            // The same for the small letters on it: in the list the covers stand at the left edge.
+            if screen == "library-list", f.width < 48, f.maxX < 84 { return true }
         }
         switch issue.auditType {
         case .contrast:
-            guard let element else { return false }
+            guard let element else { return screen.hasPrefix("library") } // letters on a cover
             // Seen through the system's glass bar, or in its shade; a button that
             // is off; the small pictures of the looks; the rings one breathes with.
             return element.frame.maxY > bar - 56 || !element.isEnabled || ["look", "settings"].contains(screen) && element.frame.height > 100
@@ -88,13 +98,17 @@ final class AccessibilityAuditTests: XCTestCase {
         case .elementDetection:
             // A slider says its name and value itself; the words above it are for
             // the eye. On an iPad the page behind a sheet shows round it.
-            return element == nil && (screen == "settings-reading" || UIDevice.current.userInterfaceIdiom == .pad)
-        case .textClipped:
-            // A small widget cuts a long title.
-            return screen == "widgets"
+            return element == nil && (["settings-reading", "reader-display"].contains(screen) || UIDevice.current.userInterfaceIdiom == .pad)
         case .hitRegion:
             // Nothing to tap: the dots that say which step it is; words that can be held to copy them.
             return element?.elementType == .other || element?.elementType == .staticText
+        case .sufficientElementDescription:
+            // An equation: VoiceOver reads its MathML.
+            return screen.hasPrefix("reader") && element?.elementType == .other
+        case .textClipped:
+            // A small widget cuts a long title; so do the reader's bar and a card in the library
+            // (About and Details show all of it). A search field's line grows with its box.
+            return screen == "widgets" || element == nil && ["reader-controls", "library"].contains(screen) || element?.elementType == .textField
         case .dynamicType:
             // Titles and buttons in the system's bars stop growing (a long press
             // shows them large), and widgets don't grow with the app's text.

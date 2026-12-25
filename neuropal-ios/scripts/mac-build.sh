@@ -15,7 +15,7 @@
 # NP_SHOTS (screenshot dir; default ~/Developer/neuropal-agents/shots/<checkout>),
 # NP_APPEARANCE (light|dark simulator appearance, default dark),
 # NP_TEXT_SIZE (simulator Dynamic Type, default large; e.g. accessibility-extra-large),
-# NP_ONLY_TESTING (ui-test: e.g. NeuroPalUITests/SignInFlowTests),
+# NP_ONLY_TESTING, NP_SKIP_TESTING (ui-test: e.g. NeuroPalUITests/ReaderFlowTests),
 # NP_UITEST_TIMEOUT (ui-test: seconds before a stuck run is stopped, default 1500).
 set -euo pipefail
 
@@ -141,6 +141,7 @@ do_ui_test() {
   xcodegen generate --quiet
   local only=()
   [[ -n "${NP_ONLY_TESTING:-}" ]] && only=(-only-testing:"$NP_ONLY_TESTING")
+  [[ -n "${NP_SKIP_TESTING:-}" ]] && only+=(-skip-testing:"$NP_SKIP_TESTING")
   set +e
   xcodebuild -project NeuroPal.xcodeproj -scheme NeuroPal -configuration Debug \
     -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$DERIVED" \

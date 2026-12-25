@@ -1,4 +1,5 @@
 import Foundation
+import NPReading
 import Testing
 @testable import NPCore
 
@@ -85,13 +86,41 @@ struct DecodingTests {
         #expect(local.ticket == nil)
 
         let manifest = try await StubServer(always: .json(200, #"""
-        {"id":"d","title":"Book","spine":[{"index":0,"href":"OEBPS/ch1.xhtml"},{"index":1,"href":"OEBPS/ch2.xhtml"}],
-         "toc":[{"title":"Part I","href":"OEBPS/ch1.xhtml","children":[{"title":"1.1","href":"OEBPS/ch1.xhtml","anchor":"s1","children":[]}]}],
-         "pageList":[{"page":"xii","href":"OEBPS/ch1.xhtml","anchor":"p12"},{"page":3,"href":"OEBPS/ch2.xhtml"}]}
+        {"id":"d","title":"Book","spine":[{"index":0,"href":"OEBPS/ch1.xhtml","words":400},{"index":1,"href":"OEBPS/ch2.xhtml","words":90}],
+         "toc":[{"title":"Part I","href":null,"anchor":null,"chapter":null,"word":0,"children":[{"title":"1.1","href":"OEBPS/ch1.xhtml","anchor":"s1","chapter":0,"word":120,"children":[]}]}],
+         "pageList":[{"page":"xii","href":"OEBPS/ch1.xhtml","anchor":"p12","chapter":0,"word":7},{"page":3,"href":"OEBPS/ch2.xhtml","chapter":1,"word":0}],
+         "totalWords":490,"cover":null,"meta":{"title":"Book","authors":["A"],"language":"it"}}
         """#)).api(token: "t").epubManifest(documentID: "d")
-        #expect(manifest.spine.count == 2)
-        #expect(manifest.toc.first?.children.first?.anchor == "s1")
+        #expect(manifest.spine.map(\.words) == [400, 90])
         #expect(manifest.pageList.map(\.page) == ["xii", "3"])
+        #expect(manifest.meta.language == "it")
+        #expect(manifest.book.contents.map(\.title) == ["Part I", "1.1"])
+        #expect(manifest.book.contents[0].position == 120)
+        #expect(manifest.book.pages.last == "3")
+        // As it is kept on the device.
+        #expect(try JSONDecoder.neuropal.decode(EpubManifest.self, from: JSONEncoder.neuropal.encode(manifest)) == manifest)
+    }
+
+    @Test func thePlaceOfAnotherDevice() async throws {
+        let epub = ReadingProgress(progress: 0.4, lastWordIndex: 12, lastPage: 3, lastOpenedAt: Date(timeIntervalSince1970: 1_798_113_700),
+                                   positionAt: Date(timeIntervalSince1970: 1_798_113_600.001))
+        #expect(epub.place(isEpub: true) == ReadingPlace(position: 3_000_012, at: "2026-12-24T12:00:00.001Z"))
+        #expect(ReadingProgress(progress: 0, lastWordIndex: 0).place(isEpub: false) == nil)
+    }
+
+    @Test func marksStudyAndRecap() async throws {
+        let marks = try await StubServer(always: .json(200, #"""
+        {"items":[{"id":"a","kind":"highlight","wordStart":4,"wordEnd":9,"color":"#A8D5FF","excerpt":"x","note":"","page":3,"createdAt":"2026-12-24T12:00:00.000Z","updatedAt":"2026-12-24T12:00:00.000Z","deletedAt":null},{"id":"bad"}],"now":"2026-12-24T12:00:01.000Z"}
+        """#)).api(token: "t").syncAnnotations(documentID: "d", [])
+        #expect(marks.map(\.id) == ["a"] && marks[0].color == .blue && marks[0].page == "3")
+        let recap = try await StubServer(always: .json(200, #"{"where":"Here.","points":["One"],"terms":[{"term":"CPI","meaning":"m"}]}"#))
+            .api(token: "t").recap(documentID: "d", chapter: 2, word: 40)
+        #expect(recap == Recap(where: "Here.", points: ["One"], terms: [.init(term: "CPI", meaning: "m")]))
+        let server = StubServer(always: .json(200, #"{"answer":"A","citations":[]}"#))
+        _ = try await server.api(token: "t").study(documentID: "d", .quiz(count: 5, .hard))
+        #expect(server.last?.path == "/api/documents/d/quiz" && server.last?.json()?["count"] as? Int == 5 && server.last?.json()?["difficulty"] as? String == "hard")
+        _ = try await server.api(token: "t").study(documentID: "d", .explain(passage: String(repeating: "x", count: 3000), .quick))
+        #expect((server.last?.json()?["passage"] as? String)?.count == 2000)
     }
 
     @Test func groundedAnswerAndChat() async throws {

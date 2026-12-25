@@ -1,5 +1,6 @@
 import NPCore
 import NPDay
+import NPReader
 import NPTheme
 import SwiftUI
 
@@ -25,6 +26,8 @@ struct NeuroPalApp: App {
                 }
             }
             .backgroundTask(.appRefresh(AppModel.refreshTask)) { await model.refreshInBackground() }
+            // An upload that finished while the app was away.
+            .backgroundTask(.urlSession(LibraryUploads.sessionID)) { await LibraryUploads.finishBackgroundEvents() }
     }
 }
 
