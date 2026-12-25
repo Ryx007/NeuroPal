@@ -128,8 +128,8 @@ extension ReaderSession {
             }
             voiceChapter = chapter
             let position = book.isEpub ? ReadingPosition.pack(chapter: chapter, word: start) : start
-            player.load(.init(id: "\(documentID)#\(chapter)", text: text, title: title, subtitle: book.chapterTitle(at: position) ?? document?.byline ?? "NeuroPal",
-                              language: book.language), documentID: documentID, at: start)
+            player.load(spoken(text, chapter, position), documentID: documentID, at: start)
+            player.cover = cover
             showVoiceElsewhere(false)
             voicePosition = position
             if play { player.play() }
@@ -137,6 +137,10 @@ extension ReaderSession {
             if book.isEpub { getReady(after: chapter) }
             return
         }
+    }
+
+    private func spoken(_ text: SpokenText, _ chapter: Int, _ position: Int) -> ReadAloudPlayer.Script {
+        .init(id: "\(documentID)#\(chapter)", text: text, title: title, subtitle: book?.chapterTitle(at: position) ?? document?.byline ?? "NeuroPal", language: book?.language)
     }
 
     /// What the voice says in a chapter; a text document is one piece.
@@ -192,8 +196,7 @@ extension ReaderSession {
                 // keeps the app running with the phone locked.
                 voiceChapter = next
                 let position = ReadingPosition.pack(chapter: next, word: start)
-                player.load(.init(id: "\(documentID)#\(next)", text: ready, title: title, subtitle: book.chapterTitle(at: position) ?? document?.byline ?? "NeuroPal",
-                                  language: book.language), documentID: documentID, at: start)
+                player.load(spoken(ready, next, position), documentID: documentID, at: start)
                 player.play()
                 spoke(start)
                 getReady(after: next)

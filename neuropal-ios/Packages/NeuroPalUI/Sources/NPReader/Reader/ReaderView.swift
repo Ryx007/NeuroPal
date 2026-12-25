@@ -73,6 +73,7 @@ struct ReaderView: View {
         .onChange(of: scene) { _, now in
             if now == .active { session.becameActive() } else if now == .background { session.resignedActive() }
         }
+        .onChange(of: session.app.phase) { _, now in if now == .signedIn { session.connectionIsBack() } }
         .onChange(of: [prefs.wordsPerMinute, prefs.pitch]) { session.voiceSettingsChanged() }
         .onChange(of: prefs.voiceIdentifier) { session.voiceSettingsChanged() }
         .onChange(of: session.store.voices) { session.voiceSettingsChanged() }
@@ -116,17 +117,17 @@ struct ReaderView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.readerLook, look)
     }
 
     private func page(_ look: ReaderLook, _ safe: EdgeInsets, bars: Bool, stays: Bool) -> some View {
         // The same with and without the status bar, or the text would jump.
         let top = max(safe.top, 24)
         return ZStack {
-            PageSurface(page: session.page, singleKeys: session.store.singleKeys, onKey: { session.press($0) }, onPointer: { hasPointer = true })
+            PageSurface(page: session.page, singleKeys: session.store.singleKeys, takesKeys: session.panel == nil, onKey: { session.press($0) }, onPointer: { hasPointer = true })
                 .ignoresSafeArea()
                 .opacity(session.showsOriginal ? 0 : 1)
                 .accessibilityHidden(session.showsOriginal || session.atTheEnd)
+            if session.phase == .opening { OpeningView(look: look, close: close) }
             if session.showsOriginal {
                 OriginalPagesView(session: session, pages: session.originals, bottom: foot)
             }
@@ -160,7 +161,7 @@ struct ReaderView: View {
             }
             .animation(motion, value: bars)
 
-            SelectionLayer(session: session, look: look, top: safe.top)
+            SelectionLayer(session: session, look: look, safe: safe)
             if let size = session.pinchedSize {
                 Text("\(Int(size))")
                     .font(theme.font(.displaySemi, size: 34, relativeTo: .largeTitle))
@@ -185,7 +186,7 @@ struct ReaderView: View {
         Task {
             for _ in 0..<100 where session.view == nil { try? await Task.sleep(for: .milliseconds(50)) }
             if ReaderLaunch.readAloud { session.listen() }
-            session.launch(ReaderLaunch.show)
+            await session.launch(ReaderLaunch.show)
         }
     }
 }
@@ -201,15 +202,17 @@ private struct PageRoom: Equatable {
     let barBottom: CGFloat
 }
 
-extension EnvironmentValues {
-    /// The page's colours, for what is drawn on it.
-    @Entry var readerLook: ReaderLook?
-}
-
 extension ReaderSession {
-    /// For screenshots: opens with one thing showing.
-    func launch(_ what: String?) {
-        switch what {
+    /// For screenshots: does what is asked, a step after the other.
+    func launch(_ steps: String?) async {
+        for step in (steps ?? "").split(separator: " ") {
+            await launch(step: String(step))
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+    }
+
+    private func launch(step: String) async {
+        switch step {
         case "skim": skimming = true
         case "contents", "bookmarks", "notes": panel = .contents
         case "search": panel = .search
@@ -222,13 +225,22 @@ extension ReaderSession {
         case "voice": panel = .voice
         case "pages": showsOriginal = true
         case "end": atTheEnd = true
-        case "select":
-            if let view, let book {
-                let at = book.screen(view.lowerBound + 24)
-                selection = .init(chapter: at.chapter, start: at.word, end: at.word + 9, text: "", box: PageBox(left: 40, top: 300, right: 330, bottom: 360), done: true)
-            }
-        case "mark": if let m = marks.live.first(where: { !$0.note.isEmpty }) { openMark = OpenMark(id: m.id, box: PageBox(left: 40, top: 300, right: 330, bottom: 360)) }
-        default: break
+        case "turn": turn(1)
+        case "turnBack": turn(-1)
+        case "nextChapter": if let at = contents.first(where: { $0.position > (view?.upperBound ?? 0) }) { jump(to: at.position) }
+        case "goBack": goBack()
+        case "listen": listen()
+        case "bookmark": toggleBookmark()
+        case "yellow", "green", "blue", "pink": highlightSelection(HighlightColour(rawValue: step)!)
+        default:
+            #if DEBUG
+            // "tap:180,300", "hold:60,300,200,330": a finger on the page, at points of the screen.
+            let parts = step.split(separator: ":")
+            let numbers = parts.last?.split(separator: ",").compactMap { Double($0) } ?? []
+            if parts.count == 2, numbers.count >= 2 { await page.touch(numbers, hold: parts[0] == "hold") }
+            #else
+            break
+            #endif
         }
     }
 }

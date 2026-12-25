@@ -18,6 +18,13 @@ struct StopView: View {
                 .foregroundStyle(look.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if case .unreadable = why {
+                Text("If it is a scan, a copy with a text layer will work better.")
+                    .font(theme.bodyFont)
+                    .foregroundStyle(look.dim)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             switch why {
             case .unreadable: Button("Process again") { session.processAgain() }.buttonStyle(.npPrimary)
             case .notHere, .other: Button("Try again") { session.reopen() }.buttonStyle(.npPrimary)
@@ -31,6 +38,41 @@ struct StopView: View {
         case .unreadable(let reason): return reason
         case .other(let reason): return reason
         }
+    }
+}
+
+/// Grey lines after a moment; after two seconds a word, and the way back.
+struct OpeningView: View {
+    @Environment(\.npTheme) private var theme
+    let look: ReaderLook
+    let close: () -> Void
+    @State private var waited = 0
+
+    var body: some View {
+        Group {
+            if waited < 2 {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach([0.92, 1, 0.96, 0.98, 0.6], id: \.self) { w in
+                        Capsule().fill(look.dim.opacity(0.22)).frame(height: 10).scaleEffect(x: w, anchor: .leading)
+                    }
+                }
+                .frame(maxWidth: 560)
+                .padding(28)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 40)
+                .opacity(Double(waited))
+            } else {
+                StateBox(look: look, close: close) { Text("Opening…").font(theme.bodyFont).foregroundStyle(look.dim) }
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(140))
+            waited = 1
+            try? await Task.sleep(for: .seconds(2))
+            waited = 2
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Opening")
     }
 }
 

@@ -1,18 +1,17 @@
 import { announce } from "../../services/announce";
-import { cancelScheduled, scheduleAt } from "../../services/notify";
-import { pausePhase, phaseCompleted, startPhase } from "../../store/slices/focusSlice";
+import { askForAlarms } from "../../services/alarms";
+import { phaseCompleted, resetFocus, startPhase } from "../../store/slices/focusSlice";
 import { sitCheckIn, sitCleared, sitEnded, sitStarted } from "../../store/slices/palSlice";
 import { palSay } from "../../theme/tokens";
 
 // "Sit with me" (body doubling) runs on the app's ONE focus timer
-// (focusSlice): a sit is a focus block Pal keeps you company through, so
-// Home's Focus tile, the Toolbox pomodoro and its notification all show the
-// same block. palSlice.sit only adds what Pal needs on top (label, the
+// (focusSlice): a sit is a focus block Pal keeps you company through, so Home,
+// the focus page and its alarm all show the same block. palSlice.sit only adds what Pal needs on top (label, the
 // halfway check-in, the end prompt). `store` = { dispatch, getState }.
 // Its prompts are spoken with the shared announce(), which also reaches
 // screen readers on the web (live regions).
 
-const GRACE_MS = 1500; // let the Toolbox pomodoro (if mounted) finish the block first
+const GRACE_MS = 1500; // let the focus clock finish the block first
 const FORGET_ENDED_MS = 30 * 60 * 1000; // an unanswered "Nice. Note it?" goes away quietly
 
 function sayEnd(pal) {
@@ -22,28 +21,15 @@ function sayEnd(pal) {
 // Start a new sit. Anything running on the focus timer gives way (a break
 // ends; a running block is replaced — the sheet offers "join" instead when
 // one is running).
-export async function startSit(store, { minutes, label = "", taskId = null, anchorId = null, pal }) {
-  const { dispatch, getState } = store;
-  const f = getState().focus;
-  if (f.running) {
-    await cancelScheduled(f.notificationId);
-    dispatch(pausePhase());
-  }
-  if (getState().focus.phase !== "work") dispatch(phaseCompleted()); // break → work, no count change
+export function startSit(store, { minutes, label = "", taskId = null, anchorId = null, pal }) {
+  const { dispatch } = store;
   const startedAt = Date.now();
   const endsAt = startedAt + Math.max(1, minutes) * 60000;
-  dispatch(startPhase({ endsAt, notificationId: null }));
+  dispatch(resetFocus());
+  dispatch(startPhase({ endsAt }));
   dispatch(sitStarted({ minutes, label, taskId, anchorId, startedAt, endsAt }));
   announce(palSay(pal, "sitStart"));
-  // The end notification (native only; may ask for permission once) is
-  // attached afterwards so the timer never waits on a permission prompt.
-  const name = pal?.name || "Pal";
-  const body = label ? `That’s your ${minutes} minutes on ${label}. Want to note what you did?` : `That’s your ${minutes} minutes. Want to note what you did?`;
-  const id = await scheduleAt(new Date(endsAt), `${name}: nice.`, body, { category: "pomodoro", data: { refId: `pal-sit-${endsAt}` } });
-  if (!id) return;
-  const now = getState().focus;
-  if (now.running && now.endsAt === endsAt) dispatch(startPhase({ endsAt, notificationId: id }));
-  else cancelScheduled(id);
+  askForAlarms(); // its end rings, if the phone may
 }
 
 // Keep the user company through the focus block that is already running.
@@ -62,40 +48,33 @@ function linkedBlock(getState) {
   return Boolean(s && f.running && f.endsAt === s.endsAt) ? f : null;
 }
 
-// "I'm done": the block counts as finished (pomodoro moves to its break).
-export async function finishSit(store) {
+// "I'm done": the block counts as finished.
+export function finishSit(store) {
   const { dispatch, getState } = store;
-  const f = linkedBlock(getState);
-  if (f) {
-    await cancelScheduled(f.notificationId);
-    if (linkedBlock(getState)) dispatch(phaseCompleted());
-  }
+  if (linkedBlock(getState)) dispatch(phaseCompleted());
   dispatch(sitEnded({ reason: "done", at: Date.now() }));
   sayEnd(getState().look.pal); // the pressed button is gone; the end prompt replaced it
 }
 
-// "Stop here": the block is paused, not counted. Still ends kindly.
-export async function stopSit(store) {
+// "Stop here": the block ends without counting. Still ends kindly.
+export function stopSit(store) {
   const { dispatch, getState } = store;
-  const f = linkedBlock(getState);
-  if (f) {
-    await cancelScheduled(f.notificationId);
-    if (linkedBlock(getState)) dispatch(pausePhase());
-  }
+  if (linkedBlock(getState)) dispatch(resetFocus());
   dispatch(sitEnded({ reason: "done", at: Date.now() }));
   sayEnd(getState().look.pal);
 }
 
-// One tick of the session watcher (PalBuddyHost runs it every second while
-// a sit exists): the halfway check-in, the natural end, a block paused or
-// reset elsewhere (Toolbox), and forgetting an old unanswered end prompt.
-export function tickSit(store, { pal, sheetShowsSit = false } = {}) {
+// One look at the session, every second while there is one: the halfway
+// check-in, the natural end, a block paused or reset on the focus page, and
+// forgetting an old unanswered end prompt.
+export function tickSit(store) {
   const { dispatch, getState } = store;
   const s = getState().pal.sit;
+  const { pal } = getState().look;
   if (!s) return;
   const now = Date.now();
   if (s.endedAt) {
-    if (!sheetShowsSit && now - s.endedAt > FORGET_ENDED_MS) dispatch(sitCleared());
+    if (now - s.endedAt > FORGET_ENDED_MS) dispatch(sitCleared());
     return;
   }
   const linked = Boolean(linkedBlock(getState));
@@ -113,7 +92,7 @@ export function tickSit(store, { pal, sheetShowsSit = false } = {}) {
     return;
   }
   if (!linked) {
-    // The block was paused or reset in the Toolbox: the sit is over too.
+    // The block was paused or started over: the sit is over too.
     dispatch(sitCleared());
   }
 }
@@ -129,4 +108,24 @@ export function leftLabel(sit, now) {
   if (ms < 60000) return "under a minute left";
   const m = Math.ceil(ms / 60000);
   return `${m} min left`;
+}
+
+// Watches the session while there is one, whatever page is open.
+export function startSitClock(store) {
+  let timer = null;
+  const follow = () => {
+    const sitting = Boolean(store.getState().pal.sit);
+    if (sitting === Boolean(timer)) return;
+    if (sitting) timer = setInterval(() => tickSit(store), 1000);
+    else {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  follow();
+  const unsubscribe = store.subscribe(follow);
+  return () => {
+    clearInterval(timer);
+    unsubscribe();
+  };
 }

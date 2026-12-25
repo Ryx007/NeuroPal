@@ -1,5 +1,5 @@
 // Shared bits for anchors: the kind's icon and plain words for "when".
-import type { Anchor, AnchorCategory } from "@/lib/neuropal/day";
+import { hhmm, minutesOfDay, type Anchor, type AnchorCategory } from "@/lib/neuropal/day";
 import { BookIcon, CupIcon, FlagIcon, PillIcon, WalkIcon } from "../common/icons";
 
 export function CategoryIcon({ category }: { category: AnchorCategory }) {
@@ -17,16 +17,21 @@ export function CategoryIcon({ category }: { category: AnchorCategory }) {
   }
 }
 
-/** The big countdown ("25" MIN, "3" H, "NOW") and the same in words. */
-export function countdown(mins: number): { big: string; unit: string; words: string } {
-  if (mins <= 0) return { big: "NOW", unit: "", words: "happening now" };
-  if (mins < 100) return { big: String(mins), unit: "MIN", words: `in ${mins} ${mins === 1 ? "minute" : "minutes"}` };
-  const h = Math.round(mins / 60);
-  return { big: String(h), unit: "H", words: `in about ${h} ${h === 1 ? "hour" : "hours"}` };
+/** "In 25 minutes, at 14:20", "In about 3 hours, at 17:00", "Now", "Since 14:20" */
+export function untilWords(mins: number, at: string): string {
+  if (mins < 0) return `Since ${at}`;
+  if (mins === 0) return "Now";
+  if (mins < 100) return `In ${mins} ${mins === 1 ? "minute" : "minutes"}, at ${at}`;
+  return `In about ${Math.round(mins / 60)} hours, at ${at}`;
 }
 
-/** "± 30 min" / "Exact time" */
-export function windowLabel(a: Pick<Anchor, "flexMinutes">): string {
-  if (!a.flexMinutes) return "exact time";
-  return a.flexMinutes >= 60 && a.flexMinutes % 60 === 0 ? `± ${a.flexMinutes / 60} h` : `± ${a.flexMinutes} min`;
+const clock = (minutes: number) => {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  return hhmm({ hour: Math.floor(m / 60), minute: m % 60 });
+};
+
+/** "Any time from 13:50 to 14:50 counts." */
+export function windowWords(a: Pick<Anchor, "flexMinutes" | "time">): string {
+  const at = minutesOfDay(a.time);
+  return `Any time from ${clock(at - a.flexMinutes)} to ${clock(at + a.flexMinutes)} counts.`;
 }

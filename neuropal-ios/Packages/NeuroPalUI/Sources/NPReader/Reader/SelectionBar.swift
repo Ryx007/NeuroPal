@@ -10,22 +10,22 @@ import UIKit
 struct SelectionLayer: View {
     let session: ReaderSession
     let look: ReaderLook
-    let top: CGFloat
+    let safe: EdgeInsets
     @State private var size = CGSize(width: 320, height: 110)
 
     var body: some View {
         GeometryReader { geo in
             if session.phase == .reading, !session.skimming, let box = place {
                 SelectionBar(session: session, dark: look.page.dark)
-                    .frame(maxWidth: min(430, geo.size.width - 20))
+                    .frame(maxWidth: min(430, geo.size.width - safe.leading - safe.trailing - 20))
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                     .position(position(box, in: geo))
                     .transition(.opacity)
             }
         }
-        // The page's own coordinates: from the very top of the screen.
-        .ignoresSafeArea(.container, edges: .top)
+        // The page's own coordinates: from the corner of the screen.
+        .ignoresSafeArea(.container, edges: [.top, .horizontal])
     }
 
     /// Nil: no bar. A selection without a box (scrolled away) keeps it in the middle.
@@ -37,12 +37,13 @@ struct SelectionLayer: View {
     private func position(_ box: PageBox, in geo: GeometryProxy) -> CGPoint {
         let w = size.width / 2
         let h = size.height / 2
-        let x = min(max((box.left + box.right) / 2, w + 10), geo.size.width - w - 10)
+        let x = min(max((box.left + box.right) / 2, safe.leading + w + 10), geo.size.width - safe.trailing - w - 10)
         let above = box.top - 14 - h
         // (the handles hang 24 points under the last line)
         let below = box.bottom + 34 + h
         let floor = geo.size.height - h - 60
-        let y = above - h >= top + 4 ? above : below <= floor ? below : min(max(geo.size.height / 2, top + h + 4), floor)
+        // Over the words only when they fill the page.
+        let y = above - h >= safe.top + 4 ? above : below <= floor ? below : min(max(geo.size.height / 2, safe.top + h + 4), floor)
         return CGPoint(x: x, y: y)
     }
 }

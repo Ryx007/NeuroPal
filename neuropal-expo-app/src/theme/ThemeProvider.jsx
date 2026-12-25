@@ -150,6 +150,3 @@ export function usePalette() {
   return useContext(ThemeContext).palette;
 }
 
-export function useTypeRoles() {
-  return useContext(ThemeContext).palette.fonts;
-}

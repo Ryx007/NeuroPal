@@ -226,6 +226,47 @@ test('sign out everywhere ends every session; a password change does too', async
     assert.equal((await post('/api/auth/login', { email: 'friend@example.com', password: 'brand new secret' })).status, 200);
 });
 
+test('deleting an account: only with its password, then everything goes, and nobody else\'s', async () => {
+    const models = require('../src/models');
+    const mail = { email: 'leaver@example.com', password: 'time to go now' };
+    const joined = await (await post('/api/auth/register', { ...mail, inviteCode: INVITE })).json();
+    const id = joined.user.id;
+    const folder = path.join(storage, 'documents', String(id));
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, '1-paper.txt'), 'words');
+    const doc = await models.Document.create({ userId: id, title: 'Paper', type: 'txt', status: 'ready', file: { relativePath: `documents/${id}/1-paper.txt`, sizeBytes: 5 } });
+    await models.ReadingSession.create({ userId: id, documentId: doc._id, progress: 0.5 });
+    await models.ChatMessage.create({ userId: id, documentId: doc._id, threadId: 't', role: 'user', content: 'why?' });
+    await models.Annotation.create({ userId: id, documentId: doc._id, kind: 'bookmark', wordStart: 0, wordEnd: 0 });
+    await models.Note.create({ userId: id, kind: 'typed', title: 'Mine' });
+    await models.CompanionMessage.create({ userId: id, threadId: 't', role: 'user', content: 'hello' });
+    const day = await post('/api/me/day/sync', { v: 1, checkins: [{ at: Date.now(), state: 'green' }] }, bearer(joined.token));
+    assert.equal(day.status, 200);
+    const others = await models.Document.countDocuments({ userId });
+
+    assert.equal((await post('/api/auth/delete-account', {}, bearer(joined.token))).status, 400);
+    assert.equal((await post('/api/auth/delete-account', { password: 'a wrong one' }, bearer(joined.token))).status, 403);
+    assert.equal((await fetch(`${base}/api/auth/me`, { headers: bearer(joined.token) })).status, 200, 'a typo signs nobody out');
+    const gone = await post('/api/auth/delete-account', { password: mail.password }, bearer(joined.token));
+    assert.deepEqual([gone.status, await gone.json()], [200, { deleted: true }]);
+    assert.equal((await fetch(`${base}/api/auth/me`, { headers: bearer(joined.token) })).status, 401);
+    assert.equal((await post('/api/auth/login', mail)).status, 401);
+
+    for (let i = 0; i < 100 && (await models.User.exists({ _id: id })); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await models.User.exists({ _id: id }), null);
+    const left = {};
+    for (const [name, M] of Object.entries(models)) {
+        if (!M.schema.path('userId')) continue;
+        const n = await M.countDocuments({ userId: id });
+        if (n) left[name] = n;
+    }
+    assert.deepEqual(left, {});
+    assert.equal(fs.existsSync(folder), false);
+    assert.equal(await models.Document.countDocuments({ userId }), others, 'nobody else\'s');
+    assert.ok(others > 0);
+    assert.equal((await post('/api/auth/register', { ...mail, inviteCode: INVITE })).status, 201, 'the address is free again');
+});
+
 test('a session stops refreshing 90 days after the sign-in', async () => {
     const now = Math.floor(Date.now() / 1000);
     const old = jwt.sign({ sub: userId, v: 0, at: now - 91 * 86400, iat: now - 2 * 86400 }, SECRET, { expiresIn: '30d' });

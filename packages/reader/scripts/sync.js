@@ -20,7 +20,8 @@
 //   neuropal-flutter/test/fixtures/reader_cases.json                    against
 //   neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/cases.json
 //   …text-cases.json (reader_text_cases.json)     the same for src/text.js
-//   …place-cases.json (reader_place_cases.json)   and for src/place.js
+//   …place-cases.json (reader_place_cases.json)   for src/place.js
+//   …epub-cases.json (reader_epub_cases.json)     and for src/epub-words.js
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -125,6 +126,11 @@ const placeCases = `${JSON.stringify(buildPlaceCases())}\n`;
 out("packages/reader/fixtures/place-cases.json", placeCases);
 out("neuropal-flutter/test/fixtures/reader_place_cases.json", placeCases, "neuropal-flutter");
 out("neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/place-cases.json", placeCases, "neuropal-ios");
+const { buildEpubCases } = await import("./epub-cases.mjs");
+const epubCases = `${JSON.stringify(buildEpubCases(), null, 1)}\n`;
+out("packages/reader/fixtures/epub-cases.json", epubCases);
+out("neuropal-flutter/test/fixtures/reader_epub_cases.json", epubCases, "neuropal-flutter");
+out("neuropal-ios/Packages/NeuroPalCore/Tests/NPReadingTests/Fixtures/epub-cases.json", epubCases, "neuropal-ios");
 
 if (CHECK && stale.length) {
   console.error(`Stale generated reader files (run node packages/reader/scripts/sync.js):\n  ${stale.join("\n  ")}`);

@@ -520,8 +520,9 @@
   function paint(name, ranges) {
     const list = ranges.filter(Boolean);
     if (API) {
-      if (!list.length) CSS.highlights.delete(name);
-      else {
+      // Deleted first: WebKit doesn't clean up behind one that is only replaced.
+      CSS.highlights.delete(name);
+      if (list.length) {
         const h = new Highlight(...list);
         h.priority = PRIORITY[name] || 0;
         CSS.highlights.set(name, h);

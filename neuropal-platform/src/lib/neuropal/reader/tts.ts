@@ -19,12 +19,58 @@
 //     always referenced here.
 //   - `pause()`/`resume()` are unreliable across engines: pause cancels and
 //     remembers the word; play starts again from it.
+//   - "180 words a minute" is a promise, `rate` is not: every voice has its
+//     own pace at rate 1. The engine times what it speaks, sentence by
+//     sentence with the pauses between, and corrects the rate.
+import { createStoredValue } from "@/lib/store";
 
-export const BASE_WPM = 180;
-const MIN_RATE = 0.5;
-const MAX_RATE = 2.5;
+/** Words per minute at rate 1, until a voice has been timed (typical for system voices). */
+const TYPICAL_WPM = 180;
+const MIN_RATE = 0.3;
+const MAX_RATE = 3;
+/** Chrome's online voices fall silent above this. */
+const MAX_RATE_ONLINE = 2;
 /** Seconds of speech per utterance, at most (the ~15 s cut-off, with room). */
 const CHUNK_SECONDS = 10;
+
+// ---- how fast each voice really is --------------------------------------------------
+
+/** voice → [words spoken, minutes they would have taken at rate 1] */
+const paceStore = createStoredValue<Record<string, [number, number]>>({
+  key: "np.app.voicepace.v1",
+  area: "local",
+  fallback: {},
+  parse: (raw) => {
+    const out: Record<string, [number, number]> = {};
+    for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, unknown>).slice(-40)) {
+      if (Array.isArray(v) && v[0] > 0 && v[1] > 0 && Number.isFinite(v[0] / v[1])) out[k] = [Number(v[0]), Number(v[1])];
+    }
+    return out;
+  },
+});
+
+/** Words per minute this voice speaks at rate 1. The first sentences lean on the typical value. */
+export function paceOf(voice: string): number {
+  const [words, minutes] = paceStore.get()[voice] ?? [0, 0];
+  const lean = 30;
+  return Math.min(400, Math.max(60, (words + lean) / (minutes + lean / TYPICAL_WPM)));
+}
+
+function learnPace(voice: string, words: number, ms: number, rate: number) {
+  const wpm = (words * 60000) / ms / rate;
+  if (words < 5 || ms < 600 || wpm < 40 || wpm > 600) return; // a stall, a cut or a clock that jumped
+  const all = { ...paceStore.get() };
+  let [w, m] = all[voice] ?? [0, 0];
+  if (w > 400) [w, m] = [w / 2, m / 2]; // recent speech counts more
+  all[voice] = [w + words, m + words / wpm];
+  paceStore.set(all);
+}
+
+/** utterance.rate that makes a voice speak this many words per minute. */
+export function rateForWpm(wpm: number, voice = "default", online = false): number {
+  const r = wpm / paceOf(voice);
+  return Math.round(Math.min(online ? MAX_RATE_ONLINE : MAX_RATE, Math.max(MIN_RATE, r)) * 100) / 100;
+}
 
 export interface SpeechStream {
   /** What the voice says per word ("" = silent: figures, skipped equations). */
@@ -49,8 +95,8 @@ export interface ReadAloudCallbacks {
   /** The word being spoken changed. */
   onWord: (index: number) => void;
   onState: (state: PlayState, message?: string) => void;
-  /** utterance.rate for a words-per-minute setting (default: wpm / 180, clamped). */
-  rateFor?: (wordsPerMinute: number) => number;
+  /** The end of the stream, or of what `setLimit` allows, was reached. */
+  onEnd: (why: "end" | "limit") => void;
 }
 
 interface Chunk {
@@ -65,8 +111,6 @@ interface Chunk {
   /** Cumulative timing weight up to and including each spoken word. */
   weights: number[];
 }
-
-export const clampRate = (wpm: number) => Math.min(MAX_RATE, Math.max(MIN_RATE, wpm / BASE_WPM));
 
 export function speechSupported(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
@@ -91,7 +135,7 @@ function findVoice(uri: string | null): SpeechSynthesisVoice | null {
 export class ReadAloud {
   private stream: SpeechStream | null = null;
   private total = 0;
-  private settings: VoiceSettings = { voiceURI: null, wordsPerMinute: BASE_WPM, pitch: 1 };
+  private settings: VoiceSettings = { voiceURI: null, wordsPerMinute: TYPICAL_WPM, pitch: 1 };
   private cb: ReadAloudCallbacks;
   private state: PlayState = "idle";
   private gen = 0;
@@ -104,7 +148,10 @@ export class ReadAloud {
   private estimator: number | null = null;
   /** Voices known to send word boundaries (so no estimate is needed). */
   private boundaryVoices = new Set<string>();
-  private endedHandler: (() => void) | null = null;
+  private limit: number | null = null;
+  private applied = 0;
+  /** The sentence before the one being spoken, for timing the voice. */
+  private last: { words: number; at: number; rate: number } | null = null;
 
   constructor(cb: ReadAloudCallbacks) {
     this.cb = cb;
@@ -114,20 +161,29 @@ export class ReadAloud {
     return this.state === "playing";
   }
 
-  /** Called when the stream has been read to the end. */
-  setEndedHandler(fn: (() => void) | null) {
-    this.endedHandler = fn;
-  }
-
-  get position() {
-    return this.cursor;
+  /** Stop before this word, at the end of a sentence (the sleep timer). null = read on. */
+  setLimit(index: number | null) {
+    this.limit = index;
   }
 
   setStream(stream: SpeechStream | null) {
+    if (stream === this.stream) return;
     this.stop("idle");
     this.stream = stream;
     this.total = stream ? stream.speech.length : 0;
     this.cursor = 0;
+  }
+
+  /** Straight on into the next chapter, without the wait a fresh start needs (a hidden tab's timers can take a minute). */
+  goOnWith(stream: SpeechStream) {
+    const gen = this.halt();
+    this.stream = stream;
+    this.total = stream.speech.length;
+    this.cursor = 0;
+    this.limit = null;
+    if (this.state !== "playing") this.setState("playing");
+    this.cb.onWord(0);
+    this.speakFrom(0, gen);
   }
 
   /** New voice/speed/pitch. While playing, picks up again from the word being spoken. */
@@ -138,18 +194,9 @@ export class ReadAloud {
       next.pitch !== this.settings.pitch ||
       next.lang !== this.settings.lang;
     this.settings = next;
-    if (changed && this.state === "playing") this.play(this.cursor);
-  }
-
-  /** Move the cursor without speaking (or keep speaking from there). */
-  seek(index: number) {
-    const i = this.clamp(index);
-    if (this.state === "playing") {
-      this.play(i);
-      return;
-    }
-    this.cursor = i;
-    this.cb.onWord(i);
+    if (!changed) return;
+    this.applied = 0;
+    if (this.state === "playing") this.play(this.cursor);
   }
 
   play(from: number = this.cursor) {
@@ -175,11 +222,6 @@ export class ReadAloud {
     this.setState("paused");
   }
 
-  toggle() {
-    if (this.state === "playing") this.pause();
-    else this.play(this.state === "ended" ? 0 : this.cursor);
-  }
-
   stop(state: PlayState = "idle") {
     this.halt();
     if (this.state !== state) this.setState(state);
@@ -199,7 +241,14 @@ export class ReadAloud {
   private setState(s: PlayState, message?: string) {
     this.state = s;
     this.cb.onState(s, message);
-    if (s === "ended") this.endedHandler?.();
+  }
+
+  private finish(why: "end" | "limit") {
+    this.utterance = null;
+    this.chunk = null;
+    if (why === "end") this.cursor = Math.max(0, this.total - 1);
+    this.setState(why === "end" ? "ended" : "paused");
+    this.cb.onEnd(why);
   }
 
   /** Stop speech and timers; returns the new generation. */
@@ -209,6 +258,7 @@ export class ReadAloud {
     this.timers.clear();
     this.stopEstimator();
     this.chunk = null;
+    this.last = null;
     if (this.utterance) {
       this.utterance.onstart = null;
       this.utterance.onend = null;
@@ -235,18 +285,21 @@ export class ReadAloud {
     return t;
   }
 
+  /** The rate for the next sentence. Small corrections are left out: nobody should hear them. */
   private rate() {
-    const r = this.cb.rateFor ? this.cb.rateFor(this.settings.wordsPerMinute) : clampRate(this.settings.wordsPerMinute);
-    return Number.isFinite(r) && r > 0 ? r : 1;
+    const voice = findVoice(this.settings.voiceURI);
+    const want = rateForWpm(this.settings.wordsPerMinute, this.voiceKey(), voice ? !voice.localService : false);
+    if (!this.applied || Math.abs(want / this.applied - 1) > 0.05) this.applied = want;
+    return this.applied;
   }
 
   private voiceKey() {
-    return this.settings.voiceURI || "default";
+    return this.settings.voiceURI || `default ${this.settings.lang || ""}`;
   }
 
   private buildChunk(from: number): Chunk {
     const s = this.stream as SpeechStream;
-    const maxWords = Math.max(8, Math.round((BASE_WPM * this.rate() * CHUNK_SECONDS) / 60));
+    const maxWords = Math.max(8, Math.round((this.settings.wordsPerMinute * CHUNK_SECONDS) / 60));
     let end = from;
     let spoken = 0;
     let lastClause = -1;
@@ -285,18 +338,15 @@ export class ReadAloud {
 
   private speakFrom(from: number, gen: number) {
     if (gen !== this.gen || !this.stream) return;
-    if (from >= this.total) {
-      this.cursor = this.total - 1;
-      this.setState("ended");
-      return;
-    }
+    if (from >= this.total) return this.finish("end");
+    if (this.limit !== null && from >= this.limit) return this.finish("limit");
     const chunk = this.buildChunk(from);
     this.chunk = chunk;
     if (!chunk.text.trim()) {
       // Nothing to say here (a figure): show it, then go on.
       this.cursor = chunk.first;
       this.cb.onWord(chunk.first);
-      this.later(() => this.speakFrom(chunk.end, gen), 120);
+      this.later(() => this.speakFrom(chunk.end, gen), document.hidden ? 0 : 120);
       return;
     }
 
@@ -304,7 +354,8 @@ export class ReadAloud {
     const voice = findVoice(this.settings.voiceURI);
     if (voice) u.voice = voice;
     u.lang = voice?.lang || this.settings.lang || document.documentElement.lang || "en";
-    u.rate = this.rate();
+    const rate = this.rate();
+    u.rate = rate;
     u.pitch = Math.min(2, Math.max(0, this.settings.pitch || 1));
     u.volume = 1;
     this.utterance = u;
@@ -315,6 +366,9 @@ export class ReadAloud {
       if (gen !== this.gen) return;
       started = true;
       this.startedAt = performance.now();
+      // From the start of one sentence to the start of the next: the pause is part of the pace.
+      if (this.last) learnPace(this.voiceKey(), this.last.words, this.startedAt - this.last.at, this.last.rate);
+      this.last = { words: chunk.tokens.length, at: this.startedAt, rate };
       this.emit(chunk.tokens[0]);
       if (this.boundaryVoices.has(this.voiceKey())) {
         // This voice sends boundaries; only estimate if they stop coming.
@@ -329,11 +383,6 @@ export class ReadAloud {
         // Stalled (no `end` ever came): clear the engine and go on rather than hang.
         if (gen !== this.gen || this.chunk !== chunk) return;
         const g = this.halt();
-        if (chunk.end >= this.total) {
-          this.cursor = this.total - 1;
-          this.setState("ended");
-          return;
-        }
         this.later(() => this.speakFrom(chunk.end, g), 60);
       }, expected * 3 + 5000);
     };
@@ -384,13 +433,6 @@ export class ReadAloud {
 
   private next(chunk: Chunk, gen: number) {
     this.stopEstimator();
-    if (chunk.end >= this.total) {
-      this.utterance = null;
-      this.chunk = null;
-      this.cursor = this.total - 1;
-      this.setState("ended");
-      return;
-    }
     this.speakFrom(chunk.end, gen);
   }
 
@@ -417,7 +459,7 @@ export class ReadAloud {
 
   /** Milliseconds per timing unit (≈ one character) at the current speed. */
   private msPerUnit() {
-    return 60000 / (BASE_WPM * this.rate() * 6);
+    return 60000 / (paceOf(this.voiceKey()) * this.applied * 6);
   }
 
   private startEstimator(chunk: Chunk, gen: number) {

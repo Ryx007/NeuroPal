@@ -786,7 +786,7 @@ export function EpubReader({ document: doc }) {
         <ReaderTopBar
           title={doc.title}
           subtitle={pageInfo || currentTocTitle}
-          onMenu={() => navigation.openDrawer()}
+          onMenu={() => navigation.navigate("Library")}
           onBack={() => navigation.navigate("Library")}
           onToc={() => setTocOpen(true)}
           onDisplay={() => setDisplayOpen(true)}
@@ -797,7 +797,7 @@ export function EpubReader({ document: doc }) {
       {/* Issue 2 — web keeps a drawer entry point with chrome hidden */}
       {Platform.OS === "web" && !chromeVisible ? (
         <Pressable
-          onPress={() => navigation.openDrawer()}
+          onPress={() => navigation.navigate("Library")}
           accessibilityRole="button"
           accessibilityLabel="Open navigation menu"
           style={{

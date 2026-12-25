@@ -11,8 +11,11 @@ const eslintConfig = defineConfig([
     "build/**",
     "shots/**",
     "next-env.d.ts",
-    // Generated from packages/tokens by scripts/sync.js — never edited here.
+    // Generated from packages/ by the sync scripts, never edited here.
     "src/lib/tokens/**",
+    "src/lib/reader-core/**",
+    "public/reader/**",
+    "src/lib/neuropal/crisis.ts",
   ]),
 ]);
 
