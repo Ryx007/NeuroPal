@@ -55,24 +55,6 @@ public enum NervousState: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// One step towards overwhelmed (VoiceOver "increment").
-    public var next: NervousState? {
-        switch self {
-        case .green: return .yellow
-        case .yellow: return .red
-        case .red: return nil
-        }
-    }
-
-    /// One step towards okay (VoiceOver "decrement").
-    public var previous: NervousState? {
-        switch self {
-        case .green: return nil
-        case .yellow: return .green
-        case .red: return .yellow
-        }
-    }
-
     /// Where the slider knob rests for a stored check-in (levelFor): the
     /// exact level when it agrees with the state, otherwise the middle of the
     /// state's region; nil before the first check-in.

@@ -114,6 +114,9 @@ final class AppModel {
         pendingRoute = nil
         daySync.start()
         watchConnectivity()
+        if options.narrow {
+            (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.sizeRestrictions?.maximumSize = CGSize(width: 560, height: 1100)
+        }
         // Pictures: the device lies down before the first screen (and may stand up after it).
         if let turn = options.turns.first { await self.turn(turn) }
         await boot()

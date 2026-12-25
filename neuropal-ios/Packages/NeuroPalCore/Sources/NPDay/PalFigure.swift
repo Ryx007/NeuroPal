@@ -306,16 +306,6 @@ public struct PalAvatar: View {
     }
 }
 
-public extension Appearance.Pal {
-    /// "Pal: pebble shape, chalk body, visor eyes, smile mouth, headphones" (palDescription).
-    var spokenDescription: String {
-        let extraWords = extra == "None" ? "no extras" : extra.lowercased()
-        let mouthWords = mouth == "None" ? "no mouth" : "\(mouth.lowercased()) mouth"
-        return "\(name): \(shape.lowercased()) shape, \(colour.lowercased()) body, \(eyes.lowercased()) eyes, "
-            + "\(mouthWords), \(extraWords)"
-    }
-}
-
 extension Color {
     /// "#RRGGBB" → Color, for the drawings in this module (the UI modules use
     /// NPTheme's Color(token:)).

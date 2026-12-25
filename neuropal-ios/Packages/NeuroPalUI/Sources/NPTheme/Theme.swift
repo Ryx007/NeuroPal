@@ -82,14 +82,6 @@ public struct NPTheme: Equatable, Sendable {
     public var radiusControl: CGFloat { palette.shape.radiusControl }
     public var border: CGFloat { palette.shape.border }
     public var shadow: CGFloat { palette.shape.shadow }
-
-    /// A Classic-era radius in this skin (Expo `skinRadius`): Classic keeps
-    /// it; Signal scales it into the corner setting (Sharp / Soft / Round).
-    public func skinRadius(_ classicRadius: CGFloat) -> CGFloat {
-        guard isSignal else { return classicRadius }
-        guard classicRadius > 0 else { return 0 }
-        return (palette.shape.radius * min(1, classicRadius / 24)).rounded()
-    }
 }
 
 public extension EnvironmentValues {

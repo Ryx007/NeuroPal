@@ -174,13 +174,10 @@ struct TalkField: View {
                 .lineLimit(1...5)
                 .npField()
                 .submitLabel(.send)
-                .onChange(of: model.draft) { old, new in
-                    if new == old + "\n" { // a field that grows takes Return as a new line; here it sends
-                        model.draft = old
-                        send(pal)
-                    } else if new.utf16.count > PalLogic.messageMaxChars { // the server counts UTF-16 units
-                        model.draft = PalLogic.capUTF16(new, PalLogic.messageMaxChars)
-                    }
+                .npReturn(in: $model.draft) { send(pal) }
+                .onChange(of: model.draft) { _, new in
+                    // The server counts UTF-16 units (an emoji is two).
+                    if new.utf16.count > PalLogic.messageMaxChars { model.draft = PalLogic.capUTF16(new, PalLogic.messageMaxChars) }
                 }
             NPRoundButton("arrow.up", label: "Send", filled: true) { send(pal) }
                 .disabled(PalLogic.collapseWhitespace(model.draft).isEmpty || model.sending)

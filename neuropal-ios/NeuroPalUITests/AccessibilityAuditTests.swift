@@ -20,9 +20,9 @@ final class AccessibilityAuditTests: XCTestCase {
     func testAsk() throws { try audit("ask", ["-NPScreen", "ask"]) }
     func testPal() throws { try audit("pal", ["-NPScreen", "pal"]) }
     func testPalSteps() throws { try audit("pal-steps", ["-NPScreen", "pal", "-NPPalTask", "write the intro of my thesis"]) }
-    func testPalDump() throws { try audit("pal-dump", ["-NPScreen", "pal", "-NPPalTool", "dump", "-NPPalDump", "1"]) }
-    func testPalSit() throws { try audit("pal-sit", ["-NPScreen", "pal", "-NPPalTool", "sit", "-NPSitMinutes", "25", "-NPSitReminder", "off"]) }
-    func testPalTalk() throws { try audit("pal-talk", ["-NPScreen", "pal", "-NPPalTool", "talk", "-NPPalChat", "crisis"]) }
+    func testPalDump() throws { try audit("pal-dump", ["-NPScreen", "pal", "-NPPalTool", "dump", "-NPPalDump", "1"], sheet: true) }
+    func testPalSit() throws { try audit("pal-sit", ["-NPScreen", "pal", "-NPPalTool", "sit", "-NPSitMinutes", "25", "-NPSitReminder", "off"], sheet: true) }
+    func testPalTalk() throws { try audit("pal-talk", ["-NPScreen", "pal", "-NPPalTool", "talk", "-NPPalChat", "crisis"], sheet: true) }
     func testCalm() throws { try audit("calm", ["-NPScreen", "calm"]) }
     func testCalmBreathing() throws { try audit("calm-breathing", ["-NPScreen", "calm", "-NPCalmStep", "3", "-NPSkin", "signal"]) }
     func testCalmPeople() throws { try audit("calm-people", ["-NPScreen", "calm", "-NPCalmStep", "people", "-NPClassicTheme", "light"]) }
@@ -40,13 +40,18 @@ final class AccessibilityAuditTests: XCTestCase {
 
     // MARK: -
 
-    private func audit(_ screen: String, _ arguments: [String], file: StaticString = #filePath, line: UInt = #line) throws {
+    private func audit(_ screen: String, _ arguments: [String], sheet: Bool = false,
+                       file: StaticString = #filePath, line: UInt = #line) throws {
         let app = XCUIApplication()
         app.launchArguments = ["-NPMock", "1"] + arguments
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "\(screen): the app didn't start", file: file, line: line)
         // The fixtures answer after ~350 ms; give the screen time to settle.
         Thread.sleep(forTimeInterval: 2.5)
+        if sheet { // at its full height: a low sheet is drawn a little smaller, which looks like clipped text
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 1)
+        }
 
         var issues: [String] = []
         let bar = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : .infinity
@@ -67,8 +72,14 @@ final class AccessibilityAuditTests: XCTestCase {
         let element = issue.element.flatMap { $0.exists ? $0 : nil }
         switch issue.auditType {
         case .contrast:
-            // Seen through the system's glass bar, or in its shade.
-            return (element?.frame.maxY ?? 0) > bar - 24
+            guard let element else { return false }
+            // Seen through the system's glass bar, or in its shade; a button that
+            // is off; the small pictures of the looks; the rings one breathes with.
+            return element.frame.maxY > bar - 24 || !element.isEnabled || screen == "look" && element.frame.height > 100
+                || element.label == "Tap to start"
+        case .elementDetection:
+            // A slider says its name and value itself; the words above it are for the eye.
+            return element == nil && screen == "settings-reading"
         case .hitRegion:
             // Nothing to tap: the dots that say which step it is.
             return element?.elementType == .other
@@ -118,6 +129,16 @@ final class SignInFlowTests: XCTestCase {
         fill(app, email: "ryx@example.com", password: "correct horse")
         app.buttons["Sign in"].tap()
         XCTAssertTrue(app.buttons["Library"].waitForExistence(timeout: 8), "the tabs show after signing in")
+    }
+
+    /// A field's whole box takes the tap, not only the line of text in it.
+    func testATapAtTheEdgeOfAFieldStartsTyping() throws {
+        let app = signedOutApp()
+        let email = app.textFields["Email"]
+        let line = email.frame.height < 40 // the line's own frame, or the box's
+        email.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: line ? -6 : 5)).tap()
+        app.typeText("ryx") // fails while nothing has the keyboard
+        XCTAssertEqual(email.value as? String, "ryx")
     }
 
     func testCalmingStepsOpenWhileSignedOut() throws {

@@ -56,6 +56,7 @@ esac
 if [ "$WHICH" = iphone ]; then
   brew install --quiet xcodegen >/dev/null 2>&1
   NP_IPHONE_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1800 zsh "$HERE/mac-build.sh" ui-test iphone 2>&1 | tee "$OUT/audit.txt"
+  cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
   exit 0
 fi
 say "starting $WHICH $ID"

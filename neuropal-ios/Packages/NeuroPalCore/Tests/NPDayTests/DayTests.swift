@@ -51,14 +51,6 @@ private func tempURL(_ name: String = "day.json") -> URL {
     #expect(NervousState.sliderLevel(state: .green, level: nil) == 0.17)
 }
 
-@Test func voiceOverStepsThroughTheThreeStates() {
-    #expect(NervousState.green.next == .yellow)
-    #expect(NervousState.yellow.next == .red)
-    #expect(NervousState.red.next == nil)
-    #expect(NervousState.red.previous == .yellow)
-    #expect(NervousState.green.previous == nil)
-}
-
 // MARK: - Check-ins
 
 @Test func checkInsWithinAMinuteRefineTheLastOne() {
