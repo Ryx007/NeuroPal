@@ -97,11 +97,6 @@ while IFS='|' read -r name devices looks size wait args; do
     say "$name $look"
   done
 done < "$HERE/shots.txt"
-# One time: the UI tests after the pictures. The next commit takes it out again.
-brew install --quiet xcodegen >/dev/null 2>&1
-sim ui "$ID" content_size large; sim ui "$ID" appearance dark; sim status_bar "$ID" clear
-NP_IPHONE_ID="$ID" NP_IPAD_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1500 zsh "$HERE/mac-build.sh" ui-test "$WHICH" > "$OUT/audit.txt" 2>&1
-cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
 limit 60 xcrun simctl shutdown "$ID" >/dev/null 2>&1
 
 python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow
