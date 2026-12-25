@@ -30,6 +30,7 @@ class NpPressable extends StatefulWidget {
     this.focusRadius = 8,
     this.minSize = const Size(kNpTarget, kNpTarget),
     this.excludeChildSemantics = false,
+    this.stretch = false,
   });
 
   /// Null disables the control (and announces it as disabled).
@@ -51,6 +52,9 @@ class NpPressable extends StatefulWidget {
 
   /// Hide the child's semantics (when [semanticLabel] says it all).
   final bool excludeChildSemantics;
+
+  /// As wide as its place (a row of a list), not as its content.
+  final bool stretch;
 
   @override
   State<NpPressable> createState() => _NpPressableState();
@@ -75,7 +79,9 @@ class _NpPressableState extends State<NpPressable> {
         minWidth: widget.minSize.width,
         minHeight: widget.minSize.height,
       ),
-      child: Center(widthFactor: 1, heightFactor: 1, child: child),
+      child: widget.stretch
+          ? child
+          : Center(widthFactor: 1, heightFactor: 1, child: child),
     );
 
     // Focus ring: drawn outside the control, never shifts layout.

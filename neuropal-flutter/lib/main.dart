@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'data/file_vault.dart';
 import 'data/session_store.dart';
+import 'reader/listening.dart';
 import 'reader/speech_engine.dart';
 import 'services.dart';
 
@@ -26,6 +27,7 @@ Future<void> main() async {
   final services = AppServices(
     prefs: prefs,
     engine: FlutterTtsEngine(),
+    listening: PhoneListening(),
     sessions: sessions,
     files: DiskVault(getApplicationSupportDirectory()),
   );

@@ -48,7 +48,13 @@ export const PARTS = [
     save: (s) => ({ docs: s.library.docs.map((d) => without(d, ["toc", "pageMap", "epub"])) }),
     load: hydrateLibrary,
   },
-  { key: "np.reader.v2", name: "your questions about documents", of: (s) => [s.reader.messages], save: (s) => ({ messages: s.reader.messages }), load: hydrateReader },
+  {
+    key: "np.reader.v2",
+    name: "your questions about documents and the reader’s settings",
+    of: (s) => [s.reader.messages, s.reader.settings],
+    save: (s) => ({ messages: s.reader.messages, settings: s.reader.settings }),
+    load: hydrateReader,
+  },
   { key: "np.focus.v1", name: "the focus timer", of: (s) => [s.focus], save: (s) => s.focus, load: hydrateFocus },
   { key: "np.reminders.v1", name: "your reminders", of: (s) => [s.reminders.items], save: (s) => ({ items: s.reminders.items }), load: hydrateReminders },
   { key: "np.flashcards.v1", name: "your flashcards", of: (s) => [s.flashcards.byDoc], save: (s) => ({ byDoc: s.flashcards.byDoc }), load: hydrateFlashcards },
@@ -61,6 +67,10 @@ export const PARTS = [
   },
 ];
 
+// The folders of files (services/fileStore.js) that belong to an account, each
+// named folder + space: the notes, and what the reader keeps (src/reader/offline.js).
+const FOLDERS = ["notes", "places", "marks", "documents", "covers"];
+
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
@@ -72,7 +82,7 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
  */
 export function createPersistence({ store, kv, files, tell = () => {} }) {
   let people = { main: null, now: null, homeServer: false }; // see use()
-  let space = ""; // "" = the main account's plain names, else "@<account>"
+  let space = ""; // "" = the main account's plain names, else "@<account>"; null = nobody's
   let slots = [];
   let notes = null; // { store, seen: Map(id → note), gone }
   let watching = false;
@@ -335,6 +345,46 @@ export function createPersistence({ store, kv, files, tell = () => {} }) {
     await savePeople();
   }
 
+  /**
+   * The account that is here was deleted: nothing of it stays on this phone. Until
+   * the next sign-in nothing is kept; `allHere` is the caller's, once nobody is
+   * signed in any more.
+   */
+  async function forget() {
+    watching = false;
+    clearTimeout(timer);
+    clearTimeout(retryTimer);
+    timer = null;
+    outbox.clear();
+    await draining; // what is being written right now lands first
+    outbox.clear();
+    slots = [];
+    notes = null;
+    store.dispatch(startOver());
+    // Written down first: a killed app or a busy disk leaves the rest for the next
+    // start. Its plain names stay nobody's: the next account must not take them
+    // for its own.
+    people = { main: people.now === people.main ? "deleted" : people.main, now: null, homeServer: false, wipe: [...(people.wipe || []), space] };
+    space = null;
+    await savePeople();
+    await wipe();
+  }
+
+  async function wipe() {
+    for (const gone of people.wipe || []) {
+      try {
+        const bases = [...PARTS.map((part) => part.key), OLD_NOTES_KEY, "np.notes.gone"].map((key) => key + gone);
+        const names = await kv.getAllKeys();
+        await kv.multiRemove(names.filter((name) => bases.some((base) => name === base || name.startsWith(`${base}~`))));
+        for (const folder of FOLDERS) await files(folder + gone).clear();
+        people = { ...people, wipe: people.wipe.filter((x) => x !== gone) };
+        await savePeople();
+      } catch {
+        // at the next start
+      }
+    }
+  }
+
   /** Reads everything; `signedIn` = a session from a server with accounts is stored. */
   async function load({ signedIn = false } = {}) {
     try {
@@ -342,6 +392,11 @@ export function createPersistence({ store, kv, files, tell = () => {} }) {
       if (saved) people = { ...people, ...saved };
     } catch {
       // Without it everything here is the main account's, as before accounts were kept apart.
+    }
+    await wipe();
+    if (people.main && !people.now) {
+      space = null; // the last one here deleted their account
+      return;
     }
     space = people.now && people.now !== people.main ? `@${people.now}` : "";
     await loadSpace();
@@ -365,9 +420,12 @@ export function createPersistence({ store, kv, files, tell = () => {} }) {
   return {
     load,
     use,
+    forget,
     /** Everything changed so far, now (the app is going to the background). */
     flush: collect,
     who: () => people.now,
+    /** What this account's own names end in: "" | "@id" | null (nobody is here). */
+    space: () => space,
     stop() {
       unsubscribe();
       clearTimeout(timer);

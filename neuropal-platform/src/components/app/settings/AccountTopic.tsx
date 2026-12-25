@@ -1,10 +1,11 @@
 "use client";
 // Account: who is signed in, staying signed in on this device, a new
-// password, signing out here or everywhere (asks first: it can't be undone).
-// A server for one person has no account, only "Disconnect".
+// password, signing out here or everywhere, and deleting the account (both
+// ask first: they can't be undone). A server for one person has no account,
+// only "Disconnect".
 import { useId, useState, type FormEvent } from "react";
 import { hostOf, saveSession, userLabel } from "@/lib/api";
-import { changePassword, logoutEverywhere } from "@/lib/neuropal/account";
+import { changePassword, deleteAccount, logoutEverywhere } from "@/lib/neuropal/account";
 import { ApiError, currentSession, errorText } from "@/lib/neuropal/client";
 import { moveChat } from "@/lib/neuropal/palState";
 import { signOutHere, useAppSession } from "@/lib/neuropal/session";
@@ -19,7 +20,7 @@ const PASSWORD_MIN = 8;
 export function AccountTopic() {
   const id = useId();
   const { user, base, kept, local } = useAppSession();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"everywhere" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [password, setPassword] = useState<"open" | "saved" | null>(null);
@@ -29,7 +30,7 @@ export function AccountTopic() {
       <>
         <p>The server at {hostOf(base)} is for one person: it has no account and no password.</p>
         <div className={styles.row}>
-          <button type="button" className="np-btn np-btn--ghost" onClick={signOutHere}>
+          <button type="button" className="np-btn np-btn--ghost" onClick={() => signOutHere()}>
             Disconnect
           </button>
         </div>
@@ -43,7 +44,7 @@ export function AccountTopic() {
     setProblem("");
     try {
       await logoutEverywhere();
-      setAsking(false);
+      setAsking(null);
       signOutHere();
       announce("Signed out on every device.");
     } catch (e) {
@@ -57,7 +58,7 @@ export function AccountTopic() {
   return (
     <>
       <div>
-        <p className={styles.name}>{name || userLabel(user)}</p>
+        <p className={styles.person}>{name || userLabel(user)}</p>
         {name && user?.email ? <p className="np-muted">{user.email}</p> : null}
       </div>
       <SwitchRow
@@ -87,24 +88,32 @@ export function AccountTopic() {
         </div>
       )}
       <div className={styles.row}>
-        <button type="button" className="np-btn np-btn--ghost" onClick={signOutHere}>
+        <button type="button" className="np-btn np-btn--ghost" onClick={() => signOutHere()}>
           Sign out
         </button>
-        <button type="button" className="np-btn np-btn--quiet" onClick={() => setAsking(true)}>
+        <button type="button" className="np-btn np-btn--quiet" onClick={() => setAsking("everywhere")}>
           Sign out everywhere
         </button>
       </div>
-      <Dialog open={asking} onClose={() => setAsking(false)} title="Sign out everywhere?" labelledBy={`${id}-all`}>
+      <div>
+        <button type="button" className={`np-btn np-btn--quiet ${styles.flush}`} onClick={() => setAsking("delete")}>
+          Delete account
+        </button>
+      </div>
+      <Dialog open={asking === "everywhere"} onClose={() => setAsking(null)} title="Sign out everywhere?" labelledBy={`${id}-all`}>
         <p>On every device and browser, this one too.</p>
         {problem ? <p role="alert">{problem}</p> : null}
         <div className={styles.row}>
           <button type="button" className="np-btn" onClick={() => void everywhere()} aria-disabled={busy || undefined}>
             {busy ? "Signing out…" : "Sign out everywhere"}
           </button>
-          <button type="button" className="np-btn np-btn--quiet" onClick={() => setAsking(false)} data-autofocus>
+          <button type="button" className="np-btn np-btn--quiet" onClick={() => setAsking(null)} data-autofocus>
             Cancel
           </button>
         </div>
+      </Dialog>
+      <Dialog open={asking === "delete"} onClose={() => setAsking(null)} title="Delete your account?" labelledBy={`${id}-delete`}>
+        <DeleteAccount onCancel={() => setAsking(null)} />
       </Dialog>
     </>
   );
@@ -166,6 +175,56 @@ function NewPassword({ onDone }: { onDone: (saved: boolean) => void }) {
         </button>
         <button type="button" className="np-btn np-btn--quiet" onClick={() => onDone(false)}>
           Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function DeleteAccount({ onCancel }: { onCancel: () => void }) {
+  const id = useId();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const go = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!password) return setProblem("Type your password first.");
+    setProblem("");
+    setBusy(true);
+    try {
+      await deleteAccount(password);
+      signOutHere("deleted");
+    } catch (err) {
+      const status = err instanceof ApiError ? err.status : 0;
+      const wait = err instanceof ApiError ? err.retryAfter : null;
+      setProblem(status === 403 ? "That isn’t your password." : status === 429 ? `Too many tries. Wait ${wait ? `${Math.ceil(wait / 60)} min` : "a while"}, then try again.` : errorText(err));
+      setPassword("");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className={styles.form} onSubmit={go} noValidate>
+      <p>Your documents, highlights, notes, questions and your day go at once, and for good. Nobody can bring them back.</p>
+      <div>
+        <label htmlFor={`${id}-password`} className="np-field-label">
+          Your password
+        </label>
+        <PasswordField id={`${id}-password`} value={password} onChange={setPassword} autoComplete="current-password" invalid={Boolean(problem)} describedBy={problem ? `${id}-problem` : undefined} />
+        {problem ? (
+          <p id={`${id}-problem`} className={styles.problem} role="alert">
+            {problem}
+          </p>
+        ) : null}
+      </div>
+      <div className={styles.row}>
+        <button type="submit" className="np-btn np-btn--ghost" aria-disabled={busy || undefined}>
+          {busy ? "Deleting…" : "Delete it all"}
+        </button>
+        <button type="button" className="np-btn np-btn--quiet" onClick={onCancel} data-autofocus>
+          Keep my account
         </button>
       </div>
     </form>

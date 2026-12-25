@@ -1,11 +1,11 @@
 "use client";
-// Continue reading: the document read last. The row opens it; the round
-// button reads it aloud.
+// Continue reading: the document read last that isn’t finished. The row opens
+// it; the round button reads it aloud.
 import Link from "next/link";
 import { useEffect, useId, type CSSProperties } from "react";
 import { ensureLibrary, useLibrary } from "@/lib/neuropal/library";
 import type { TileSize } from "@/lib/neuropal/look";
-import { resumeDocument } from "@/lib/neuropal/palLogic";
+import { unfinishedReading } from "@/lib/neuropal/palLogic";
 import { usePrefs } from "@/lib/neuropal/prefs";
 import { docFacts } from "@/lib/neuropal/reader/docFacts";
 import type { NPDocument } from "@/lib/neuropal/types";
@@ -21,7 +21,7 @@ export function ReadingSection({ size }: { size: TileSize }) {
   useEffect(() => {
     void ensureLibrary();
   }, []);
-  const doc = docs ? resumeDocument(docs) : null;
+  const doc = docs ? unfinishedReading(docs) : null;
   return (
     <section aria-labelledby={id}>
       <h2 id={id} className="np-heading">

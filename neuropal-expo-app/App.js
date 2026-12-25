@@ -9,25 +9,6 @@ if (typeof global.Buffer === "undefined") {
   global.Buffer = Buffer;
 }
 
-import {
-  AtkinsonHyperlegible_400Regular,
-  AtkinsonHyperlegible_700Bold,
-} from "@expo-google-fonts/atkinson-hyperlegible";
-import { Fraunces_400Regular } from "@expo-google-fonts/fraunces";
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-} from "@expo-google-fonts/inter";
-import { JetBrainsMono_400Regular } from "@expo-google-fonts/jetbrains-mono";
-import { Lora_400Regular } from "@expo-google-fonts/lora";
-import {
-  SpaceGrotesk_400Regular,
-  SpaceGrotesk_500Medium,
-  SpaceGrotesk_600SemiBold,
-  SpaceGrotesk_700Bold,
-} from "@expo-google-fonts/space-grotesk";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -41,7 +22,7 @@ import { AppNavigator } from "./src/navigation/AppNavigator";
 import { AppProviders } from "./src/providers/AppProviders";
 import { AppErrorBoundary } from "./src/components/AppErrorBoundary";
 import { appStore } from "./src/store";
-import { SIGNAL_FONT_ASSETS } from "./src/theme/fonts";
+import { FONT_ASSETS } from "./src/theme/fonts";
 import { ThemeProvider, useTheme } from "./src/theme/ThemeProvider";
 import { useWidgetBridge } from "./src/widgets/useWidgetBridge";
 import { prepareAnnouncer } from "./src/services/announce";
@@ -69,23 +50,7 @@ function AppChrome() {
 }
 
 export default function App() {
-  const [loaded] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    SpaceGrotesk_400Regular,
-    SpaceGrotesk_500Medium,
-    SpaceGrotesk_600SemiBold,
-    SpaceGrotesk_700Bold,
-    JetBrainsMono_400Regular,
-    AtkinsonHyperlegible_400Regular,
-    AtkinsonHyperlegible_700Bold,
-    Lora_400Regular,
-    Fraunces_400Regular,
-    // v2 Signal skin: Archivo display + Atkinson Hyperlegible Next/Mono.
-    ...SIGNAL_FONT_ASSETS,
-  });
+  const [loaded] = useFonts(FONT_ASSETS);
 
   useEffect(() => {
     if (loaded) {

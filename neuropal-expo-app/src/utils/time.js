@@ -1,11 +1,15 @@
 // Times and dates the way this phone writes them ("08:15" or "8:15 am").
+import { phoneClock } from "../services/phoneClock.js";
 
-const TIME = { hour: "numeric", minute: "2-digit" };
+const two = (n) => String(n).padStart(2, "0");
 
 /** A time of day: { hour, minute }, a Date, or milliseconds. */
 export function clock(time) {
   const d = time && typeof time === "object" && !(time instanceof Date) ? new Date(2020, 0, 1, time.hour, time.minute) : new Date(time);
-  return d.toLocaleTimeString([], TIME);
+  // Its own setting where it can be asked, else what its language goes by.
+  const all24 = phoneClock()?.uses24Hours();
+  if (all24) return `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(all24 === false ? { hour12: true } : {}) });
 }
 
 /** "2 h 10 min", "35 min". */

@@ -1166,7 +1166,9 @@
       press = null;
       const link = linkOf(e.target);
       if (link) e.preventDefault();
-      if (performance.now() < swallowClick) return;
+      // A touch was dealt with when the finger went up. Its click can land in another
+      // chapter than the finger did, when that tap turned to it.
+      if (performance.now() < swallowClick || /touch|pen/.test(e.pointerType)) return;
       if (isUi(e.target)) return;
       if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       // A keyboard or a screen reader presses links with a click of its own.

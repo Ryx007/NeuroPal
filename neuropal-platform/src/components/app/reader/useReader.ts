@@ -25,7 +25,7 @@ export function useReading<T>(select: (s: ReaderState) => T): T {
 export function useUnavailable(what: string): string | null {
   const status = useReading((s) => s.doc?.status);
   if (status === "ready") return null;
-  return status === "failed" ? `${what} needs the text to be processed first. “Try again” in the library starts that.` : `${what} works as soon as the document is prepared.`;
+  return status === "failed" ? `${what} needs the document’s text, and it couldn’t be prepared. “Try again” in the library starts it anew.` : `${what} works as soon as the document is prepared.`;
 }
 
 /** An element's inner size, 0 × 0 until it was measured. */

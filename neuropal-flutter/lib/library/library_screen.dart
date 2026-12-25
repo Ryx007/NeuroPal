@@ -14,7 +14,7 @@ import '../app_routes.dart';
 import '../data/backend.dart';
 import '../data/models.dart';
 import '../pal/pal_bubble.dart';
-import '../reader/reader_controller.dart';
+import '../reader/reader_host.dart';
 import '../theme/np_style.dart';
 import '../widgets/np_banner.dart';
 import '../widgets/np_busy.dart';
@@ -49,9 +49,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _open(DocumentSummary doc) async {
-    final reader = context.read<ReaderController>();
     final library = context.read<LibraryController>();
-    unawaited(reader.open(doc));
+    context.read<ReaderHost>().open(doc);
     await Navigator.of(context).pushNamed(AppRoutes.reader);
     // Back from the Reader: show the reading progress just saved.
     unawaited(library.refresh(quiet: true));
@@ -61,7 +60,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
     final library = context.watch<LibraryController>();
-    final playing = context.select<ReaderController, bool>((r) => r.playing);
+    final playing = context.select<ReaderHost, bool>((r) => r.listening);
 
     return NpScaffold(
       route: AppRoutes.library,

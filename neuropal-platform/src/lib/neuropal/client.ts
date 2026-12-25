@@ -159,7 +159,7 @@ function isOffline(): boolean {
 /** Plain words for any error from `request`. */
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 429) return e.retryAfter ? `Too many tries — wait ${e.retryAfter} s and try again.` : "Too many tries — wait a moment.";
+    if (e.status === 429) return e.retryAfter ? `Too many tries. Wait ${e.retryAfter} s, then try again.` : "Too many tries. Wait a moment, then try again.";
     return e.message;
   }
   return "Something went wrong. Try again.";

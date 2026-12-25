@@ -9,52 +9,15 @@ import {
   CLASSIC_ACCENT_NAMES,
   CLASSIC_THEME_NAMES,
   matchPreset,
-  paletteVars,
   resolveClassicPalette,
-  resolvePalette,
   SIGNAL_ACCENTS,
   SIGNAL_OPTIONS,
   SIGNAL_PRESETS,
-  skinAttributes,
-  type Appearance,
   type Motion,
 } from "@/lib/appearance";
+import { LookPreview, looksClass, Swatches } from "@/components/look/LookPreview";
 import { ChoiceChips } from "../common/bits";
 import styles from "./settings.module.css";
-
-/** The look itself, very small. */
-function Preview({ look, name, picked, onPick }: { look: Appearance; name: string; picked: boolean; onPick: () => void }) {
-  const palette = resolvePalette(look);
-  return (
-    <button type="button" className={styles.look} aria-pressed={picked} onClick={onPick}>
-      <span {...skinAttributes(look, palette, true)} className={styles.preview} style={paletteVars(palette)} aria-hidden="true">
-        <span>
-          <b>Aa</b>
-          <i />
-          <i />
-          <span />
-        </span>
-      </span>
-      {name}
-    </button>
-  );
-}
-
-function Swatches({ label, value, colours, onPick }: { label: string; value: string | null; colours: { id: string; name: string; hex: string }[]; onPick: (id: string) => void }) {
-  return (
-    <div role="group" aria-label={label}>
-      <p className="np-label">{label}</p>
-      <div className={styles.swatches}>
-        {colours.map((c) => (
-          <button key={c.id} type="button" className={styles.swatch} aria-pressed={value === c.id} onClick={() => onPick(c.id)}>
-            <span style={{ background: c.hex }} aria-hidden="true" />
-            {c.name}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function LookTopic() {
   const { appearance: a, reducedMotion, canUndo, edit, undo } = useAppearance();
@@ -63,17 +26,17 @@ export function LookTopic() {
   const contrast = a.classic.theme === "contrast";
   return (
     <>
-      <div role="group" aria-label="Skin" className={styles.looks}>
-        <Preview look={{ ...a, skin: "signal" }} name="Signal" picked={signal} onPick={() => edit((x) => ({ ...x, skin: "signal" }))} />
-        <Preview look={{ ...a, skin: "classic" }} name="Classic" picked={!signal} onPick={() => edit((x) => ({ ...x, skin: "classic" }))} />
+      <div role="group" aria-label="Skin" className={looksClass}>
+        <LookPreview look={{ ...a, skin: "signal" }} name="Signal" picked={signal} onPick={() => edit((x) => ({ ...x, skin: "signal" }))} />
+        <LookPreview look={{ ...a, skin: "classic" }} name="Classic" picked={!signal} onPick={() => edit((x) => ({ ...x, skin: "classic" }))} />
       </div>
       {signal ? (
         <>
           <div role="group" aria-label="Ready-made looks">
             <p className="np-label">Ready-made</p>
-            <div className={styles.looks}>
+            <div className={looksClass}>
               {Object.entries(SIGNAL_PRESETS).map(([name, s]) => (
-                <Preview key={name} look={{ ...a, skin: "signal", signal: { ...s } }} name={name} picked={preset === name} onPick={() => edit((x) => ({ ...x, signal: { ...s } }))} />
+                <LookPreview key={name} look={{ ...a, skin: "signal", signal: { ...s } }} name={name === "Signal" ? "Original" : name} picked={preset === name} onPick={() => edit((x) => ({ ...x, signal: { ...s } }))} />
               ))}
             </div>
           </div>
@@ -92,9 +55,9 @@ export function LookTopic() {
         <>
           <div role="group" aria-label="Theme">
             <p className="np-label">Theme</p>
-            <div className={styles.looks}>
+            <div className={looksClass}>
               {CLASSIC_THEME_NAMES.map((theme) => (
-                <Preview key={theme} look={{ ...a, skin: "classic", classic: { ...a.classic, theme } }} name={cap(theme)} picked={a.classic.theme === theme} onPick={() => edit((x) => ({ ...x, classic: { ...x.classic, theme } }))} />
+                <LookPreview key={theme} look={{ ...a, skin: "classic", classic: { ...a.classic, theme } }} name={cap(theme)} picked={a.classic.theme === theme} onPick={() => edit((x) => ({ ...x, classic: { ...x.classic, theme } }))} />
               ))}
             </div>
           </div>

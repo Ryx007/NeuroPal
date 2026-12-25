@@ -40,7 +40,7 @@ function Pick({ pal, focus, now, store }) {
       {left && focus.phase === "work" ? <Button label={`Sit with me for the ${left} min that are left`} onPress={() => joinFocus(store, { label, pal })} /> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
         {SIT_LENGTHS.map((m) => (
-          <Button key={m} kind="quiet" label={`${m} min`} accessibilityLabel={`Sit with ${pal.name} for ${m} minutes`} onPress={() => startSit(store, { minutes: m, label, pal })} style={{ flexGrow: 1 }} />
+          <Button key={m} kind="quiet" label={`${m} min`} accessibilityHint={`${pal.name} sits with you that long`} onPress={() => startSit(store, { minutes: m, label, pal })} style={{ flexGrow: 1 }} />
         ))}
       </View>
       {last ? <T as="note">{`Last time: ${last.minutes} min${last.note ? `, ${last.note}` : ""}`}</T> : null}

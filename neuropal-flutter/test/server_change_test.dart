@@ -9,7 +9,7 @@ import 'package:http/testing.dart';
 import 'package:neuropal/app.dart';
 import 'package:neuropal/ask/ask_controller.dart';
 import 'package:neuropal/library/library_controller.dart';
-import 'package:neuropal/reader/reader_controller.dart';
+import 'package:neuropal/reader/reader_host.dart';
 import 'package:neuropal/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +30,9 @@ http.Client _twoServers(List<String> asked) => MockClient((request) async {
       {'_id': id, 'title': 'Document $id', 'type': 'md', 'status': 'ready'},
     ]);
   }
+  if (path == '/api/documents/$id') {
+    return jsonResponse({'_id': id, 'title': 'Document $id', 'type': 'md', 'status': 'ready'});
+  }
   if (path == '/api/documents/$id/text') {
     return jsonResponse({'text': 'One two three four five six seven eight.'});
   }
@@ -49,23 +52,25 @@ void main() {
       engine: FakeSpeechEngine(),
       httpClient: _twoServers(asked),
     );
-    await tester.pumpWidget(NeuroPalApp(services: services));
+    await tester.pumpWidget(
+      NeuroPalApp(services: services, readingPage: (_, _) => const SizedBox()),
+    );
     await tester.pumpAndSettle();
     final context = tester.element(find.byType(Scaffold).first);
     final library = context.read<LibraryController>();
-    final reader = context.read<ReaderController>();
+    final reader = context.read<ReaderHost>();
     final ask = context.read<AskController>();
     await library.refresh();
     expect(library.documents.single.id, 'c1');
-    await reader.open(library.documents.single);
-    await tester.pump();
-    await reader.seekTo(4);
+    reader.open(library.documents.single);
+    await tester.pumpAndSettle();
+    reader.session!.go(4);
     await tester.pump();
     asked.clear();
     await services.backend.setServer(homeBase);
     await tester.pumpAndSettle();
-    expect(reader.document, isNull);
-    expect(ask.thread('c1'), isEmpty);
+    expect(reader.session, isNull);
+    expect(ask.of('c1').messages, isEmpty);
     await library.refresh();
     expect(library.documents.single.id, 'h1');
     // The place of the document that was open went where it came from.

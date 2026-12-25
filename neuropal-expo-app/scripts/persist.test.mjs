@@ -72,7 +72,7 @@ function writeVersion4() {
     "np.onboarding.v3": { conditions: ["adhd"], energyPattern: "morning", primaryUse: "research", completed: true },
     "np.home.v2": day,
     "np.library.v2": { docs: [{ _id: "d1", id: "d1", title: "Squeezed light", status: "ready", readingProgress: 0.4, ...big }] },
-    "np.reader.v2": { messages: [{ id: "c-1", question: "Why?", answer: "Because.", citations: ["p. 2"], at: "2026-12-10T10:00:00.000Z" }] },
+    "np.reader.v2": { messages: [{ id: "c-1", paragraphId: "doc-d1-s-0-3", question: "Why?", answer: "Because.", citations: ["p. 2"], at: "2026-12-10T10:00:00.000Z" }] },
     "np.focus.v1": { running: false, phase: "work", endsAt: null, workMin: 40, breakMin: 5, cyclesDone: 2, notificationId: null },
     "np.reminders.v1": { items: [{ id: "r-1", title: "Evening meds", at: 1798000000000, notificationId: "x", category: "medication", done: false }] },
     "np.flashcards.v1": { byDoc: { d1: { cards: [{ front: "a", back: "b" }], generatedAt: "2026-12-10T10:00:00.000Z" } } },
@@ -95,6 +95,7 @@ function assertVersion4(s) {
   assert.equal(s.home.sync.gen, 3);
   assert.deepEqual(s.library.docs.map((d) => [d.title, d.readingProgress]), [["Squeezed light", 0.4]]);
   assert.equal(s.reader.messages[0].answer, "Because.");
+  assert.deepEqual([s.reader.settings.font, s.reader.settings.size, s.reader.settings.lineHeight], ["atkinson", 24, 1.9]);
   assert.equal(s.focus.workMin, 40);
   assert.equal(s.reminders.items[0].title, "Evening meds");
   assert.equal(s.flashcards.byDoc.d1.cards.length, 1);
@@ -193,12 +194,11 @@ test("notes too big to read back: everything else is there, the entry stays, new
   two.stop();
 });
 
-test("only what changed is written, after a pause; a spoken word writes nothing", async () => {
+test("only what changed is written, after a pause; reading aloud writes nothing", async () => {
   const app = await start();
   await app.phone.flush();
   kvLog.length = 0;
-  for (let i = 0; i < 50; i += 1) app.store.dispatch(R.setReaderWord(i));
-  app.store.dispatch(R.playReader());
+  for (let i = 0; i < 50; i += 1) app.store.dispatch(R.setReader({ docId: "d1", playing: i % 2 === 0 }));
   await wait(900);
   assert.deepEqual(kvLog, []);
 

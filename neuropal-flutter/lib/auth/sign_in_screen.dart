@@ -379,7 +379,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                     ).pushNamed(AppRoutes.calm),
                                   ),
                                 ),
-                                const SizedBox(height: 28),
+                                const SizedBox(height: 16),
                                 const _ServerPanel(),
                               ],
                             ),

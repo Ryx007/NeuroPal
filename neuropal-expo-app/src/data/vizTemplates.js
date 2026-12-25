@@ -89,10 +89,9 @@ export const VIZ_TEMPLATES = [
     id: "hom",
     title: "Hong–Ou–Mandel interference",
     icon: "call-merge",
-    blurb:
-      "Two indistinguishable photons on a 50/50 beam-splitter: |1,1⟩ → (|2,0⟩−|0,2⟩)/√2 — they BUNCH, coincidences vanish. Sweep the delay and trace the dip.",
+    blurb: "Two photons meet on a beam splitter and leave together. Move the delay and trace the dip.",
     spec: page(
-      "P_coinc(Δt) = ½·[1 − V·e^{−(Δt/τc)²}]. At Δt=0, V=1 every pair exits the SAME port (bunching) — the dip. Distinguishable photons (V→0) give the classical ½.",
+      "P_coinc(Δt) = ½·[1 − V·e^{−(Δt/τc)²}]. At Δt=0, V=1 every pair leaves by the same port (bunching): the dip. Distinguishable photons (V→0) give the classical ½.",
       [
         { id: "dt", label: "Delay Δt", min: -4, max: 4, step: 0.05, value: 0 },
         { id: "tauc", label: "Coherence τc", min: 0.3, max: 3, step: 0.05, value: 1 },
@@ -260,10 +259,9 @@ draw();`
     id: "doubleslit",
     title: "Single-photon double slit",
     icon: "blur-linear",
-    blurb:
-      "Photons arrive ONE at a time — each lands at a single point, yet the fringe pattern builds up. I(y) ∝ cos²(πd·y/λL)·sinc²(πa·y/λL).",
+    blurb: "One photon at a time, one dot each, and the fringes still build up.",
     spec: page(
-      "Each dot is one photon, sampled from |ψ₁+ψ₂|². The interference pattern emerges statistically — no photon 'splits'. Slit separation d sets fringe spacing; slit width a sets the envelope.",
+      "Each dot is one photon, sampled from |ψ₁+ψ₂|². The pattern comes out of many dots; no photon splits. Slit separation d sets fringe spacing; slit width a sets the envelope.",
       [
         { id: "d", label: "Separation d (µm)", min: 10, max: 100, step: 1, value: 40 },
         { id: "a", label: "Slit width a (µm)", min: 2, max: 30, step: 1, value: 8 },
@@ -374,10 +372,9 @@ draw();`
   },
   {
     id: "wells",
-    title: "1D wells & tunnelling",
+    title: "Wells and tunnelling in 1D",
     icon: "vertical-align-bottom",
-    blurb:
-      "Infinite / finite square well, harmonic oscillator, and barrier tunnelling — real eigenvalues (transcendental roots for the finite well), exact T(E) for the barrier. ħ = m = 1.",
+    blurb: "Energy levels in wells and an oscillator, and how much gets through a barrier.",
     spec: page(
       "Pick a potential. Levels are computed, not sketched: the finite well solves k·tan(kL/2)=κ / −k·cot(kL/2)=κ; the barrier readout is the exact transmission coefficient.",
       [
@@ -613,8 +610,7 @@ draw();`,
     id: "machzehnder",
     title: "Mach–Zehnder interferometer",
     icon: "device-hub",
-    blurb:
-      "One photon, two paths: P(D1)=cos²(φ/2). Block either arm and interference DIES — each photon then reaches BS2 by one path and detectors go 50/50 (of the surviving half).",
+    blurb: "One photon, two paths. Block one and the interference is gone.",
     spec: page(
       "Single photons through BS1 → mirrors → phase φ on the upper arm → BS2. With both arms open the output oscillates with φ; blocking an arm destroys the superposition.",
       [
@@ -784,8 +780,7 @@ draw();`,
     id: "hydrogen",
     title: "Hydrogen densities",
     icon: "adjust",
-    blurb:
-      "Radial density r²|R_nl|² and angular density |Y_lm|² for any (n,l,m) up to n=5 — real Laguerre/Legendre recurrences, numerically normalized. Bohr radii units.",
+    blurb: "Where the electron is: its radial and angular density, up to n = 5.",
     spec: page(
       "Left: where the electron lives radially (note the n−l−1 nodes). Right: the angular shape |Y_lm(θ)|² (φ-symmetric). l is clamped below n, |m| ≤ l.",
       [
@@ -902,10 +897,9 @@ draw();`
   },
   {
     id: "hydrogen3d",
-    title: "Hydrogen orbitals — 3D cloud",
+    title: "Hydrogen orbitals in 3D",
     icon: "3d-rotation",
-    blurb:
-      "Drag to rotate a Monte-Carlo cloud of |ψ_nlm|² — 3000 electrons' worth of probability, sampled from the real density. See the dumbbells, donuts and shells in space.",
+    blurb: "The same orbitals as a cloud of points in space.",
     spec: page(
       "Points are sampled from |ψ_nlm|² = |R_nl|²·|Y_lm|² (φ uniform for the |m| density). Drag it, or use the buttons, to look from another side.",
       [
@@ -1051,9 +1045,9 @@ for (const [id, dy, dp] of [['left', -0.35, 0], ['right', 0.35, 0], ['up', 0, -0
     id: "pendulum",
     title: "Damped pendulum",
     icon: "schedule",
-    blurb: "θ̈ = −(g/L)·sinθ − γθ̇ — integrated live (RK-lite). Push it past small angles and watch anharmonicity.",
+    blurb: "The full equation, not the small-angle one. Push it far and see the period change.",
     spec: page(
-      "Full nonlinear equation — not the small-angle approximation. γ is the damping coefficient.",
+      "θ″ = −(g/L)·sinθ − γθ′, worked out as it runs. γ is the damping.",
       [
         { id: "L", label: "Length L (m)", min: 0.2, max: 3, step: 0.1, value: 1 },
         { id: "gamma", label: "Damping γ", min: 0, max: 1.5, step: 0.05, value: 0.1 },
@@ -1087,7 +1081,7 @@ draw();`
     id: "interference",
     title: "Two-source interference",
     icon: "waves",
-    blurb: "Two coherent point sources — the classic double-slit intensity pattern, animated in real time.",
+    blurb: "Two coherent sources and the fringes between them.",
     spec: page(
       "Brightness ∝ |ψ₁+ψ₂|². Change the separation d and wavelength λ and watch the fringes move.",
       [
@@ -1125,7 +1119,7 @@ draw();`
     id: "standing",
     title: "Standing waves",
     icon: "graphic-eq",
-    blurb: "A string fixed at both ends: pick the harmonic n and watch nodes and antinodes form.",
+    blurb: "A string fixed at both ends, its nodes and antinodes.",
     spec: page(
       "y(x,t) = A·sin(nπx/L)·cos(ωt). The n-th harmonic has n−1 interior nodes.",
       [
@@ -1165,7 +1159,7 @@ draw();`
     id: "lissajous",
     title: "Lissajous figures",
     icon: "all-inclusive",
-    blurb: "x = sin(a·t+δ), y = sin(b·t) — frequency ratios draw closed curves; irrational ratios never close.",
+    blurb: "Two frequencies at right angles. Simple ratios close the curve.",
     spec: page(
       "The oscilloscope classic. Try a:b = 3:2 with δ = 90°.",
       [
@@ -1197,8 +1191,7 @@ draw();`
     id: "bloch",
     title: "Bloch sphere",
     icon: "public",
-    blurb:
-      "Qiskit-style single qubit |\u03c8\u27e9 = cos(\u03b8/2)|0\u27e9 + e^{i\u03c6}sin(\u03b8/2)|1\u27e9 \u2014 drag the state, scrub time, read \u27e8\u03c3\u27e9 live.",
+    blurb: "One qubit on its sphere: drag the state, let it turn, read the averages.",
     spec: page(
       "Drag directly on the sphere to move |\u03c8\u27e9. Presets jump to the six cardinal states; \u03c9 precesses about \u1e91 (Larmor).",
       [

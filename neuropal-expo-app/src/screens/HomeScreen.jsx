@@ -1,10 +1,11 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { useCallback, useMemo, useState } from "react";
-import { View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState, View } from "react-native";
 import { useSelector } from "react-redux";
 
 import { CheckIn } from "../components/home/CheckIn";
 import { AnchorTile, FocusTile, MinimumDayTile, PalTile, ReadingTile } from "../components/home/Tiles";
+import { refreshLibrary } from "../components/library/library";
 import { AnchorEditor } from "../components/planner/AnchorEditor";
 import { Button, Row, Rows, Section, T } from "../components/primitives";
 import { Screen } from "../components/Screen";
@@ -45,6 +46,7 @@ export function HomeScreen() {
   const quiet = today?.state === "red" && !showAll;
   const day = useMemo(() => anchorsToday(home.anchors, now), [home.anchors, now]);
   usePlaces(home.anchors);
+  useReadElsewhere();
 
   const tiles = effectiveTiles(homeForSkin(look.home, look.skin), now).filter((t) => (t.id !== "reading" || resume) && (!quiet || t.id === "state" || t.id === "anchor"));
   const draw = ({ id, size }) => {
@@ -125,4 +127,17 @@ function usePlaces(anchors) {
       };
     }, [anchors])
   );
+}
+
+// What was read on another device: the list is asked for at the start, after a
+// sign-in and when the app comes back, so that "Continue reading" (and Pal's
+// idea) is about the right document. The library asks for itself when opened.
+function useReadElsewhere() {
+  useEffect(() => {
+    refreshLibrary();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") refreshLibrary();
+    });
+    return () => sub.remove();
+  }, []);
 }

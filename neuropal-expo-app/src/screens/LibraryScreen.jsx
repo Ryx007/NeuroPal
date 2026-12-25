@@ -1,1140 +1,361 @@
-import { MaterialIcons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useScrollToTop } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BackHandler, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDispatch, useSelector } from "react-redux";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import Toast from "../components/toast";
 
-import {
-  deleteDocument,
-  describeNetworkError,
-  reingestDocumentApi,
-  renameDocument,
-  uploadDocument,
-  USE_MOCK,
-} from "../services/network";
-import { apiConfigured } from "../store/ApiLink";
-import { MarkdownEditorModal } from "../components/library/MarkdownEditorModal";
+import { CoverItem, RowItem } from "../components/library/DocItem";
+import { DocCover } from "../components/library/DocCover";
+import { DocSheets, placeFor } from "../components/library/DocSheets";
+import { FILTERS, isFinished, ORDER, setView, SORTS, useRefresh, useSaved, useView } from "../components/library/library";
 import { PaperSearch } from "../components/library/PaperSearch";
-import { useApiRequest } from "../store/ApiRequest";
-import { selectDocuments } from "../store/selectors";
-import {
-  addDocument,
-  hydrateLibrary,
-} from "../store/slices/librarySlice";
+import { SourceEditor } from "../components/library/SourceEditor";
+import { addFiles, KINDS_IN_WORDS, restoreUploads, retryUpload, stopUpload, useUploads } from "../components/library/uploads";
+import { Button, Choices, Empty, Field, Icon, IconButton, Panel, Progress, Row, Rows, T, withAlpha } from "../components/primitives";
+import { Sheet } from "../components/Sheet";
+import Toast from "../components/toast";
+import { searchQuery, searchWord } from "../reader-core/index";
+import { keepNow } from "../reader/keep";
+import { removeDocument as removeCopy } from "../reader/offline";
+import { counted, docFacts, percent } from "../reader/words";
+import { announce } from "../services/announce";
+import { reingestDocument, saveProgress } from "../services/network";
+import { selectResumeDocument } from "../store/selectors";
+import { updateDocument } from "../store/slices/librarySlice";
+import { useLayout } from "../theme/layout";
 import { usePalette } from "../theme/ThemeProvider";
-import { withAlpha } from "../components/primitives";
-import { KeyboardSafeScrollView } from "../components/KeyboardSafeScrollView";
 
-// Backend → UI normalisation. Mongo gives us `_id` + ingest status; the
-// card renderer below reads `id`, `progress`, `subtitle`. One shared mapper
-// keeps the rest of the file unaware of the wire shape.
-const PROCESSING_STATUSES = ["pending", "parsing", "chunking", "embedding"];
+// The library: going on where you stopped, then every document as a cover or a
+// row. Searching, sorting and filtering happen here, on the list that is already
+// on the screen, so they work without a connection too.
 
-function normaliseDoc(d) {
-  if (!d) return d;
-  const status = d.status;
-  const processing = PROCESSING_STATUSES.includes(status);
-  const rawProgress = typeof d.progress === "number" ? d.progress : 0;
-  // P4: GET /documents now joins ReadingSession — readingProgress (0..1) and
-  // lastReadAt are REAL reading state, distinct from d.progress (ingest %).
-  const readingProgress =
-    typeof d.readingProgress === "number" ? d.readingProgress : 0;
-  return {
-    ...d,
-    id: d.id || d._id,
-    type: d.type || "pdf",
-    readingProgress: status ? readingProgress : rawProgress,
-    lastReadAt: d.lastReadAt || null,
-    // Bar shows ingest % while processing, then real reading progress.
-    // Mock docs (no status field) keep their sample reading progress.
-    progress: status ? (processing ? rawProgress : readingProgress) : rawProgress,
-    // two-pass ingest: readable now, math still improving in the background
-    progressLabel: status
-      ? processing
-        ? `Ingesting ${Math.round(rawProgress * 100)}%`
-        : status === "failed"
-          ? "Ingest failed"
-          : (readingProgress > 0
-              ? `${Math.round(readingProgress * 100)}% read`
-              : "Ready") +
-            (d.mathUpgrade === "queued" || d.mathUpgrade === "running"
-              ? " · math upgrade running…"
-              : "")
-      : null,
-    subtitle:
-      d.subtitle ||
-      (processing
-        ? "Processing…"
-        : status === "failed"
-          ? `Ingest failed${d.ingestError ? `: ${d.ingestError}` : ""}`
-          : ""),
-  };
+const GAP = 20;
+const WIDEST = 1200;
+
+/** Every word that was typed is in the title or an author, accents aside. */
+function matches(doc, words) {
+  if (!words.length) return true;
+  const hay = [doc.title, doc.subtitle, ...(doc.meta?.authors || [])].join(" ").split(/\s+/).map(searchWord).join(" ");
+  return words.every((w) => hay.includes(w));
 }
-
-// Semantic filter chips (P4). `match` runs per doc; mock docs have no status
-// field, so predicates lean on the normalised readingProgress fallback.
-const FILTERS = [
-  { key: "all", label: "All", match: () => true },
-  {
-    key: "inprogress",
-    label: "In progress",
-    match: (d) => d.readingProgress > 0 && d.readingProgress < 1,
-  },
-  { key: "unread", label: "Unread", match: (d) => !d.readingProgress },
-  { key: "pdf", label: "PDF", match: (d) => d.type === "pdf" },
-  { key: "epub", label: "EPUB", match: (d) => d.type === "epub" },
-  { key: "arxiv", label: "arXiv", match: (d) => d.type === "arxiv" },
-  {
-    key: "other",
-    label: "Other",
-    match: (d) => !["pdf", "epub", "arxiv"].includes(d.type),
-  },
-];
 
 export function LibraryScreen() {
   const palette = usePalette();
   const navigation = useNavigation();
   const dispatch = useDispatch();
-  const { fetchData } = useApiRequest();
-  const documents = useSelector(selectDocuments);
-  const [activeFilter, setActiveFilter] = useState("all");
-  const [search, setSearch] = useState("");
-
-  // Filtering is render-derived on purpose: hydrateLibrary wholesale-replaces
-  // the slice every 2.5s while anything is ingesting, so any filtered list
-  // written into redux would be clobbered on the next poll tick.
-  const visibleDocs = useMemo(() => {
-    const f = FILTERS.find((x) => x.key === activeFilter) || FILTERS[0];
-    const needle = search.trim().toLowerCase();
-    let list = documents.filter(
-      (d) =>
-        f.match(d) &&
-        (!needle ||
-          `${d.title || ""} ${d.subtitle || ""}`.toLowerCase().includes(needle))
-    );
-    if (activeFilter === "inprogress") {
-      // recently-read first — the whole point of the chip
-      list = [...list].sort(
-        (a, b) => new Date(b.lastReadAt || 0) - new Date(a.lastReadAt || 0)
-      );
-    }
-    return list;
-  }, [documents, activeFilter, search]);
-  const [actionDoc, setActionDoc] = useState(null); // long-pressed card → rename/delete sheet
-  const [editingDoc, setEditingDoc] = useState(null); // md/txt source editor
-  const [connectionError, setConnectionError] = useState(
-    !apiConfigured && !USE_MOCK
-      ? "No backend configured — set EXPO_PUBLIC_API_BASE_URL in .env and restart expo start."
-      : null
-  );
-  const { width } = useWindowDimensions();
-  const cols = width > 900 ? 3 : width > 600 ? 2 : 1;
-
-  // Initial fetch + a refresh hook for after upload. Silent (no toast) but
-  // NOT invisible — failures land in the banner below instead. The in-flight
-  // guard keeps the 2.5s ingest poll from stacking requests on a slow or
-  // unreachable backend.
-  const refreshInFlight = useRef(false);
-  const refresh = useCallback(async () => {
-    if (USE_MOCK || !apiConfigured || refreshInFlight.current) return;
-    refreshInFlight.current = true;
-    try {
-      const data = await fetchData("documents", { silent: true, rethrow: true });
-      if (Array.isArray(data)) {
-        dispatch(hydrateLibrary({ docs: data.map(normaliseDoc) }));
-        setConnectionError(null);
-      }
-    } catch (error) {
-      setConnectionError(describeNetworkError(error));
-    } finally {
-      refreshInFlight.current = false;
-    }
-  }, [fetchData, dispatch]);
-
-  // Refresh every time the tab gains focus (fires on first mount too).
+  const insets = useSafeAreaInsets();
+  const { phone, edge, short } = useLayout();
+  const docs = useSelector((s) => s.library.docs);
+  const wpm = useSelector((s) => s.ui.wpm);
+  const resume = useSelector(selectResumeDocument);
+  const { error, refresh } = useRefresh();
+  const { sort, covers } = useView();
+  const [saved, lookSaved] = useSaved();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [ask, setAsk] = useState(null); // the sheet of a document (DocSheets)
+  const [sheet, setSheet] = useState(null); // "add" | "papers" | "show"
+  const [editing, setEditing] = useState(null);
+  const [chosen, setChosen] = useState(null); // choosing several: { id: true }
+  const [width, setWidth] = useState(0);
+  const list = useRef(null);
+  useScrollToTop(list);
+  useEffect(() => {
+    restoreUploads();
+  }, []);
+  const choosing = Boolean(chosen);
   useFocusEffect(
     useCallback(() => {
-      refresh();
-    }, [refresh])
+      if (!choosing) return undefined;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        setChosen(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [choosing])
   );
 
-  // While any document is still ingesting, poll so status/progress walk to
-  // `ready` on their own — no manual refresh.
-  const hasProcessing = documents.some((d) =>
-    PROCESSING_STATUSES.includes(d.status)
-  );
-  useEffect(() => {
-    if (!hasProcessing) return undefined;
-    const timer = setInterval(refresh, 2500);
-    return () => clearInterval(timer);
-  }, [hasProcessing, refresh]);
+  const sides = { paddingLeft: Math.max(edge, phone ? insets.left : 0), paddingRight: Math.max(edge, insets.right) };
+  const inside = Math.min(WIDEST, Math.max(0, width - sides.paddingLeft - sides.paddingRight));
+  const columns = !covers ? (inside >= 900 ? 2 : 1) : inside < 480 ? 2 : Math.floor((inside + GAP) / (166 + GAP));
+  const itemWidth = Math.floor((inside - GAP * (columns - 1)) / columns);
 
-  async function pickDocument() {
+  const visible = useMemo(() => {
+    const words = searchQuery(query);
+    const { match } = FILTERS.find((f) => f.value === filter);
+    return docs.filter((d) => match(d) && matches(d, words)).sort(ORDER[sort]);
+  }, [docs, query, filter, sort]);
+
+  // ---- what can be done ------------------------------------------------------------
+
+  const act = useCallback(
+    async (doc, action) => {
+      if (action === "open") navigation.navigate("Reader", { id: doc.id });
+      else if (action === "listen") navigation.navigate("Reader", { id: doc.id, listen: true });
+      else if (action === "ask") navigation.navigate("Reader", { id: doc.id, ask: true });
+      else if (action === "edit") setEditing(doc);
+      else {
+        try {
+          if (action === "retry") {
+            dispatch(updateDocument({ id: doc.id, status: "pending", progress: 0, ingestError: null }));
+            await reingestDocument(doc.id);
+            announce(`Preparing “${doc.title}” again.`);
+          } else if (action === "finished") {
+            const place = placeFor(doc);
+            dispatch(updateDocument({ id: doc.id, readingProgress: place.progress }));
+            await saveProgress(doc.id, { ...place, at: new Date().toISOString() });
+            announce(place.progress ? "Marked as finished." : "Marked as unread.");
+          } else if (action === "keep") {
+            if (saved[doc.id] === "pinned") await removeCopy(doc.id);
+            else {
+              Toast.show({ text1: "Saving it on this device…", text2: doc.title });
+              const all = await keepNow(doc);
+              if (all !== null) Toast.show(all ? { type: "success", text1: "It opens without a connection now", text2: doc.title } : { type: "error", text1: "There isn’t room to keep all of it", text2: doc.title });
+            }
+            lookSaved();
+          }
+        } catch (e) {
+          Toast.show({ type: "error", text1: e.message });
+          refresh();
+        }
+      }
+    },
+    [navigation, dispatch, saved, lookSaved, refresh]
+  );
+  const open = useCallback((doc) => (doc.status === "failed" ? setAsk({ what: "menu", docs: [doc] }) : act(doc, "open")), [act]);
+  const menu = useCallback((doc) => setAsk({ what: "menu", docs: [doc] }), []);
+  const retry = useCallback((doc) => act(doc, "retry"), [act]);
+  const choose = useCallback((id) => setChosen((was) => ({ ...was, [id]: !was?.[id] })), []);
+
+  const pick = async () => {
+    setSheet(null);
     let result;
     try {
-      result = await DocumentPicker.getDocumentAsync({
-        type: [
-          "application/pdf",
-          "application/epub+zip",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-          "text/plain",
-          "text/markdown",
-          "image/vnd.djvu",
-          "image/x-djvu",
-          // .md and .djvu often report as octet-stream on Android providers;
-          // without this they'd be greyed out in the picker. The backend
-          // routes by file extension, so this is safe.
-          "application/octet-stream",
-        ],
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-    } catch (error) {
-      // Some Android storage providers throw instead of returning a
-      // cancel — surface it instead of dying with an unhandled rejection.
-      Toast.show({
-        type: "error",
-        text1: "File picker failed",
-        text2: error?.message || "Unknown picker error",
-      });
+      // By every type: Android's file apps often don't know .md or .djvu.
+      result = await DocumentPicker.getDocumentAsync({ type: "*/*", copyToCacheDirectory: true, multiple: true });
+    } catch {
+      Toast.show({ type: "error", text1: "The file couldn’t be opened", text2: "Try it from another file app." });
       return;
     }
+    if (result.canceled) return;
+    const { wrong, twice } = addFiles(result.assets);
+    setQuery("");
+    setFilter("all");
+    if (wrong.length) Toast.show({ type: "error", text1: `“${wrong[0]}”${wrong.length > 1 ? ` and ${wrong.length - 1} more` : ""} can’t be read`, text2: `Files can be ${KINDS_IN_WORDS}.` });
+    else if (twice.length) Toast.show({ text1: `“${twice[0]}” is already on its way` });
+  };
 
-    if (result.canceled) {
-      return;
-    }
+  // ---- the page ----------------------------------------------------------------------
 
-    let created;
-    try {
-      created = await uploadDocument(result.assets[0]);
-    } catch (error) {
-      Toast.show({
-        type: "error",
-        text1: "Upload failed",
-        text2: error?.message || "Unknown error",
-      });
-      return;
-    }
+  const plain = !query.trim() && filter === "all" && !chosen;
+  const picked = chosen ? visible.filter((d) => chosen[d.id]) : [];
+  const shownAs = FILTERS.find((f) => f.value === filter).label;
 
-    dispatch(addDocument(normaliseDoc(created)));
-    // an active filter/search could hide the doc that was just added —
-    // reset so the upload is always visibly IN the grid
-    setActiveFilter("all");
-    setSearch("");
-    Toast.show({
-      type: "success",
-      text1: "Upload received",
-      text2: "Indexing in the background — status updates automatically.",
-    });
-  }
-
-  return (
-    <View className="flex-1" style={{ flex: 1 }}>
-      <KeyboardSafeScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 20,
-          paddingBottom: 40,
-        }}
-      >
-        <Text
-          style={{
-            color: palette.onSurface,
-            fontFamily: palette.fonts.display,
-            fontSize: 34,
-            letterSpacing: -0.8,
-          }}
-        >
-          Document Library
-        </Text>
-        <Text
-          style={{
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.body,
-            fontSize: 16,
-            marginTop: 4,
-          }}
-        >
-          Continue your cognitive journey where you left off.
-        </Text>
-
-        {USE_MOCK ? (
-          <Text
-            accessibilityRole="alert"
-            style={{
-              color: palette.warn,
-              fontFamily: palette.fonts.bodyMedium,
-              fontSize: 12,
-              marginTop: 10,
-            }}
-          >
-            Mock mode — showing bundled sample data, not your backend.
-          </Text>
-        ) : null}
-
-        {connectionError ? (
-          <View
-            accessibilityRole="alert"
-            style={{
-              marginTop: 14,
-              padding: 14,
-              borderRadius: 14,
-              backgroundColor: withAlpha(palette.error, 0.12),
-              borderWidth: 1,
-              borderColor: withAlpha(palette.error, 0.4),
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <MaterialIcons name="cloud-off" size={20} color={palette.error} />
-            <Text
-              style={{
-                flex: 1,
-                color: palette.error,
-                fontFamily: palette.fonts.bodyMedium,
-                fontSize: 13,
-                lineHeight: 18,
-              }}
-            >
-              {connectionError}
-            </Text>
-            {apiConfigured ? (
-              <Pressable
-                onPress={refresh}
-                accessibilityRole="button"
-                accessibilityLabel="Retry connecting to the backend"
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  borderRadius: 10,
-                  backgroundColor: withAlpha(palette.error, 0.16),
-                }}
-              >
-                <Text
-                  style={{
-                    color: palette.error,
-                    fontFamily: palette.fonts.bodySemi,
-                    fontSize: 13,
-                  }}
-                >
-                  Retry
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        {!USE_MOCK && apiConfigured ? (
-          <PaperSearch onImported={refresh} />
-        ) : null}
-
-        <ScrollView
-          horizontal
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ gap: 8 }}
-          showsHorizontalScrollIndicator={false}
-          style={{ marginTop: 20 }}
-        >
-          {FILTERS.map((filter) => {
-            const selected = filter.key === activeFilter;
-            return (
-              <Pressable
-                key={filter.key}
-                onPress={() => setActiveFilter(filter.key)}
-                accessibilityRole="button"
-                accessibilityLabel={`Filter: ${filter.label}`}
-                accessibilityState={{ selected }}
-                style={{
-                  paddingHorizontal: 14,
-                  paddingVertical: 10,
-                  borderRadius: 99,
-                  backgroundColor: selected
-                    ? withAlpha(palette.accent, 0.14)
-                    : palette.surfaceContainer,
-                  borderWidth: 1,
-                  borderColor: selected
-                    ? withAlpha(palette.accent, 0.45)
-                    : "transparent",
-                }}
-              >
-                <Text
-                  style={{
-                    color: selected ? palette.accent : palette.onSurfaceVariant,
-                    fontFamily: palette.fonts.bodyMedium,
-                    fontSize: 13,
-                  }}
-                >
-                  {filter.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {/* local title search — narrows the grid; PaperSearch above is the
-            REMOTE arXiv/Scholar import and stays untouched */}
-        <View
-          style={{
-            marginTop: 12,
-            flexDirection: "row",
-            alignItems: "center",
-            borderRadius: 14,
-            backgroundColor: palette.surfaceContainer,
-            paddingHorizontal: 12,
-          }}
-        >
-          <MaterialIcons
-            name="search"
-            size={18}
-            color={palette.onSurfaceVariant}
+  const header = (
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48 }}>
+        <T as={short ? "section" : "page"} style={{ flex: 1 }}>
+          Library
+        </T>
+        <Button icon="add" label="Add" onPress={() => setSheet("add")} kind={plain && resume ? "quiet" : "main"} />
+      </View>
+      {docs.length ? (
+        <>
+          <Field
+            label="Search your library"
+            hideLabel
+            placeholder="Title or author"
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+            autoCorrect={false}
+            style={{ marginTop: 12 }}
+            trailing={query ? <IconButton icon="close" size={20} label="Clear the search" onPress={() => setQuery("")} /> : <View style={{ width: 48, alignItems: "center" }}>{<Icon name="search" />}</View>}
           />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search your library"
-            placeholderTextColor={palette.onSurfaceVariant}
-            accessibilityLabel="Search your library by title"
-            style={{
-              flex: 1,
-              paddingVertical: 12,
-              paddingHorizontal: 8,
-              color: palette.onSurface,
-              fontFamily: palette.fonts.body,
-              fontSize: 14,
-            }}
-          />
-          {search ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 4, marginHorizontal: -12 }}>
             <Pressable
-              onPress={() => setSearch("")}
+              onPress={() => setSheet("show")}
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
-              hitSlop={10}
+              accessibilityLabel={`Showing ${shownAs.toLowerCase()}, by ${SORTS.find((s) => s.value === sort).label.toLowerCase()}`}
+              accessibilityHint="Choose what is shown and in which order"
+              style={({ pressed }) => ({ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 4, minHeight: 48, paddingHorizontal: 12, borderRadius: 12, backgroundColor: pressed ? withAlpha(palette.onSurface, 0.07) : "transparent" })}
             >
-              <MaterialIcons
-                name="close"
-                size={18}
-                color={palette.onSurfaceVariant}
-              />
+              <T as="label" style={{ flexShrink: 1 }}>{`${shownAs}, by ${SORTS.find((s) => s.value === sort).label.toLowerCase()}`}</T>
+              <Icon name="expand-more" size={20} />
             </Pressable>
-          ) : null}
-        </View>
-
-        <View
-          style={{
-            marginTop: 22,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: 16,
-          }}
-        >
-          {visibleDocs.map((document) => (
-            <View
-              key={document.id}
-              style={{
-                width:
-                  cols === 1 ? "100%" : (width - 40 - 16 * (cols - 1)) / cols,
-              }}
-            >
-              <DocCard
-                document={document}
-                onPress={() => navigation.navigate("Reader", { id: document.id })}
-                onLongPress={() => setActionDoc(document)}
-                onRetry={async () => {
-                  try {
-                    await reingestDocumentApi(document.id);
-                    Toast.show({ type: "info", text1: "Reingest started", text2: document.title });
-                    refresh();
-                  } catch (error) {
-                    Toast.show({ type: "error", text1: "Reingest failed", text2: error?.message });
-                  }
-                }}
-              />
-            </View>
-          ))}
-          {documents.length > 0 && visibleDocs.length === 0 ? (
-            <View
-              style={{
-                width: "100%",
-                alignItems: "center",
-                paddingVertical: 36,
-                gap: 12,
-              }}
-            >
-              <MaterialIcons
-                name="filter-list-off"
-                size={28}
-                color={palette.onSurfaceVariant}
-              />
-              <Text
-                style={{
-                  color: palette.onSurfaceVariant,
-                  fontFamily: palette.fonts.bodyMedium,
-                  fontSize: 14,
-                  textAlign: "center",
-                }}
-              >
-                Nothing matches{search.trim() ? ` “${search.trim()}”` : ""} in{" "}
-                {FILTERS.find((f) => f.key === activeFilter)?.label ?? "this filter"}.
-              </Text>
-              <Pressable
-                onPress={() => {
-                  setActiveFilter("all");
-                  setSearch("");
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Clear filters"
-                style={{
-                  paddingHorizontal: 16,
-                  paddingVertical: 11,
-                  borderRadius: 14,
-                  backgroundColor: withAlpha(palette.accent, 0.14),
-                  borderWidth: 1,
-                  borderColor: withAlpha(palette.accent, 0.4),
-                }}
-              >
-                <Text
-                  style={{
-                    color: palette.accent,
-                    fontFamily: palette.fonts.bodySemi,
-                    fontSize: 13,
-                  }}
-                >
-                  Clear filters
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-          <View
-            style={{
-              width:
-                cols === 1 ? "100%" : (width - 40 - 16 * (cols - 1)) / cols,
-            }}
-          >
-            <UploadCard onPress={pickDocument} />
+            <View style={{ flexGrow: 1 }} />
+            <IconButton icon={covers ? "view-list" : "grid-view"} label={covers ? "Show as a list" : "Show as covers"} onPress={() => setView({ covers: !covers })} />
+            <Button kind="plain" label={chosen ? "Done" : "Select"} onPress={() => setChosen(chosen ? null : {})} style={{ marginLeft: 8, marginRight: 8 }} />
           </View>
-        </View>
-      </KeyboardSafeScrollView>
+        </>
+      ) : null}
+      <Uploads />
+      {plain && resume ? <Continue doc={resume} wpm={wpm} wide={inside >= 640} onAction={act} /> : null}
+      {docs.length && !plain ? (
+        <T as="section" style={{ marginTop: 16, marginBottom: 12 }}>
+          {counted(visible.length, "document")}
+        </T>
+      ) : (
+        <View style={{ height: 20 }} />
+      )}
+    </View>
+  );
 
-      <DocActionsSheet
-        document={actionDoc}
-        onClose={() => setActionDoc(null)}
-        onChanged={() => {
-          setActionDoc(null);
-          refresh();
-        }}
-        onEdit={(doc) => {
-          setActionDoc(null);
-          setEditingDoc(doc);
-        }}
-      />
+  const nothing = docs.length ? (
+    <Empty action={{ label: "Show everything", kind: "quiet", onPress: () => (setQuery(""), setFilter("all")) }}>Nothing here fits that.</Empty>
+  ) : error ? (
+    <Empty action={{ label: "Try again", kind: "quiet", icon: "refresh", onPress: refresh }}>{error.message}</Empty>
+  ) : (
+    <Empty>{`Add a paper or a book, and read it or have it read to you. Files can be ${KINDS_IN_WORDS}.`}</Empty>
+  );
 
-      {editingDoc ? (
-        <MarkdownEditorModal
-          document={editingDoc}
-          onClose={() => setEditingDoc(null)}
-          onSaved={() => {
-            setEditingDoc(null);
-            refresh();
+  const item = { wpm, onOpen: open, onMenu: menu, onChoose: choose, onRetry: retry };
+  return (
+    <View style={{ flex: 1, backgroundColor: palette.surface }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {width ? (
+        <FlatList
+          ref={list}
+          key={`${covers} ${columns}`}
+          data={visible}
+          keyExtractor={(d) => d.id}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap: GAP } : undefined}
+          ItemSeparatorComponent={() => <View style={{ height: covers ? 16 : 4 }} />}
+          renderItem={({ item: d }) => {
+            const props = { ...item, doc: d, saved: saved[d.id], chosen: chosen ? Boolean(chosen[d.id]) : null };
+            return covers ? (
+              <CoverItem {...props} width={itemWidth} />
+            ) : (
+              <View style={{ width: itemWidth }}>
+                <RowItem {...props} />
+              </View>
+            );
           }}
+          ListHeaderComponent={header}
+          ListEmptyComponent={nothing}
+          initialNumToRender={12}
+          windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ width: inside + sides.paddingLeft + sides.paddingRight, alignSelf: "center", ...sides, paddingTop: insets.top + (short ? 4 : 16), paddingBottom: 40 }}
         />
       ) : null}
+      {chosen ? (
+        // Always in reach, however far down the last one was chosen.
+        <View accessibilityLabel="Chosen documents" style={{ ...sides, paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, backgroundColor: palette.surfaceContainer, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(palette.outline, 0.6) }}>
+          <T accessibilityLiveRegion="polite" style={{ flexGrow: 1 }}>{`${picked.length} chosen`}</T>
+          <Button
+            kind="quiet"
+            icon="done-all"
+            label="Finished"
+            accessibilityLabel="Mark as finished"
+            disabled={!picked.length}
+            onPress={() => {
+              picked.filter((d) => !isFinished(d)).forEach((d) => act(d, "finished"));
+              setChosen(null);
+            }}
+          />
+          <Button kind="quiet" icon="delete-outline" label="Delete" disabled={!picked.length} onPress={() => setAsk({ what: "delete", docs: picked })} />
+        </View>
+      ) : null}
+      {insets.top ? <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top, backgroundColor: palette.surface }} /> : null}
 
-      <Pressable
-        onPress={pickDocument}
-        accessibilityLabel="Upload a document"
-        style={{
-          position: "absolute",
-          right: 20,
-          bottom: 28,
-          width: 60,
-          height: 60,
-          borderRadius: 18,
-          backgroundColor: palette.primary,
-          alignItems: "center",
-          justifyContent: "center",
-          shadowColor: palette.accent,
-          shadowOpacity: 0.4,
-          shadowRadius: 24,
-          shadowOffset: { width: 0, height: 8 },
-          elevation: 8,
-        }}
-      >
-        <MaterialIcons name="add" size={30} color={palette.onPrimary} />
-      </Pressable>
+      <Sheet open={sheet === "add"} onClose={() => setSheet(null)} title="Add to your library" width={420}>
+        <Rows>
+          <Row icon="upload-file" title="Files from this device" note={`${KINDS_IN_WORDS}`} onPress={pick} />
+          <Row icon="travel-explore" title="Find a paper" note="arXiv and Semantic Scholar" onPress={() => setSheet("papers")} />
+        </Rows>
+      </Sheet>
+      <Sheet open={sheet === "papers"} onClose={() => setSheet(null)} title="Find a paper">
+        <PaperSearch
+          onAdded={() => {
+            setSheet(null);
+            setQuery("");
+            setFilter("all");
+          }}
+        />
+      </Sheet>
+      <Sheet open={sheet === "show"} onClose={() => setSheet(null)} title="What is shown" width={460}>
+        <View style={{ gap: 24 }}>
+          <Choices label="Show" value={filter} options={FILTERS} onChange={setFilter} />
+          <Choices label="Order" value={sort} options={SORTS} onChange={(v) => setView({ sort: v })} />
+        </View>
+      </Sheet>
+      <DocSheets ask={ask} wpm={wpm} saved={ask ? saved[ask.docs[0].id] : undefined} onAsk={setAsk} onAction={act} onDeleted={() => setChosen(null)} />
+      {editing ? <SourceEditor doc={editing} onClose={() => setEditing(null)} /> : null}
     </View>
   );
 }
 
-// Long-press sheet: rename, delete, or (md/txt) edit a library document.
-function DocActionsSheet({ document, onClose, onChanged, onEdit }) {
-  const palette = usePalette();
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-
-  useEffect(() => {
-    setTitle(document?.title || "");
-    setConfirmingDelete(false);
-    setBusy(false);
-  }, [document]);
-
-  if (!document) return null;
-
-  async function saveRename() {
-    const next = title.trim();
-    if (!next || next === document.title || busy) return;
-    setBusy(true);
-    try {
-      await renameDocument(document.id, next);
-      Toast.show({ type: "success", text1: "Renamed", text2: next });
-      onChanged();
-    } catch (error) {
-      Toast.show({ type: "error", text1: "Rename failed", text2: error?.message });
-      setBusy(false);
-    }
-  }
-
-  async function confirmDelete() {
-    if (busy) return;
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      return;
-    }
-    setBusy(true);
-    try {
-      await deleteDocument(document.id);
-      Toast.show({ type: "success", text1: "Deleted", text2: document.title });
-      onChanged();
-    } catch (error) {
-      Toast.show({ type: "error", text1: "Delete failed", text2: error?.message });
-      setBusy(false);
-    }
-  }
-
-  // Issue 3a — rerun this doc through the CURRENT extractor stack; forceMath
-  // additionally bypasses the math-density probe (for textbooks whose text
-  // layer drops the equations — slow: Nougat runs ~1–3s per page).
-  async function runReingest(forceMath) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await reingestDocumentApi(document.id, forceMath);
-      Toast.show({
-        type: "info",
-        text1: forceMath ? "Nougat reingest started" : "Reingest started",
-        text2: forceMath
-          ? "Math-aware but slow (~1–3s/page) — the card shows live progress."
-          : "The card shows live progress.",
-      });
-      onChanged();
-    } catch (error) {
-      Toast.show({ type: "error", text1: "Reingest failed", text2: error?.message });
-      setBusy(false);
-    }
-  }
-
+/** Going on where you stopped: the one thing to do next here. */
+function Continue({ doc, wpm, wide, onAction }) {
+  const { phone, short, big } = useLayout();
+  const { author, line, read } = docFacts(doc, wpm);
+  // With room beside the words the buttons stand there, and more of the library is on the screen.
+  const beside = wide && !big;
+  const buttons = (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, ...(beside ? { alignSelf: "center" } : { marginTop: 16 }) }}>
+      <Button icon="menu-book" label="Read" accessibilityLabel={`Go on reading ${doc.title}`} onPress={() => onAction(doc, "open")} />
+      <Button kind="quiet" icon="headphones" label="Listen" accessibilityLabel={`Listen to ${doc.title}`} onPress={() => onAction(doc, "listen")} />
+    </View>
+  );
   return (
-    <Modal transparent visible animationType="fade" onRequestClose={onClose}>
-      {/* lifts the dialog above the keyboard on Android too (edge-to-edge) */}
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-      <Pressable
-        onPress={onClose}
-        style={{
-          flex: 1,
-          backgroundColor: withAlpha("#000000", 0.6),
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 20,
-        }}
-      >
-        <Pressable
-          onPress={() => {}}
-          style={{
-            width: "100%",
-            maxWidth: 420,
-            borderRadius: 20,
-            backgroundColor: palette.surfaceContainer,
-            padding: 20,
-          }}
-        >
-          <Text
-            numberOfLines={2}
-            style={{
-              color: palette.onSurface,
-              fontFamily: palette.fonts.displaySemi,
-              fontSize: 17,
-            }}
-          >
-            {document.title}
-          </Text>
-
-          <Text
-            style={{
-              color: palette.onSurfaceVariant,
-              fontFamily: palette.fonts.bodyMedium,
-              fontSize: 11,
-              letterSpacing: 1.2,
-              marginTop: 16,
-            }}
-          >
-            RENAME
-          </Text>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            editable={!busy}
-            placeholder="Document title"
-            placeholderTextColor={palette.onSurfaceVariant}
-            style={{
-              marginTop: 8,
-              paddingHorizontal: 14,
-              paddingVertical: 12,
-              borderRadius: 12,
-              backgroundColor: palette.surfaceHigh,
-              color: palette.onSurface,
-              fontFamily: palette.fonts.body,
-              fontSize: 15,
-            }}
-          />
-
-          {/* Issue 3a — maintenance reingest, per doc. The chip on the card
-              shows which extractor produced the current text. */}
-          {!USE_MOCK ? (
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <Pressable
-                onPress={() => runReingest(false)}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityLabel="Reingest with the current extractor"
-                style={{
-                  flex: 1,
-                  paddingVertical: 12,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  flexDirection: "row",
-                  justifyContent: "center",
-                  gap: 8,
-                  backgroundColor: withAlpha(palette.accent, 0.12),
-                  borderWidth: 1,
-                  borderColor: withAlpha(palette.accent, 0.4),
-                  opacity: busy ? 0.4 : 1,
-                }}
-              >
-                <MaterialIcons name="refresh" size={16} color={palette.accent} />
-                <Text style={{ color: palette.accent, fontFamily: palette.fonts.bodySemi, fontSize: 13 }}>
-                  Reingest
-                </Text>
-              </Pressable>
-              {document.type === "pdf" ? (
-                <Pressable
-                  onPress={() => runReingest(true)}
-                  disabled={busy}
-                  accessibilityRole="button"
-                  accessibilityLabel="Reingest with the Nougat math extractor"
-                  style={{
-                    flex: 1,
-                    paddingVertical: 12,
-                    borderRadius: 12,
-                    alignItems: "center",
-                    flexDirection: "row",
-                    justifyContent: "center",
-                    gap: 8,
-                    backgroundColor: withAlpha(palette.tertiary, 0.12),
-                    borderWidth: 1,
-                    borderColor: withAlpha(palette.tertiary, 0.4),
-                    opacity: busy ? 0.4 : 1,
-                  }}
-                >
-                  <MaterialIcons name="functions" size={16} color={palette.tertiary} />
-                  <Text style={{ color: palette.tertiary, fontFamily: palette.fonts.bodySemi, fontSize: 13 }}>
-                    Reingest (math)
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-
-          {(document.type === "md" || document.type === "txt") && !USE_MOCK ? (
-            <Pressable
-              onPress={() => onEdit?.(document)}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Edit document content"
-              style={{
-                marginTop: 14,
-                paddingVertical: 12,
-                borderRadius: 12,
-                alignItems: "center",
-                flexDirection: "row",
-                justifyContent: "center",
-                gap: 8,
-                backgroundColor: withAlpha(palette.tertiary, 0.14),
-                borderWidth: 1,
-                borderColor: withAlpha(palette.tertiary, 0.4),
-                opacity: busy ? 0.4 : 1,
-              }}
-            >
-              <MaterialIcons name="edit-note" size={18} color={palette.tertiary} />
-              <Text style={{ color: palette.tertiary, fontFamily: palette.fonts.bodySemi, fontSize: 14 }}>
-                Edit content
-              </Text>
-            </Pressable>
-          ) : null}
-
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-            <Pressable
-              onPress={saveRename}
-              disabled={busy || !title.trim() || title.trim() === document.title}
-              accessibilityRole="button"
-              accessibilityLabel="Save new title"
-              style={{
-                flex: 1,
-                paddingVertical: 12,
-                borderRadius: 12,
-                alignItems: "center",
-                backgroundColor: withAlpha(palette.accent, 0.16),
-                borderWidth: 1,
-                borderColor: withAlpha(palette.accent, 0.45),
-                opacity: busy || !title.trim() || title.trim() === document.title ? 0.4 : 1,
-              }}
-            >
-              <Text style={{ color: palette.accent, fontFamily: palette.fonts.bodySemi, fontSize: 14 }}>
-                Save name
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={confirmDelete}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel={confirmingDelete ? "Confirm delete" : "Delete document"}
-              style={{
-                flex: 1,
-                paddingVertical: 12,
-                borderRadius: 12,
-                alignItems: "center",
-                backgroundColor: withAlpha(palette.error, confirmingDelete ? 0.3 : 0.12),
-                borderWidth: 1,
-                borderColor: withAlpha(palette.error, 0.45),
-                opacity: busy ? 0.4 : 1,
-              }}
-            >
-              <Text style={{ color: palette.error, fontFamily: palette.fonts.bodySemi, fontSize: 14 }}>
-                {confirmingDelete ? "Tap again to delete" : "Delete"}
-              </Text>
-            </Pressable>
-          </View>
-
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            style={{ marginTop: 14, alignItems: "center", paddingVertical: 8 }}
-          >
-            <Text
-              style={{
-                color: palette.onSurfaceVariant,
-                fontFamily: palette.fonts.bodyMedium,
-                fontSize: 13,
-              }}
-            >
-              Cancel
-            </Text>
-          </Pressable>
+    <Panel style={{ marginTop: 12 }}>
+      <View style={{ flexDirection: "row", gap: beside ? 24 : 16 }}>
+        <Pressable onPress={() => onAction(doc, "open")} accessible={false} tabIndex={-1} importantForAccessibility="no-hide-descendants">
+          <DocCover doc={doc} width={short ? 72 : phone ? 88 : 104} />
         </Pressable>
-      </Pressable>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-function DocCard({ document, onPress, onLongPress, onRetry }) {
-  const palette = usePalette();
-  const failed = document.status === "failed";
-  const typeTint =
-    {
-      pdf: palette.primary,
-      djvu: palette.primary,
-      epub: palette.secondary,
-      arxiv: palette.secondary,
-      docx: palette.tertiary,
-      pptx: palette.tertiary,
-      md: palette.tertiary,
-    }[document.type] || palette.onSurfaceVariant;
-
-  const icon =
-    {
-      pdf: "picture-as-pdf",
-      epub: "menu-book",
-      docx: "description",
-      pptx: "co-present",
-      md: "edit-note",
-      txt: "text-snippet",
-      djvu: "auto-stories",
-      arxiv: "science",
-    }[document.type] || "description";
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
-      accessibilityHint="Long-press to rename or delete"
-      style={{
-        padding: 16,
-        borderRadius: 22,
-        backgroundColor: palette.surfaceContainer,
-        minHeight: 200,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-        <View
-          style={{
-            padding: 10,
-            borderRadius: 12,
-            backgroundColor: withAlpha(typeTint, 0.12),
-          }}
-        >
-          <MaterialIcons name={icon} size={22} color={typeTint} />
+        <View style={{ flex: 1, justifyContent: beside ? "center" : "flex-start" }}>
+          <T as="section" numberOfLines={big ? 5 : 3}>
+            {doc.title}
+          </T>
+          {author ? (
+            <T as="note" numberOfLines={1}>
+              {author}
+            </T>
+          ) : null}
+          {doc.chapterTitle ? (
+            <T as="note" numberOfLines={2} style={{ marginTop: 6 }}>
+              {doc.chapterTitle}
+            </T>
+          ) : null}
+          <T as="label" style={{ marginTop: 6 }}>
+            {line}
+          </T>
+          <Progress value={read} style={{ marginTop: 8 }} />
         </View>
-        <View style={{ flex: 1 }} />
-        <View style={{ flexDirection: "row", gap: 6 }}>
-          {/* Issue 3a: which extraction pipeline produced this text —
-              'legacy' = pre-Nougat ingest, judge equations accordingly */}
-          <View
-            style={{
-              paddingHorizontal: 8,
-              paddingVertical: 4,
-              borderRadius: 6,
-              backgroundColor:
-                document.extractor === "nougat" || document.extractor === "arxiv-latex"
-                  ? withAlpha(palette.accent, 0.14)
-                  : palette.surfaceHighest,
-            }}
-          >
-            <Text
-              style={{
-                color:
-                  document.extractor === "nougat" || document.extractor === "arxiv-latex"
-                    ? palette.accent
-                    : palette.onSurfaceVariant,
-                fontFamily: palette.fonts.bodyMedium,
-                fontSize: 10,
-                letterSpacing: 1.4,
-              }}
-            >
-              {(document.extractor || "legacy").toUpperCase()}
-            </Text>
-          </View>
-          <View
-            style={{
-              paddingHorizontal: 8,
-              paddingVertical: 4,
-              borderRadius: 6,
-              backgroundColor: palette.surfaceHighest,
-            }}
-          >
-            <Text
-              style={{
-                color: palette.onSurfaceVariant,
-                fontFamily: palette.fonts.bodyMedium,
-                fontSize: 10,
-                letterSpacing: 1.4,
-              }}
-            >
-              {document.type.toUpperCase()}
-            </Text>
-          </View>
-        </View>
+        {beside ? buttons : null}
       </View>
-      <View style={{ height: 14 }} />
-      <Text
-        numberOfLines={2}
-        style={{
-          color: palette.onSurface,
-          fontFamily: palette.fonts.displaySemi,
-          fontSize: 16,
-        }}
-      >
-        {document.title}
-      </Text>
-      <Text
-        numberOfLines={1}
-        style={{
-          color: palette.onSurfaceVariant,
-          fontFamily: palette.fonts.body,
-          fontSize: 12,
-          marginTop: 4,
-        }}
-      >
-        {document.subtitle}
-      </Text>
-      <View style={{ flex: 1, minHeight: 8 }} />
-      <View style={{ flexDirection: "row", marginTop: 12 }}>
-        <Text
-          style={{
-            flex: 1,
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.bodyMedium,
-            fontSize: 11,
-          }}
-        >
-          {document.progressLabel ||
-            `${Math.round(document.progress * 100)}% completed`}
-        </Text>
-        <Text
-          style={{
-            color: palette.onSurfaceVariant,
-            fontFamily: palette.fonts.mono,
-            fontSize: 11,
-          }}
-        >
-          {document.pageCount > 0 ? `${document.pageCount} pp` : "—"}
-        </Text>
-      </View>
-      <View
-        style={{
-          height: 4,
-          marginTop: 8,
-          borderRadius: 2,
-          backgroundColor: palette.surfaceHigh,
-          overflow: "hidden",
-        }}
-      >
-        <View
-          style={{
-            width: `${Math.round(document.progress * 100)}%`,
-            height: "100%",
-            backgroundColor: typeTint,
-          }}
-        />
-      </View>
-      {/* Issue 1: a failed doc is not readable — the ONLY honest action is
-          retrying the ingest (the card subtitle carries the real error). */}
-      <Pressable
-        onPress={failed ? onRetry : onPress}
-        accessibilityRole="button"
-        accessibilityLabel={failed ? `Retry ingest of ${document.title}` : `Read ${document.title}`}
-        style={{
-          marginTop: 14,
-          paddingVertical: 12,
-          borderRadius: 14,
-          backgroundColor: failed
-            ? withAlpha(palette.error, 0.12)
-            : palette.surfaceHighest,
-          borderWidth: failed ? 1 : 0,
-          borderColor: failed ? withAlpha(palette.error, 0.4) : "transparent",
-          alignItems: "center",
-          justifyContent: "center",
-          flexDirection: "row",
-        }}
-      >
-        <Text
-          style={{
-            color: failed ? palette.error : typeTint,
-            fontFamily: palette.fonts.bodySemi,
-            fontSize: 14,
-          }}
-        >
-          {failed ? "Retry ingest" : "Continue Reading"}
-        </Text>
-        <View style={{ width: 6 }} />
-        <MaterialIcons
-          name={failed ? "refresh" : "arrow-forward"}
-          size={16}
-          color={failed ? palette.error : typeTint}
-        />
-      </Pressable>
-    </Pressable>
+      {beside ? null : buttons}
+    </Panel>
   );
 }
 
-function UploadCard({ onPress }) {
-  const palette = usePalette();
-
+/** Files on their way, and those that didn't arrive. */
+function Uploads() {
+  const items = useUploads();
+  if (!items.length) return null;
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="Add new resource"
-      style={{
-        minHeight: 200,
-        borderRadius: 22,
-        borderWidth: 1.4,
-        borderStyle: "dashed",
-        borderColor: withAlpha(palette.outlineVariant, 0.35),
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-      }}
-    >
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 28,
-          backgroundColor: palette.surfaceHigh,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <MaterialIcons name="add" size={28} color={palette.onSurfaceVariant} />
-      </View>
-      <View style={{ height: 12 }} />
-      <Text
-        style={{
-          color: palette.onSurface,
-          fontFamily: palette.fonts.bodySemi,
-          fontSize: 14,
-        }}
-      >
-        Add New Resource
-      </Text>
-      <Text
-        style={{
-          color: palette.onSurfaceVariant,
-          fontFamily: palette.fonts.body,
-          fontSize: 12,
-          textAlign: "center",
-          marginTop: 6,
-          maxWidth: 200,
-        }}
-      >
-        Tap the button below or drag a file here to expand your library.
-      </Text>
-      <Text
-        style={{
-          color: palette.onSurfaceVariant,
-          fontFamily: palette.fonts.body,
-          fontSize: 11,
-          textAlign: "center",
-          marginTop: 8,
-          maxWidth: 200,
-          opacity: 0.85,
-        }}
-      >
-        Tip: for books, EPUB gives the best math rendering.
-      </Text>
-    </Pressable>
+    <Rows style={{ marginTop: 12 }}>
+      {items.map((i) => {
+        const failed = i.state === "failed";
+        const said = failed ? i.error : i.state === "waiting" ? "Waiting" : i.progress >= 1 ? "Arrived, one moment…" : `Uploading ${percent(i.progress)}`;
+        return (
+          <View key={i.key} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8 }}>
+            <View style={{ flex: 1 }}>
+              <T as="strong" numberOfLines={1}>
+                {i.asset.name}
+              </T>
+              <T as="note" tone={failed ? "error" : "dim"}>
+                {said}
+              </T>
+              {failed ? null : <Progress value={i.progress} label={`Uploading ${i.asset.name}`} style={{ marginTop: 6 }} />}
+            </View>
+            {failed ? <IconButton icon="refresh" label={`Try again: ${i.asset.name}`} onPress={() => retryUpload(i.key)} /> : null}
+            <IconButton icon="close" label={`${failed ? "Forget" : "Stop"} ${i.asset.name}`} onPress={() => stopUpload(i.key)} />
+          </View>
+        );
+      })}
+    </Rows>
   );
-}
-
-function typeFromExt(name) {
-  const ext = name.split(".").pop()?.toLowerCase();
-  if (ext === "pdf") return "pdf";
-  if (ext === "epub") return "epub";
-  if (ext === "docx") return "docx";
-  if (ext === "txt") return "txt";
-  return "pdf";
 }

@@ -136,12 +136,8 @@ function CalendarSheet({ reminder, onClose }) {
   if (!shown) return null;
   const inPhone = async () => {
     onClose();
-    try {
-      await addToDeviceCalendar({ title: shown.title, startMs: shown.at });
-      Toast.show({ type: "success", text1: "It’s in your calendar" });
-    } catch (error) {
-      Toast.show({ type: "error", text1: error?.message || "The calendar didn’t take it." });
-    }
+    // Whether it was saved there, Android doesn't say.
+    await addToDeviceCalendar({ title: shown.title, startMs: shown.at }).catch(() => Toast.show({ type: "error", text1: "No calendar app opened." }));
   };
   const inGoogle = () => {
     onClose();

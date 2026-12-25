@@ -39,6 +39,11 @@ class NpStyle extends ThemeExtension<NpStyle> {
     required this.accentDeep,
     required this.accentText,
     required this.accentGlow,
+    required this.selected,
+    required this.selectedInk,
+    required this.selectedLine,
+    required this.calm,
+    required this.calmInk,
     required this.primaryContainer,
     required this.secondary,
     required this.tertiary,
@@ -75,6 +80,11 @@ class NpStyle extends ThemeExtension<NpStyle> {
       accentDeep: parseCssColor(p.accentDeep),
       accentText: parseCssColor(p.accentText),
       accentGlow: parseCssColor(p.accentGlow),
+      selected: parseCssColor(p.selected),
+      selectedInk: parseCssColor(p.selectedInk),
+      selectedLine: parseCssColor(p.selectedLine),
+      calm: parseCssColor(p.calm),
+      calmInk: parseCssColor(p.calmInk),
       primaryContainer: parseCssColor(p.primaryContainer),
       secondary: parseCssColor(p.secondary),
       tertiary: parseCssColor(p.tertiary),
@@ -127,6 +137,16 @@ class NpStyle extends ThemeExtension<NpStyle> {
   final Color accentDeep;
   final Color accentText;
   final Color accentGlow;
+
+  /// What is chosen (a tab, a filter, a row): a tint, its ink, its edge. The
+  /// full accent belongs to the one thing to do next.
+  final Color selected;
+  final Color selectedInk;
+  final Color selectedLine;
+
+  /// The calming steps' own colour.
+  final Color calm;
+  final Color calmInk;
   final Color primaryContainer;
   final Color secondary;
   final Color tertiary;
@@ -152,6 +172,17 @@ class NpStyle extends ThemeExtension<NpStyle> {
   /// Classic's token is a CSS blur radius (≈ 2σ); Signal's mockups use 18px.
   double get blurSigma =>
       isSignal ? 9 : (kClassicShape['blur']!.toDouble() / 2);
+
+  // The five sizes everything is written in (docs/DESIGN.md, Measures).
+  TextStyle get pageTitle => fonts.title(28, 34, text);
+  TextStyle get sectionTitle => fonts.title(19, 26, text);
+  TextStyle get bodyText => fonts.body(16, text, height: 1.5);
+  TextStyle get bodyStrong =>
+      fonts.body(16, text, weight: FontWeight.w600, height: 1.5);
+  TextStyle get second => fonts.body(14, textMuted, height: 20 / 14);
+
+  /// Corners of small things: a chip, a field, a menu row.
+  double get radiusChip => isSignal ? radiusMedium : radiusControl;
 
   /// Colour for a status/navigation band behind the system status bar.
   Color get statusBand => isSignal ? shadow : surfaceLowest;
@@ -241,6 +272,15 @@ ThemeData buildMaterialTheme(NpStyle s) {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(s.radius)),
       ),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 4,
+      activeTrackColor: s.accentText,
+      inactiveTrackColor: s.control,
+      thumbColor: s.accentText,
+      overlayColor: s.accentText.withValues(alpha: 0.14),
+      activeTickMarkColor: Colors.transparent,
+      inactiveTickMarkColor: Colors.transparent,
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: s.accentFill,

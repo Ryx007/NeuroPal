@@ -3,6 +3,7 @@ import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { enableScreens } from "react-native-screens";
 import { useSelector } from "react-redux";
 
 import { openCalm } from "../components/calm/calm";
@@ -30,6 +31,10 @@ import { BAR, useLayout } from "../theme/layout";
 import { usePalette, useTheme } from "../theme/ThemeProvider";
 import { ALONE, Bar } from "./Bar";
 import { goWaiting, navRef } from "./navRef";
+
+// Always so on a phone; a browser has to be told, or the keyboard and screen
+// readers also reach the pages that lie under this one.
+enableScreens();
 
 const Tabs = createBottomTabNavigator();
 

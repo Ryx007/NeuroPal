@@ -510,7 +510,7 @@ await part("states", async () => {
   check(await until(() => page.getByRole("heading", { name: /isn’t in your library/ }).count(), 8000), "a document that is gone says so");
   check((await page.getByRole("link", { name: "Back to the library" }).count()) > 0, "and leads back to the library");
   await page.goto(`${WEB}/app/read/?doc=${id("scan_0042")}`);
-  check(await until(() => button(page, "Process again").count(), 8000), "a failed document offers to process it again");
+  check(await until(() => button(page, "Try again").count(), 8000), "a failed document says so and offers to try again");
   await page.goto(`${WEB}/app/read/?doc=${id("Hong–Ou")}`);
   check(await until(() => page.getByText(/^Preparing/).count(), 8000), "one that is being prepared says how far it is");
   await context.route(`**/documents/${PLAIN}**`, (r) => r.abort());
@@ -526,7 +526,7 @@ await part("states", async () => {
 await part("offline", async () => {
   if (BROWSER === "firefox") return section("  (Playwright's Firefox has no service workers)");
   await fresh(PAPER);
-  const v = await open(browser);
+  const v = await open(browser, { worker: true });
   const { page, context } = v;
   await show(page, PAPER);
   const ready = await until(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated" && Boolean(navigator.serviceWorker.controller)).catch(() => false), 20000, 250);

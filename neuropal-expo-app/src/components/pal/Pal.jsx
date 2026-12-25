@@ -63,69 +63,69 @@ export const Pal = memo(function Pal({ pal: rawPal, size = 120, mood = "okay", s
       importantForAccessibility={decorative ? "no-hide-descendants" : "auto"}
       style={{ width: size, height }}
     >
-        <Svg width={size} height={height} viewBox="-46 -50 260 240">
-          {pal.extra === "Antenna" ? (
-            <G>
-              <Path d="M84 2 V-28" stroke={stroke} strokeWidth={4} strokeLinecap="round" />
-              <Circle cx={84} cy={-37} r={9} fill={accent} stroke={stroke} strokeWidth={3} />
-            </G>
-          ) : null}
-          {shadow ? <BodyShape shape={pal.shape} dx={shadow} dy={shadow} fill={stroke} /> : null}
-          <BodyShape shape={pal.shape} fill={body} stroke={stroke} strokeWidth={3} />
-          {pal.extra === "Headphones" ? (
-            <G>
-              <Path d="M-6 74 C-10 -26 178 -26 174 74" fill="none" stroke={stroke} strokeWidth={9} strokeLinecap="round" />
-              <Rect x={-22} y={54} width={26} height={46} rx={11} fill={accent} stroke={stroke} strokeWidth={3} />
-              <Rect x={164} y={54} width={26} height={46} rx={11} fill={accent} stroke={stroke} strokeWidth={3} />
-            </G>
-          ) : null}
-          {pal.extra === "Lab goggles" ? (
-            <G>
-              <Path d="M0 22 H168" stroke={stroke} strokeWidth={7} />
-              <Circle cx={60} cy={22} r={17} fill="rgba(190,235,255,0.6)" stroke={stroke} strokeWidth={4} />
-              <Circle cx={108} cy={22} r={17} fill="rgba(190,235,255,0.6)" stroke={stroke} strokeWidth={4} />
-            </G>
-          ) : null}
-          {/* eyes */}
-          <G opacity={visorOpacity}>
-            {pal.eyes === "Visor" ? (
-              <G>
-                <Rect x={24 + visorInset} y={44} width={120 - 2 * visorInset} height={32} rx={16} fill={visor} stroke={stroke} strokeWidth={3} />
-                <Rect x={46 + visorInset / 2} y={53} width={16} height={12} rx={5} fill={glint} />
-                <Rect x={106 - visorInset / 2} y={53} width={16} height={12} rx={5} fill={glint} />
-              </G>
-            ) : null}
-            {pal.eyes === "Dots" ? (
-              <G>
-                <Circle cx={60} cy={62} r={11} fill={ink} />
-                <Circle cx={108} cy={62} r={11} fill={ink} />
-                <Circle cx={64} cy={58} r={3.5} fill={body} />
-                <Circle cx={112} cy={58} r={3.5} fill={body} />
-              </G>
-            ) : null}
-            {pal.eyes === "Sleepy" ? (
-              <Path d="M46 60 q14 12 28 0 M94 60 q14 12 28 0" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" />
-            ) : null}
-            {pal.eyes === "Wide" ? (
-              <G>
-                <Circle cx={58} cy={60} r={18} fill="#FFFFFF" stroke={stroke} strokeWidth={3} />
-                <Circle cx={110} cy={60} r={18} fill="#FFFFFF" stroke={stroke} strokeWidth={3} />
-                <Circle cx={62} cy={64} r={8} fill="#141416" />
-                <Circle cx={114} cy={64} r={8} fill="#141416" />
-              </G>
-            ) : null}
+      <Svg width={size} height={height} viewBox="-46 -50 260 240">
+        {pal.extra === "Antenna" ? (
+          <G>
+            <Path d="M84 2 V-28" stroke={stroke} strokeWidth={4} strokeLinecap="round" />
+            <Circle cx={84} cy={-37} r={9} fill={accent} stroke={stroke} strokeWidth={3} />
           </G>
-          {/* mouth */}
-          {showOh ? <Ellipse cx={84} cy={104} rx={8} ry={speaking && !mouthOpen ? 4 : 9} fill={ink} /> : null}
-          {!showOh && pal.mouth === "Smile" ? <Path d="M66 98 q18 16 36 0" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" /> : null}
-          {!showOh && pal.mouth === "Flat" ? <Path d="M70 104 h28" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" /> : null}
-          {pal.extra === "Scarf" ? (
+        ) : null}
+        {shadow ? <BodyShape shape={pal.shape} dx={shadow} dy={shadow} fill={stroke} /> : null}
+        <BodyShape shape={pal.shape} fill={body} stroke={stroke} strokeWidth={3} />
+        {pal.extra === "Headphones" ? (
+          <G>
+            <Path d="M-6 74 C-10 -26 178 -26 174 74" fill="none" stroke={stroke} strokeWidth={9} strokeLinecap="round" />
+            <Rect x={-22} y={54} width={26} height={46} rx={11} fill={accent} stroke={stroke} strokeWidth={3} />
+            <Rect x={164} y={54} width={26} height={46} rx={11} fill={accent} stroke={stroke} strokeWidth={3} />
+          </G>
+        ) : null}
+        {pal.extra === "Lab goggles" ? (
+          <G>
+            <Path d="M0 22 H168" stroke={stroke} strokeWidth={7} />
+            <Circle cx={60} cy={22} r={17} fill="rgba(190,235,255,0.6)" stroke={stroke} strokeWidth={4} />
+            <Circle cx={108} cy={22} r={17} fill="rgba(190,235,255,0.6)" stroke={stroke} strokeWidth={4} />
+          </G>
+        ) : null}
+        {/* eyes */}
+        <G opacity={visorOpacity}>
+          {pal.eyes === "Visor" ? (
             <G>
-              <Rect x={10} y={114} width={148} height={22} rx={11} fill={accent} stroke={stroke} strokeWidth={3} />
-              <Rect x={116} y={122} width={20} height={46} rx={6} transform="rotate(-10 126 145)" fill={accent} stroke={stroke} strokeWidth={3} />
+              <Rect x={24 + visorInset} y={44} width={120 - 2 * visorInset} height={32} rx={16} fill={visor} stroke={stroke} strokeWidth={3} />
+              <Rect x={46 + visorInset / 2} y={53} width={16} height={12} rx={5} fill={glint} />
+              <Rect x={106 - visorInset / 2} y={53} width={16} height={12} rx={5} fill={glint} />
             </G>
           ) : null}
-        </Svg>
+          {pal.eyes === "Dots" ? (
+            <G>
+              <Circle cx={60} cy={62} r={11} fill={ink} />
+              <Circle cx={108} cy={62} r={11} fill={ink} />
+              <Circle cx={64} cy={58} r={3.5} fill={body} />
+              <Circle cx={112} cy={58} r={3.5} fill={body} />
+            </G>
+          ) : null}
+          {pal.eyes === "Sleepy" ? (
+            <Path d="M46 60 q14 12 28 0 M94 60 q14 12 28 0" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" />
+          ) : null}
+          {pal.eyes === "Wide" ? (
+            <G>
+              <Circle cx={58} cy={60} r={18} fill="#FFFFFF" stroke={stroke} strokeWidth={3} />
+              <Circle cx={110} cy={60} r={18} fill="#FFFFFF" stroke={stroke} strokeWidth={3} />
+              <Circle cx={62} cy={64} r={8} fill="#141416" />
+              <Circle cx={114} cy={64} r={8} fill="#141416" />
+            </G>
+          ) : null}
+        </G>
+        {/* mouth */}
+        {showOh ? <Ellipse cx={84} cy={104} rx={8} ry={speaking && !mouthOpen ? 4 : 9} fill={ink} /> : null}
+        {!showOh && pal.mouth === "Smile" ? <Path d="M66 98 q18 16 36 0" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" /> : null}
+        {!showOh && pal.mouth === "Flat" ? <Path d="M70 104 h28" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" /> : null}
+        {pal.extra === "Scarf" ? (
+          <G>
+            <Rect x={10} y={114} width={148} height={22} rx={11} fill={accent} stroke={stroke} strokeWidth={3} />
+            <Rect x={116} y={122} width={20} height={46} rx={6} transform="rotate(-10 126 145)" fill={accent} stroke={stroke} strokeWidth={3} />
+          </G>
+        ) : null}
+      </Svg>
     </View>
   );
 });

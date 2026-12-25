@@ -1,3 +1,4 @@
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,6 +42,14 @@ function Calm({ page }) {
   const current = STEPS[step];
   const last = step === STEPS.length - 1;
 
+  // The steps take minutes without a touch, or with wet hands: the screen stays on.
+  useEffect(() => {
+    const on = activateKeepAwakeAsync("calm").catch(() => {}); // no way to: they still work
+    return () => {
+      on.then(() => deactivateKeepAwake("calm")).catch(() => {});
+    };
+  }, []);
+
   const go = (to) => {
     setStep(to);
     scroll.current?.scrollTo?.({ y: 0, animated: false });
@@ -50,7 +59,7 @@ function Calm({ page }) {
   const column = { width: "100%", maxWidth: 600, alignSelf: "center", paddingLeft: Math.max(edge, insets.left), paddingRight: Math.max(edge, insets.right) };
 
   return (
-    <View style={{ flex: 1, backgroundColor: palette.surface, paddingTop: insets.top + (short ? 0 : 8), paddingBottom: insets.bottom + (short ? 0 : 8) }}>
+    <View style={{ flex: 1, backgroundColor: palette.surface, paddingTop: insets.top + (short ? 4 : 8), paddingBottom: insets.bottom + (short ? 4 : 8) }}>
       <View style={[column, { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }]}>
         <IconButton icon="close" label="Close the calming steps" onPress={closeCalm} style={{ marginLeft: -12 }} />
         <Button
@@ -88,7 +97,7 @@ function Calm({ page }) {
       </ScrollView>
       {people ? null : (
         <View style={[column, { paddingTop: 8 }]}>
-          <View accessible accessibilityRole="text" accessibilityLabel={`Step ${step + 1} of ${STEPS.length}`} style={{ flexDirection: "row", justifyContent: "center", gap: 10, paddingVertical: short ? 4 : 12 }}>
+          <View accessible accessibilityRole="image" accessibilityLabel={`Step ${step + 1} of ${STEPS.length}`} style={{ flexDirection: "row", justifyContent: "center", gap: 10, paddingVertical: short ? 4 : 12 }}>
             {STEPS.map((s, i) => (
               <View key={s.title} style={{ width: i === step ? 28 : 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: palette.calm, backgroundColor: i <= step ? palette.calm : "transparent" }} />
             ))}

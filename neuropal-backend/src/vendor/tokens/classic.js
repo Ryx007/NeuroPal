@@ -10,8 +10,8 @@ export function normalizeClassic(input = {}) {
   return { theme, accent };
 }
 
-// Exactly the original palette.js#resolvePalette — the Material-style token
-// map every existing screen consumes. Kept byte-for-byte compatible.
+// Exactly what the app's first palette gave (fixtures/classic-original.js): the
+// Material-style token map. Kept byte-for-byte compatible.
 export function resolveClassicTokens(theme, accent) {
   const base = CLASSIC_THEMES[theme] || CLASSIC_THEMES.dark;
   if (theme === "contrast") return { ...base };

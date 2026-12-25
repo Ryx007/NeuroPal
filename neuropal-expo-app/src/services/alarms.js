@@ -1,6 +1,7 @@
 import { AppState, Linking, Platform } from "react-native";
 
 import { planAlarms } from "./alarmPlan";
+import { phoneClock } from "./phoneClock";
 
 // Keeps the phone's alarms in step with the anchors, the reminders and the focus
 // timer. Screens never set or cancel an alarm: they change the store, and this
@@ -33,20 +34,6 @@ function notifications() {
     });
   }
   return N;
-}
-
-// modules/np-alarms: may this app ring to the minute? (Android 12 and later ask.)
-let exactModule;
-function exactAlarms() {
-  if (Platform.OS !== "android") return null;
-  if (exactModule === undefined) {
-    try {
-      exactModule = require("expo").requireOptionalNativeModule("NpAlarms");
-    } catch {
-      exactModule = null;
-    }
-  }
-  return exactModule;
 }
 
 let channelsMade = null;
@@ -91,7 +78,7 @@ async function look() {
   if (!api) return;
   let exact = null;
   try {
-    const module = exactAlarms();
+    const module = phoneClock();
     if (module) exact = Boolean(module.allowed());
   } catch {
     // an older Android, or a build without the module: nothing to say
@@ -138,7 +125,7 @@ async function openNotificationSettings() {
 
 export function allowExactAlarms() {
   try {
-    exactAlarms()?.openSettings();
+    phoneClock()?.openSettings();
   } catch {
     Linking.openSettings().catch(() => {});
   }
@@ -184,7 +171,7 @@ export async function ringNow({ id, title, body, channel = "anchor" }) {
 
 export function startAlarms(store) {
   if (!notifications()) return () => {};
-  const parts = ({ home, reminders, focus, pal, look: l }) => [home.anchors, home.dayStamp, reminders.items, focus.running, focus.endsAt, focus.phase, pal.sit, l.pal.name];
+  const parts = ({ opening, onboarding, home, reminders, focus, pal, look: l }) => [opening, onboarding.completed, home.anchors, home.dayStamp, reminders.items, focus.running, focus.endsAt, focus.phase, pal.sit, l.pal.name];
   let seen = parts(store.getState());
   let running = false;
   let again = null; // { fresh }
@@ -195,10 +182,13 @@ export function startAlarms(store) {
       again = { fresh: fresh || Boolean(again?.fresh) };
       return;
     }
+    const { opening, onboarding, home, reminders, focus, pal, look: l } = store.getState();
+    if (opening) return; // someone else's things are being read
     running = true;
-    const { home, reminders, focus, pal, look: l } = store.getState();
+    // The anchors a new phone starts with are examples until the first steps are done.
+    const anchors = onboarding.completed ? home.anchors : [];
     try {
-      await match(planAlarms({ anchors: home.anchors, reminders: reminders.items, focus, sit: pal.sit, palName: l.pal.name }), fresh);
+      await match(planAlarms({ anchors, reminders: reminders.items, focus, sit: pal.sit, palName: l.pal.name }), fresh);
     } catch {
       // the next change or the next start tries again
     }

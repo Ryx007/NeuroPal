@@ -31,6 +31,12 @@ class FakeSpeechEngine extends SpeechEngine {
   double? rate;
   double? pitch;
   VoiceChoice? voice;
+
+  /// The language of the last voice that was asked for.
+  String? lang;
+
+  /// Languages this phone has a voice for.
+  Set<String> speaks = {'en', 'it'};
   List<TtsVoice> voiceList = const [
     TtsVoice(name: 'en-us-x-iol-local', locale: 'en-US', quality: 'very high'),
     TtsVoice(name: 'it-it-x-kda-local', locale: 'it-IT', quality: 'high'),
@@ -39,16 +45,17 @@ class FakeSpeechEngine extends SpeechEngine {
   String get last => spoken.last;
 
   @override
-  Future<void> init() async {}
-
-  @override
   Future<void> setRate(double rate) async => this.rate = rate;
 
   @override
   Future<void> setPitch(double pitch) async => this.pitch = pitch;
 
   @override
-  Future<void> setVoice(VoiceChoice? voice) async => this.voice = voice;
+  Future<bool> setVoice(VoiceChoice? voice, String lang) async {
+    this.voice = voice;
+    this.lang = lang;
+    return speaks.contains(lang);
+  }
 
   @override
   Future<void> speak(String text) async => spoken.add(text);
@@ -65,6 +72,16 @@ class FakeSpeechEngine extends SpeechEngine {
   void fireRange(int start, int end, {String? text}) =>
       onProgress?.call(text ?? last, start, end);
   void fireError(String message) => onError?.call(message);
+
+  /// Reaches the [n]th word of what is being spoken (from 0).
+  void reach(int n) {
+    fireStart();
+    var at = 0;
+    for (var i = 0; i < n; i++) {
+      at = last.indexOf(' ', at) + 1;
+    }
+    fireRange(at, at + 1);
+  }
 }
 
 /// The JSON answer the backend's /healthz gives.

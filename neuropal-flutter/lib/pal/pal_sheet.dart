@@ -17,7 +17,7 @@ import '../data/models.dart';
 import '../day/day_models.dart';
 import '../day/day_store.dart';
 import '../home/home_logic.dart' show helloFor, moodFor;
-import '../reader/reader_controller.dart';
+import '../reader/reader_host.dart';
 import '../theme/appearance_controller.dart';
 import '../theme/np_style.dart';
 import '../theme/pal.dart';
@@ -73,9 +73,9 @@ class _PalSheetState extends State<PalSheet> {
   /// Leaves the sheet for the reader, on [doc].
   void _goRead(DocumentSummary doc) {
     final navigator = Navigator.of(context);
-    final reader = context.read<ReaderController>();
+    final reader = context.read<ReaderHost>();
     navigator.pop();
-    unawaited(reader.open(doc));
+    reader.open(doc);
     if (widget.from != AppRoutes.reader) unawaited(navigator.pushNamed(AppRoutes.reader));
   }
 

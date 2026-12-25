@@ -3,14 +3,14 @@ import Animated, { useAnimatedProps } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 
 import { usePalette } from "../../theme/ThemeProvider";
-import { colorOn, pathOf, reachOf, tilesOf } from "../../utils/ink";
+import { closeUp, colorOn, pathOf, tilesOf } from "../../utils/ink";
 
 // Finished strokes are drawn in tiles of the page: Android keeps each drawing as
 // one picture in memory, and a long page as a single one would be more than it
 // allows. Only the tiles near the window exist, and a new stroke redraws only
 // the tile it is in.
 
-export const TILE = 800;
+export const TILE = 400;
 const ROUND = { strokeLinecap: "round", strokeLinejoin: "round", fill: "none" };
 
 const Tile = memo(
@@ -45,15 +45,14 @@ export function LiveInk({ path, swell, color, width }) {
   );
 }
 
-/** A note's page, small, to find it again in the list. */
+/** A note's handwriting, small and in one colour, to find it again in the list. */
 export const InkPreview = memo(function InkPreview({ page, size = 56 }) {
   const palette = usePalette();
-  const width = Math.max(360, reachOf(page).right);
+  const some = page.strokes.slice(0, 150);
+  const { left, top, side } = closeUp(some);
   return (
-    <Svg width={size} height={size} viewBox={`0 0 ${width} ${width}`} importantForAccessibility="no" aria-hidden style={{ backgroundColor: palette.surfaceLowest, borderRadius: palette.skin === "signal" ? 0 : 10, borderWidth: 1, borderColor: palette.outlineVariant }}>
-      {page.strokes.slice(0, 200).map((s, i) => (
-        <Path key={i} d={pathOf(s)} stroke={colorOn(s.color, palette.surfaceLowest, palette.onSurface)} strokeWidth={Math.max(s.width, width / 90)} {...ROUND} />
-      ))}
+    <Svg width={size} height={size} viewBox={`${left} ${top} ${side} ${side}`} importantForAccessibility="no" aria-hidden style={{ backgroundColor: palette.surfaceLowest, borderRadius: palette.skin === "signal" ? 0 : 10, borderWidth: 1, borderColor: palette.outlineVariant }}>
+      <Path d={some.map(pathOf).join(" ")} stroke={palette.onSurface} strokeWidth={side / 50} {...ROUND} />
     </Svg>
   );
 });

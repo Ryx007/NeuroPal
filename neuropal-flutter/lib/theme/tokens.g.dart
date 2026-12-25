@@ -679,8 +679,8 @@ const Map<String, Map<String, String>> kPalLines = {
     'sitCheck': 'Still with it? Either answer is fine.',
     'sitEnd': 'Nice. Want to note what you did?',
     'talk': 'Short chats work best. What’s on your mind?',
-    'talkOffline': 'I can’t reach the server, so chat is off for now. The rest of this sheet works offline.',
-    'talkError': 'I couldn’t answer just now. Try again in a bit; the rest of this sheet still works.',
+    'talkOffline': 'I can’t reach the server, so chat is off for now. Everything else here works offline.',
+    'talkError': 'I couldn’t answer just now. Try again in a bit; everything else here still works.',
   },
   'Direct': {
     'about': 'short, concrete and to the point',

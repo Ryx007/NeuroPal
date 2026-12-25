@@ -56,6 +56,7 @@ export const AsyncStorage = {
     kv.delete(key);
   },
   getAllKeys: async () => [...kv.keys()],
+  multiRemove: async (keys) => keys.forEach((key) => kv.delete(key)),
 };
 globalThis.npStorage = AsyncStorage;
 export const secure = new Map();
@@ -89,7 +90,7 @@ const FileSystem = {
     disk.delete(from);
   },
   deleteAsync: async (path) => {
-    for (const p of [...disk.keys()]) if (p === path || p.startsWith(`${path}/`)) disk.delete(p);
+    for (const p of [...disk.keys()]) if (p === path || p.startsWith(`${path.replace(/\/$/, "")}/`)) disk.delete(p);
   },
 };
 
@@ -129,7 +130,10 @@ const modules = {
   "expo-file-system/legacy": FileSystem,
   "expo-notifications": Notifications,
   "expo-modules-core": { requireOptionalNativeModule: () => null },
+  expo: { requireOptionalNativeModule: (name) => (name === "NpAlarms" ? phoneSays : null) },
 };
+// modules/np-alarms, as the phone would answer.
+export const phoneSays = { exact: true, hours24: true, allowed: () => phoneSays.exact, uses24Hours: () => phoneSays.hours24, openSettings() {} };
 globalThis.require = (id) => {
   if (modules[id]) return modules[id];
   throw new Error(`no stand-in for ${id}`);

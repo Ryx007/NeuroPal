@@ -30,8 +30,15 @@ dependencies:
   file_picker: ^13.4.0
   # The help lines' Call buttons (tel: links open the phone app).
   url_launcher: ^6.3.3
+  # The reading page (assets/reader/page.html, shared by all apps).
   webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  # Saved documents, places and highlights, in the app's own folder.
   path_provider: ^2.1.7
+  # Listening with the screen off: the lock screen's and the headset's
+  # controls, and silence for a call.
+  audio_service: ^0.18.19
+  audio_session: ^0.2.4
 
 dev_dependencies:
   flutter_test:
@@ -45,6 +52,9 @@ flutter:
   assets:
     # Demo library (Settings → "Demo library (offline)"): bundled samples.
     - assets/demo/
+    # The reading page, its fonts and what draws equations (made by
+    # packages/reader/scripts/sync.js).
+    - assets/reader/
     # Font licences, shown under Settings → Open-source licences.
     - assets/fonts/LICENSES/
 

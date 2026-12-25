@@ -110,8 +110,10 @@ const server = createServer((req, res) => {
   const say = (status, words, headers = {}) => res.writeHead(status, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", ...headers }).end(words);
   if (req.method !== "GET" && req.method !== "HEAD") return say(405, "Method not allowed", { Allow: "GET, HEAD" });
   let pathname;
+  let search;
   try {
-    pathname = decodeURIComponent(new URL(req.url || "/", "http://localhost").pathname);
+    ({ pathname, search } = new URL(req.url || "/", "http://localhost"));
+    pathname = decodeURIComponent(pathname);
   } catch {
     return say(400, "Bad request");
   }
@@ -125,7 +127,7 @@ const server = createServer((req, res) => {
   const at = look(abs);
   if (at.folder) {
     // (one leading slash only: "//host" would lead to another site)
-    if (!pathname.endsWith("/")) return say(301, "", { Location: `${basePath}/${pathname.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/")}/` });
+    if (!pathname.endsWith("/")) return say(301, "", { Location: `${basePath}/${pathname.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/")}/${search}` });
     const index = look(join(abs, "index.html"));
     if (index.file) return send(req, res, 200, index.file);
   } else if (at.file) return send(req, res, 200, at.file);

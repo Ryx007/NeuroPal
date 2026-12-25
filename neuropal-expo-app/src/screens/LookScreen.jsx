@@ -1,6 +1,6 @@
 import Slider from "@react-native-community/slider";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 
 import { Card, Cards } from "../components/LookCards";
@@ -149,6 +149,7 @@ function Hue({ value, onPreview, onPick }) {
       <T as="note">{`Any colour: ${accentName(value)}`}</T>
       <Slider
         accessibilityLabel="Any colour, by hue"
+        {...(Platform.OS === "web" ? { "aria-valuemin": 0, "aria-valuemax": 359, "aria-valuenow": hueOf(value) } : null)}
         style={{ height: 48 }}
         minimumValue={0}
         maximumValue={359}

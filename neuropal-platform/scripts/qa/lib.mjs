@@ -54,6 +54,11 @@ export async function part(name, fn) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** check(), giving a slow page a moment: `ok` and `detail` are asked, not told. */
+export async function soon(ok, what, detail) {
+  const good = await until(ok, 4000);
+  return check(good, what, good || !detail ? "" : await detail());
+}
 /** Until fn() is truthy; its last value either way. */
 export async function until(fn, ms = 8000, every = 80) {
   const end = Date.now() + ms;
@@ -89,6 +94,24 @@ export async function session() {
   }
   return signedIn;
 }
+/** Another account, made the first time (the dev API's invite code). */
+export async function account(email, password, name) {
+  const post = async (path, json) => {
+    for (let again = 0; ; again += 1) {
+      const r = await fetch(`${API}/api/auth/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(json) });
+      const wait = Number(r.headers.get("Retry-After"));
+      if (r.status !== 429 || !wait || wait > 900 || again) return r;
+      console.log(`  (the server limits sign-ins: waiting ${wait} s)`);
+      await sleep((wait + 1) * 1000);
+    }
+  };
+  let r = await post("login", { email, password });
+  if (r.status === 401) r = await post("register", { email, password, name, inviteCode: "np-dev" });
+  if (!r.ok) throw new Error(`${email}: no session (${r.status})`);
+  const { token, user } = await r.json();
+  return { email, password, token, session: { token, base: API, user: { id: user?.id, email: user?.email, name: user?.name } } };
+}
+
 export async function documents() {
   const { token } = await session();
   const list = await api("/documents", { token });
@@ -113,16 +136,23 @@ export const SIZES = {
 };
 
 /**
+ * `worker` lets the app's service worker run. Without it the browser is one
+ * that has none: what a page asks for past a worker can't be watched or
+ * answered by a test.
  * @param {import("playwright-core").Browser} browser
- * @param {{size?: keyof typeof SIZES, look?: keyof typeof LOOKS, kept?: boolean, signedIn?: boolean, prefs?: object, reader?: object, context?: object, still?: boolean, voice?: boolean}} o
+ * @param {{size?: keyof typeof SIZES, look?: keyof typeof LOOKS, kept?: boolean, signedIn?: boolean, session?: object, prefs?: object, reader?: object, context?: object, still?: boolean, voice?: boolean, worker?: boolean}} o
  */
 export async function open(browser, o = {}) {
   const context = await browser.newContext({ ...SIZES[o.size || "desktop"], reducedMotion: o.still === false ? "no-preference" : "reduce", ...(o.context || {}) });
   await context.addInitScript(VOICE, { on: o.voice !== false });
-  const s = o.signedIn === false ? null : await session();
+  if (!o.worker) await context.addInitScript(() => delete Navigator.prototype.serviceWorker);
+  const s = o.signedIn === false ? null : (o.session ?? (await session()));
   await context.addInitScript(
     ({ s, kept, api, look, prefs, reader }) => {
-      if (window.top !== window || localStorage.getItem("qa")) return;
+      if (window.top !== window) return;
+      // What the content policy stops counts as an error of the page.
+      document.addEventListener("securitypolicyviolation", (e) => console.error(`Policy: ${e.effectiveDirective} stopped ${e.blockedURI}`));
+      if (localStorage.getItem("qa")) return;
       localStorage.setItem("qa", "1");
       localStorage.setItem("np.apiBase", api);
       if (s) (kept ? localStorage : sessionStorage).setItem(kept ? "np.session.kept" : "np.session", JSON.stringify(s));

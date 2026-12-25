@@ -99,6 +99,7 @@ export class PageView {
     this.rulerOn = false;
     this.skimming = null;
     this.voice = null;
+    this.turnedAt = -Infinity; // by hand
     this.busy = false;
 
     if (!document.getElementById("np-host-css")) {
@@ -224,11 +225,13 @@ export class PageView {
 
   speak(m) {
     this.voice = m;
+    // A word said before the app heard of a turn by hand doesn't take the page back.
+    const follow = !!m.follow && performance.now() - this.turnedAt > 500;
     for (const [i, f] of this.frames) if (i !== m.chapter && f.ready) this.post(f, { type: "hush" });
     const f = this.frames.get(m.chapter);
-    const say = { type: "speak", word: m.word, sentence: m.sentence, playing: !!m.playing, follow: !!m.follow, show: this.settings.highlight };
+    const say = { type: "speak", word: m.word, sentence: m.sentence, playing: !!m.playing, follow, show: this.settings.highlight };
     if (m.chapter === this.current && f && f.ready) this.post(f, say);
-    else if (m.follow && (!this.target || this.target.chapter !== m.chapter)) this.go({ chapter: m.chapter, word: m.word, reason: "voice" });
+    else if (follow && (!this.target || this.target.chapter !== m.chapter)) this.go({ chapter: m.chapter, word: m.word, reason: "voice" });
     else if (f && f.ready) this.post(f, { ...say, follow: false });
   }
 
@@ -532,6 +535,7 @@ export class PageView {
 
   /** dir 1: into the next chapter's first screen; -1: the one before's last. */
   cross(dir, fromX = 0) {
+    this.turnedAt = performance.now();
     const to = this.current + dir;
     if (to < 0 || to >= this.count) {
       this.slideBack(fromX);
@@ -732,6 +736,7 @@ export class PageView {
         const landing = f.arriving && this.target && this.target.chapter === i;
         if (landing) this.arrived(i);
         if (landing || here) {
+          if (m.reason === "turn") this.turnedAt = performance.now();
           this.slivers();
           this.emit("page", m);
         }

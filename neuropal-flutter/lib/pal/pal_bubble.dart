@@ -18,7 +18,7 @@ import '../app_routes.dart';
 import '../day/day_models.dart';
 import '../day/day_store.dart';
 import '../home/home_logic.dart' show moodFor;
-import '../reader/reader_controller.dart';
+import '../reader/reader_host.dart';
 import '../theme/appearance_controller.dart';
 import '../theme/np_style.dart';
 import '../theme/pal.dart';
@@ -47,9 +47,8 @@ bool palBubbleShows(BuildContext context, String route) {
 
 /// True while the now-playing bar is under the body (the same rule as
 /// NowPlayingBar): it already keeps clear of the system's bottom inset.
-bool _nowPlaying(BuildContext context) => context.select<ReaderController, bool>(
-  (r) => r.document != null && r.phase == ReaderPhase.ready,
-);
+bool _nowPlaying(BuildContext context) =>
+    context.select<ReaderHost, bool>((r) => r.listening);
 
 /// Bottom padding a scrolling screen needs so the bubble never sits on its
 /// last row: 0 where no bubble shows.

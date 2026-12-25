@@ -38,8 +38,8 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-test("Classic tokens are byte-identical to the app's original palette.js", async () => {
-  const src = readFileSync(join(here, "../../../neuropal-expo-app/src/theme/palette.js"), "utf8");
+test("Classic tokens are byte-identical to the app's first palette", async () => {
+  const src = readFileSync(join(here, "../fixtures/classic-original.js"), "utf8");
   const original = await import(`data:text/javascript;base64,${Buffer.from(src).toString("base64")}`);
   for (const theme of CLASSIC_THEME_NAMES) {
     for (const accent of [...CLASSIC_ACCENT_NAMES, "blue"]) {

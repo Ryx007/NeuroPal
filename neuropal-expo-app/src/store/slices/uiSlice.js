@@ -1,27 +1,23 @@
 import { createSlice } from "@reduxjs/toolkit";
 
 const initialState = {
+  // Classic's light and colour; Signal's are in lookSlice.
   theme: "dark",
   accent: "ruby",
-  readerFont: "inter",
-  readerLayout: "split",
-  fontSize: 20,
-  lineSpacing: 1.7,
-  // Issue 1 — EPUB page margin (px). Only the EPUB reader consumes it; the
-  // text reader keeps its fixed layout padding.
-  readerMargin: 24,
-  wpm: 225,
-  voice: "soft",
-  // P1 — how TTS handles equations: 'off' (skip silently), 'placeholder'
-  // (say "equation"), 'aloud' (rule-based LaTeX→speech).
-  speakEquations: "placeholder",
-  // System TTS voice identifier (from Speech.getAvailableVoicesAsync).
-  // null = platform default. Distinct from `voice` (the tone/pitch preset).
-  voiceId: null,
-  // "Reduce motion" (Settings), for either skin. On,
-  // every motion level becomes Still, exactly like the phone's own
-  // reduce-motion setting (ThemeProvider), so it works when that is off.
+  // "Less motion", for either skin: like the phone's own setting, for when that is off.
   reduceMotion: false,
+
+  // Reading aloud, shared by Settings and the reader.
+  wpm: 225,
+  voice: "soft", // the pitch: soft | natural | deep
+  speakEquations: "placeholder", // off | placeholder ("equation") | aloud
+  // The phone's voices chosen for reading: language → voice identifier, like
+  // { en: "…", it: "…" }. A language that isn't here has the phone's own voice.
+  voices: {},
+
+  // From version 4, never set: one voice for every language, until it is known
+  // which one it speaks (src/reader/start.js).
+  voiceId: null,
 };
 
 const uiSlice = createSlice({
@@ -37,20 +33,8 @@ const uiSlice = createSlice({
     setAccent(state, action) {
       state.accent = action.payload;
     },
-    setReaderFont(state, action) {
-      state.readerFont = action.payload;
-    },
-    setReaderLayout(state, action) {
-      state.readerLayout = action.payload;
-    },
-    setFontSize(state, action) {
-      state.fontSize = action.payload;
-    },
-    setLineSpacing(state, action) {
-      state.lineSpacing = action.payload;
-    },
-    setReaderMargin(state, action) {
-      state.readerMargin = action.payload;
+    setReduceMotion(state, action) {
+      state.reduceMotion = Boolean(action.payload);
     },
     setWpm(state, action) {
       state.wpm = action.payload;
@@ -58,32 +42,19 @@ const uiSlice = createSlice({
     setVoice(state, action) {
       state.voice = action.payload;
     },
-    setVoiceId(state, action) {
-      state.voiceId = action.payload;
-    },
     setSpeakEquations(state, action) {
       state.speakEquations = action.payload;
     },
-    setReduceMotion(state, action) {
-      state.reduceMotion = Boolean(action.payload);
+    // { lang, id }; no id: that language has the phone's own voice again.
+    pickVoice(state, action) {
+      const { lang, id } = action.payload;
+      if (id) state.voices[lang] = id;
+      else delete state.voices[lang];
+      if (id === state.voiceId) state.voiceId = null;
     },
   },
 });
 
-export const {
-  hydrateUi,
-  setAccent,
-  setFontSize,
-  setLineSpacing,
-  setReaderFont,
-  setReaderLayout,
-  setReaderMargin,
-  setReduceMotion,
-  setTheme,
-  setVoice,
-  setVoiceId,
-  setSpeakEquations,
-  setWpm,
-} = uiSlice.actions;
+export const { hydrateUi, pickVoice, setAccent, setReduceMotion, setSpeakEquations, setTheme, setVoice, setWpm } = uiSlice.actions;
 
 export default uiSlice.reducer;

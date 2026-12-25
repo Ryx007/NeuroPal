@@ -12,7 +12,7 @@ const TOOLS = [
   { id: "type", icon: "text-fields", label: "Type" },
   { id: "pen", icon: "edit", label: "Pen" },
   { id: "highlighter", icon: "border-color", label: "Highlighter" },
-  { id: "eraser", icon: "auto-fix-normal", label: "Eraser" },
+  { id: "eraser", label: "Eraser" },
 ];
 const WIDTHS = [
   { value: 2, name: "thin" },
@@ -77,7 +77,9 @@ export function NoteTools({ beside, tool, onTool, colors, color, onColor, own, o
       <View style={line}>
         <View accessibilityRole="toolbar" aria-label="Tools" style={{ flexDirection: line.flexDirection }}>
           {TOOLS.map((t) => (
-            <IconButton key={t.id} icon={t.icon} label={t.label} selected={tool === t.id} onPress={() => onTool(t.id)} />
+            <IconButton key={t.id} icon={t.icon} label={t.label} selected={tool === t.id} onPress={() => onTool(t.id)}>
+              {t.icon ? null : <EraserPicture color={tool === t.id ? palette.selectedInk : palette.onSurface} />}
+            </IconButton>
           ))}
         </View>
         <View style={{ width: 12, height: beside ? 8 : 0 }} />
@@ -86,6 +88,15 @@ export function NoteTools({ beside, tool, onTool, colors, color, onColor, own, o
       </View>
       {beside ? <View style={line}>{second}</View> : null}
       <ColorPickerSheet open={picking} color={own} onClose={() => setPicking(false)} onPick={onOwn} />
+    </View>
+  );
+}
+
+// The icon font has none.
+function EraserPicture({ color }) {
+  return (
+    <View style={{ width: 24, height: 14, borderRadius: 4, borderWidth: 2, borderColor: color, overflow: "hidden", transform: [{ rotate: "-40deg" }] }}>
+      <View style={{ width: 8, flex: 1, backgroundColor: color }} />
     </View>
   );
 }

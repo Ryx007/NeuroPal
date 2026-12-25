@@ -38,9 +38,6 @@ export function PrivacyTopic() {
           One file with everything NeuroPal has of yours, here and on your server. The original files of your documents aren’t in it.
         </T>
         <Button kind="quiet" icon="ios-share" label={busy ? "Collecting…" : "Export my data"} busy={busy} onPress={run} />
-        <T as="note" style={{ marginTop: 16 }}>
-          To have your account deleted, ask whoever runs your server.
-        </T>
       </Section>
     </View>
   );
