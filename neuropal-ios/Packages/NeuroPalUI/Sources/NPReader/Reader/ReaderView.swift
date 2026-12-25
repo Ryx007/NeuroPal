@@ -252,7 +252,7 @@ extension ReaderSession {
         case "yellow", "green", "blue", "pink": highlightSelection(HighlightColour(rawValue: step)!)
         default:
             #if DEBUG
-            if step == "noafter" { await page.probe(step); return } // TEMP-PROBE
+            if ["noafter", "head", "headword"].contains(step) { await page.probe(step); return } // TEMP-PROBE
             // "tap:180,300", "hold:60,300,200,330": a finger on the page, at points of the screen.
             let parts = step.split(separator: ":")
             let numbers = parts.last?.split(separator: ",").compactMap { Double($0) } ?? []

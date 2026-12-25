@@ -1,6 +1,4 @@
 # name | devices | appearance | text size | wait | launch arguments (see NeuroPal/LaunchOptions.swift)
-q1-voice     | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReadAloud 1
-q2-noafter   | iphone,ipad | dark | large | 14 | -NPMock 1 -NPScreen reader -NPReaderShow "noafter listen"
-q3-heading   | iphone,ipad | dark | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow "nextChapter listen"
-q4-epub      | iphone,ipad | dark | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000002 -NPReaderShow "nextChapter listen"
-q5-noafter   | iphone,ipad | dark | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow "nextChapter noafter listen"
+r1-head      | iphone,ipad | dark | large | 6 | -NPMock 1 -NPScreen reader -NPReaderShow head
+r2-headword  | iphone,ipad | dark | large | 6 | -NPMock 1 -NPScreen reader -NPReaderShow headword
+r3-noafter   | iphone,ipad | dark | large | 6 | -NPMock 1 -NPScreen reader -NPReaderShow "noafter headword"

@@ -99,7 +99,19 @@ final class PageController: NSObject {
     });
     function PROBE(what) {
       if (what === "noafter") { const c = document.createElement("style"); c.textContent = "html body :is(h1,h2,h3,h4,h5,h6)::after{display:none !important}"; document.head.appendChild(c); }
+      if (what === "head" || what === "headword") {
+        const t = [...document.querySelectorAll("h2")].map((x) => x.firstChild).find((n) => { const r = document.createRange(); r.selectNode(n); const b = r.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top > 0; });
+        const r = document.createRange(); const at = t.data.indexOf(" ") + 1; r.setStart(t, at); r.setEnd(t, t.data.length);
+        const name = what === "head" ? "np-flash" : "np-word";
+        const h = CSS.highlights.get(name) || new Highlight(); CSS.highlights.set(name, h); h.clear(); h.add(r);
+      }
     }
+    const NPEV = [], NPT0 = performance.now();
+    for (const type of ["pointerdown", "pointerup", "pointercancel", "touchend", "touchcancel", "mousedown", "click"]) addEventListener(type, (e) => {
+      NPEV.push(`${window === window.top ? "TOP" : "frame"} ${type} ${e.pointerType || "-"} ${Math.round(e.clientX || 0)},${Math.round(e.clientY || 0)} t${Math.round(performance.now() - NPT0)} s${Math.round(e.timeStamp - NPT0)}`);
+      let d = document.getElementById("npev"); if (!d) { d = document.createElement("div"); d.id = "npev"; d.setAttribute("data-np-ui", ""); d.style.cssText = "position:fixed;left:0;right:0;bottom:120px;pointer-events:none;color:#0f0 !important;font:9px monospace !important;z-index:99"; document.documentElement.appendChild(d); }
+      d.textContent = "EV " + NPEV.slice(-9).join(" ; ");
+    }, { capture: true, passive: true });
 
     """
 
