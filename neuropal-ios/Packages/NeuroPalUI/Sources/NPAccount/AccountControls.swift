@@ -41,7 +41,7 @@ struct LabeledField<Focus: Hashable>: View {
             if let line = problem ?? rule {
                 Text(line).font(theme.secondLine).foregroundStyle(problem == nil ? theme.onSurfaceVariant : theme.error)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
+                    .accessibilityHidden(problem == nil) // the rule is the field's hint
             }
         }
         .onChange(of: problem) { _, new in if let new { Announce.say(new) } }

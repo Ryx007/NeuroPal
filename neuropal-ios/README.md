@@ -4,10 +4,40 @@ The native Apple app, built alongside the Expo and Flutter apps while the
 cross-platform choice is open. Same server, same sign-in, same look (the
 shared tokens in `packages/tokens`).
 
-- **iPhone:** a tab bar (Home, Library, Pal, Settings) and Pal's floating bubble.
-- **iPad:** a sidebar (TabView `.sidebarAdaptable`); Library splits into list + reader.
-  Each window navigates on its own. Keyboard: ⌘1–⌘4 the tabs, ⌘⇧P Pal (menu "Go").
-- **Widgets:** WidgetKit extension reading the App Group `group.io.neuropal.ios`.
+- **iPhone:** a bar with Home, Library, Pal, Settings and Calm.
+- **iPad:** the same in a sidebar; settings and the library stand beside their list.
+  Each window goes its own way. Keyboard: ⌘1 to ⌘4 the places, ⇧⌘P Pal, ⇧⌘K the
+  calming steps (menu "Go").
+- **Calming steps:** a window of their own above everything, without a connection or a sign-in.
+- **Your day** (check-ins, anchors, minimum day, brain dump) is the same on all your
+  devices: `docs/DAY-SYNC.md`. Anchors ring through repeating local notifications.
+- **Widgets:** check-in, next anchor, what you are reading, and two for the Lock Screen.
+
+How it should look and behave: `docs/DESIGN.md`.
+
+## Onto your iPhone
+
+| Way | What it needs | It opens for |
+|---|---|---|
+| `scripts/install-on-device.sh` | A Mac with Xcode and XcodeGen, your Apple ID in Xcode (a free one is enough), the iPhone on its cable with Developer Mode on | 7 days |
+| `NeuroPal-unsigned.ipa` from GitHub (Actions, "Native iOS", newest green run) | A program that signs it with your Apple ID, for example Sideloadly or AltStore, on any computer | 7 days |
+| TestFlight | The Apple Developer Program, 99 US dollars a year | 90 days per build |
+
+**After 7 days an app signed with a free Apple ID stops opening, the calming steps
+too.** What you have in it stays; run the script again and it is all there. Until the app
+comes through TestFlight, keep another way to help that doesn't depend on it: 112, and
+Telefono Amico 02 2327 2327, in your contacts.
+
+The script explains what is missing, changes nothing in this folder, and installs beside
+a released NeuroPal under names of its own: `NP_ID_SUFFIX=.dev` gives the app, the widgets
+and their App Group the ids `io.neuropal.ios.dev`, `….dev.widgets` and `group.io.neuropal.ios.dev`.
+A free Apple ID allows three such apps on a device and ten new ids in a week.
+
+TestFlight later: join the program, make the app `io.neuropal.ios` in App Store Connect,
+open the project in Xcode with your team chosen for both targets, then Product, Archive,
+Distribute App, TestFlight. The code stays as it is and `NP_ID_SUFFIX` stays empty. With
+a membership, medication anchors can also become Time Sensitive notifications, which get
+through a Focus; until then they are ordinary ones.
 
 ## Build (a Mac with Xcode 26+)
 
@@ -18,22 +48,15 @@ xcodegen generate            # writes NeuroPal.xcodeproj (git-ignored)
 open NeuroPal.xcodeproj      # or: scripts/mac-build.sh build iphone|ipad
 scripts/mac-build.sh test    # swift test on NeuroPalCore (macOS, no simulator)
 scripts/mac-build.sh ui-test iphone   # every screen through the accessibility audit
-scripts/mac-build.sh build-tests      # compile the app + UI tests without running them
 ```
 
-The UI tests need Developer Tools access on the Mac (`DevToolsSecurity -status`;
-enable once with `sudo DevToolsSecurity -enable`, or accept Xcode's prompt) — without
-it the test runner never starts and `ui-test` stops after `NP_UITEST_TIMEOUT` seconds.
+The UI tests need Developer Tools access on the Mac (`sudo DevToolsSecurity -enable`),
+or the test runner never starts.
 
-Screenshots without a server: `scripts/mac-build.sh shot <name> iphone|ipad -NPMock 1 -NPScreen reader`
-(launch arguments in `NeuroPal/LaunchOptions.swift`: `-NPSignedOut 1` for sign-in, with
-`-NPSignUp 1` / `-NPServerForm 1` (or `-NPServerForm http://192.168.1.20:4000` to show
-an address typed in); `-NPOffline 1` for the offline banner; `-NPSkin signal`;
-`-NPHost http://localhost:4100` for a backend running on the Mac, plus `-NPToken <jwt>`
-to open signed in). Launch arguments exist only in DEBUG builds and are read from the
-process arguments, never from saved settings: a Release build ignores them, and the
-feature-level ones work only with `-NPMock 1`. `NP_TEXT_SIZE=accessibility-extra-large` for
-Dynamic Type; `scripts/mac-build.sh reboot-sim iphone` clears a stuck system alert.
+No Mac at hand: every push builds, tests and photographs the app on GitHub
+(`.github/workflows/ios-native.yml`); the pictures to take are in `scripts/shots.txt`.
+On a Mac: `scripts/mac-build.sh shot <name> iphone|ipad -NPMock 1 -NPScreen reader`. All
+launch arguments are in `NeuroPal/LaunchOptions.swift`; a Release build ignores them.
 
 The reader's word stream (`NPCore/ReaderWords.swift`) is a port of the web and Expo
 readers' tokenizers, so `lastWordIndex` means the same word on every client. Its
@@ -41,21 +64,15 @@ fixture `NPCoreTests/Fixtures/reader-words.json` is GENERATED from their code by
 `scripts/make-reader-words.sh` (Node 22+); regenerate it when either tokenizer changes.
 
 Against a real backend (public mode, invite `np-e2e`, in-memory MongoDB):
-`NP_E2E_HOST=http://localhost:4100 scripts/mac-build.sh test` also runs the
-real-server round trip in `NPCoreTests/RealServerTests.swift`.
+`NP_E2E_HOST=http://localhost:4100 scripts/mac-build.sh test` also runs the round trips
+in `RealServerTests.swift` and `DaySyncRealServerTests.swift` (`NP_E2E_INVITE` for another code).
 
-CI (`.github/workflows/ios.yml`, job "Native iOS app (simulator)"): generates the
-project, builds for the simulator without signing, checks the widget extension is
-embedded, and runs the NeuroPalCore tests.
-
-A device build needs an Apple Developer team (set `DEVELOPMENT_TEAM` in
-`project.yml`) and the App Group registered for both bundle ids
-(`io.neuropal.ios`, `io.neuropal.ios.widgets`).
+The app icon is drawn by `scripts/make-app-icon.sh`.
 
 ## Server and session
 
 - The address lives in UserDefaults (`np.apiHost`; default `https://api.ryx007.work`),
-  changeable on the sign-in screen ("Server") and in Settings → Account. A new
+  changeable on the sign-in screen ("Server") and in Settings → Advanced. A new
   address is used only after a NeuroPal server answers there (`GET /api/auth/config`,
   else `/api/auth/me`), and saved only once it has. Plain `http://` is accepted only
   on the local network (localhost, private IPv4, link-local, `*.local`, Tailscale
@@ -73,10 +90,12 @@ A device build needs an Apple Developer team (set `DEVELOPMENT_TEAM` in
   and anyone on that network can read it. Give the server an `https://` address
   (Tailscale HTTPS, or a reverse proxy with a certificate) to close this.
 - Signing out (or the server ending the session) clears what the account left on
-  the device: the reading position and Pal's chat in the App Group, downloaded
-  originals and upload files in the temporary folder, cached responses (memory only),
-  read-aloud; the widgets reload. The day (check-ins, anchors) stays: it's the
-  person's, not the account's.
+  the device: what is being read, Pal's talk, downloaded originals and upload files,
+  cached responses, read-aloud; the widgets reload. The day stays: it is the
+  person's. It only ever syncs with the account it belongs to; another account that
+  signs in starts with a day of its own. Deleting the account (Settings → Account)
+  clears the day and the look too.
+- The day is in the device's backup, the talk with Pal isn't.
 - Boot (`AppSession`): saved session → `/api/auth/me` (200 signed in, a refreshed
   token swapped in; 401 sign-in; no answer → open offline with the cached user).
   No session → 200 is a single-user server; 401 sign-in; no answer opens offline
@@ -88,24 +107,24 @@ A device build needs an Apple Developer team (set `DEVELOPMENT_TEAM` in
 | Path | What |
 |---|---|
 | `project.yml` | XcodeGen spec: the app (iOS 18+, iPhone + iPad), the widget extension, the UI tests |
-| `NeuroPal/` | App target — composition root (`AppModel`), boot gate, the shell (tabs / sidebar, Pal bubble and sheet, offline banner, commands), launch options |
+| `NeuroPal/` | App target: composition root (`AppModel`), the shell (bar, sidebar, Pal's sheet, commands), the calming steps' window, launch options |
 | `NeuroPalWidgets/` | WidgetKit extension |
 | `NeuroPalUITests/` | Accessibility audit of every screen on the fixtures, and the sign-in flow |
 | `Packages/NeuroPalCore` | Platform-neutral, `swift test`-able on macOS |
 | ↳ `NPTokens` | Palette + appearance logic ported from `packages/tokens`; `Resources/tokens-data.json` and `Tests/…/Fixtures/cases.json` are GENERATED by `packages/tokens/scripts/sync.js` |
 | ↳ `NPCore` | Server models, `NeuroPalAPI` (HTTP + mock), `AppSession` (host-bound session), `KeychainSessionStore`, `ServerAddress`, `AppNavigator`, deep links, `SharedContainer` |
-| ↳ `NPDay` | Today: check-ins, anchors, minimum day, Pal's offline logic (shared with the widgets) |
-| `Packages/NeuroPalUI` | SwiftUI features: `NPTheme`, `NPAccount` (sign-in, Settings → Account), `NPReader`, `NPHome`, `NPPal`, `NPSettings` |
+| ↳ `NPDay` | The day: check-ins, anchors and their reminders, minimum day, brain dump, day sync, Pal's offline logic (shared with the widgets) |
+| `Packages/NeuroPalUI` | SwiftUI: `NPTheme` (the look, buttons, sections, covers), `NPDayViews` (check-in, Pal's suggestion, people to call), `NPAccount`, `NPReader`, `NPHome` (with the calming steps and the widgets' views), `NPPal`, `NPSettings` |
 
 ## Rules
 
 - The views read shared objects from the environment: `AppSession`,
-  `AppNavigator`, `ThemeStore`, `DayStore` (`@Environment(AppSession.self)`),
+  `AppNavigator`, `ThemeStore`, `DayStore`, `DaySync` (`@Environment(AppSession.self)`),
   and the resolved look as `@Environment(\.npTheme)`.
 - Cross-feature navigation goes through `AppNavigator.open(_:)`; only the
   shell turns it into navigation.
 - Colours, fonts and shapes come from `NPTheme` — no literal colours in features.
-- Every control: an accessibility label, ≥ 44 pt hit area, Dynamic Type
+- Every control: an accessibility label, ≥ 48 pt hit area, Dynamic Type
   (`theme.font(_:size:relativeTo:)`), and no motion when `theme.animates` is false.
 - The calming steps never wait for the network or a sign-in.
 - Never log tokens, passwords or document text.

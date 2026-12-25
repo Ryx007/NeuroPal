@@ -87,6 +87,10 @@ final class AppModel {
             themeStore.forgetServer()
             WidgetCenter.shared.reloadAllTimelines()
         }
+        session.onAccountDeleted = { [themeStore, dayStore] in
+            dayStore.startOver()
+            themeStore.startOver()
+        }
         NotificationRouter.shared.onOpen = { [weak self] route in self?.openFromNotification(route) }
     }
 
@@ -106,6 +110,9 @@ final class AppModel {
         frontNavigator = navigator
         guard !shown else { return await boot() }
         shown = true
+        if options.landscape, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
         if let route = pendingRoute ?? options.route { navigator.open(route) }
         pendingRoute = nil
         daySync.start()

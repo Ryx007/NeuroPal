@@ -63,6 +63,14 @@ extension MockNeuroPalAPI {
         return "mock-token-new"
     }
 
+    public func deleteAccount(password: String) async throws {
+        await pause()
+        try requireNetwork()
+        try requireSession()
+        if password == "wrong-password" { throw APIError.forbidden("the password is not right") }
+        token = nil
+    }
+
     public func appearance() async throws -> JSONValue? {
         await pause()
         try requireSession()

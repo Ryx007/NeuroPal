@@ -37,6 +37,7 @@ struct LookPreview: View {
             }
             .padding(11)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(height: 122, alignment: .top) // the same for every look, whatever its shadow
             .background(page.fill(theme.surface))
             .overlay(page.strokeBorder(theme.outlineVariant.opacity(0.7), lineWidth: 1))
         }

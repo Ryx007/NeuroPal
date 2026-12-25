@@ -16,6 +16,8 @@ final class AccessibilityAuditTests: XCTestCase {
     func testPal() throws { try audit("pal", ["-NPScreen", "pal"]) }
     func testCalm() throws { try audit("calm", ["-NPScreen", "calm"]) }
     func testSettings() throws { try audit("settings", ["-NPScreen", "settings"]) }
+    func testLook() throws { try audit("look", ["-NPScreen", "settings", "-NPSettingsPane", "look"]) }
+    func testAnchors() throws { try audit("anchors", ["-NPScreen", "home", "-NPHomeSheet", "anchors"]) }
     func testWidgets() throws { try audit("widgets", ["-NPScreen", "widgets"]) }
     func testSignIn() throws { try audit("sign-in", ["-NPSignedOut", "1"]) }
     func testSignInSignal() throws { try audit("sign-in-signal", ["-NPSignedOut", "1", "-NPSkin", "signal"]) }
@@ -84,10 +86,21 @@ final class SignInFlowTests: XCTestCase {
 
     func testCalmingStepsOpenWhileSignedOut() throws {
         let app = signedOutApp()
-        app.buttons["Need help right now? Open the calming steps"].tap()
-        // The full-screen cover takes sign-in out of the way.
-        let covered = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.textFields["Email"])
-        wait(for: [covered], timeout: 5)
+        app.buttons["Calming steps"].tap()
+        XCTAssertTrue(app.staticTexts["Cold water"].waitForExistence(timeout: 5))
+        app.buttons["Close the calming steps"].tap()
+        XCTAssertTrue(app.staticTexts["Cold water"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Email"].isHittable, "sign-in is as it was")
+    }
+
+    /// A sheet that is open stays open underneath.
+    func testCalmingStepsOpenOverASheet() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NPMock", "1", "-NPScreen", "home", "-NPHomeSheet", "newAnchor", "-NPThen", "calm"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Cold water"].waitForExistence(timeout: 15))
+        app.buttons["Close the calming steps"].tap()
+        XCTAssertTrue(app.staticTexts["New anchor"].waitForExistence(timeout: 5))
     }
 
     private func signedOutApp() -> XCUIApplication {
