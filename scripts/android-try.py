@@ -72,6 +72,7 @@ def screen():
                     out.append((words, ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2), n.get("clickable") == "true"))
             return out
         time.sleep(1)
+    say("  (Android wouldn't say what is on the screen:", raw.strip()[-120:] or "no answer", ")")
     return []
 
 
@@ -370,10 +371,12 @@ def _():
 
 @step("Back leads to the library, then a book")
 def _():
-    for _ in range(5):  # what is open over the page first, then the page itself
+    for k in range(5):  # what is open over the page first, then the page itself
         if find(r"^library\b.*", 2, need=False):  # the tabs are there again
             break
+        say("  Back, from:", " | ".join(s[0][:24] for s in screen())[:200])
         back()
+        shot(f"15-back-{k + 1}")
     tap(r"^library\b.*")
     if open_card(r"the long crossing.*"):
         time.sleep(6)
