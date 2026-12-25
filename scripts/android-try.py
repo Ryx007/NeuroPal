@@ -29,6 +29,10 @@ def say(*words):
     print(f"{time.time() - started:6.0f}s", *words, flush=True)
 
 
+# Half an hour is enough for all of it; what isn't done by then is a fault.
+LIMIT = 1700
+
+
 def adb(*args, wait=60, binary=False):
     try:
         r = subprocess.run(["adb", *args], capture_output=True, timeout=wait)
@@ -44,8 +48,8 @@ def shell(command, wait=60):
 
 def screen():
     """What a screen reader sees: [(words, (x, y), clickable)]."""
-    for _ in range(4):
-        raw = adb("exec-out", "uiautomator dump /dev/tty", wait=40)
+    for _ in range(2):
+        raw = adb("exec-out", "uiautomator dump /dev/tty", wait=30)
         i, j = raw.find("<?xml"), raw.rfind("</hierarchy>")
         if i >= 0 and j > i:
             out, fields = [], 0
@@ -153,6 +157,8 @@ def playing():
 
 def step(name):
     def run(fn):
+        if time.time() - started > LIMIT:
+            return fault(f"no time left for: {name}")
         say(f"— {name}")
         try:
             fn()
@@ -162,7 +168,8 @@ def step(name):
     return run
 
 
-shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
+# No animations: the apps take that as "less motion", and the dump waits for a still screen.
+shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0")
 shell("settings put system screen_off_timeout 1800000; settings put system accelerometer_rotation 0; settings put system user_rotation 0")
 say(adb("install", "-r", "-g", APK, wait=300).strip() or "the install gave no answer")
 time.sleep(25)  # the emulator is busy with itself after starting
@@ -193,6 +200,8 @@ def _():
 
 @step("library")
 def _():
+    if not find(r"library\b.*", 4, need=False):
+        tap(r"open navigation", 3, need=False)
     tap(r"library\b.*")
     find(r"twelve pages.*", 25)
     time.sleep(3)
