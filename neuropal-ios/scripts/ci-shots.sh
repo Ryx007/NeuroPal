@@ -59,6 +59,15 @@ if [ "$WHICH" = iphone ]; then
   cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
   exit 0
 fi
+if [ "$WHICH" = ipad ]; then
+  brew install --quiet xcodegen >/dev/null 2>&1
+  mkdir -p "$OUT"; ABS=$(cd "$OUT" && pwd)
+  TEST_RUNNER_NP_OUT="$ABS" NP_ONLY_TESTING=NeuroPalUITests/TurnTests NP_IPAD_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1500 \
+    zsh "$HERE/mac-build.sh" ui-test ipad 2>&1 | tee "$OUT/turn.txt"
+  cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
+  ls "$ABS"/turn-*.png >/dev/null 2>&1 || xcrun xcresulttool export attachments --path "$PWD"/dd/Logs/Test/*.xcresult --output-path "$OUT/attachments"
+  exit 0
+fi
 say "starting $WHICH $ID"
 LIMIT=900 sim bootstatus "$ID" -b >/dev/null || exit 1
 say "started"

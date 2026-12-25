@@ -143,8 +143,7 @@ struct LookSettingsView: View {
         NPSection("Ask \(current.pal.name)") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    TextField("Say what should change", text: $ask, prompt: theme.prompt("Less busy, warmer, rounder"))
-                        .npField()
+                    NPField("Say what should change", text: $ask, prompt: "Less busy, warmer, rounder")
                         .focused($asking)
                         .submitLabel(.send)
                         .onSubmit { submit(ask) }

@@ -170,9 +170,7 @@ struct TalkField: View {
     var body: some View {
         let pal = theme.appearance.pal
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message to \(pal.name)", text: $model.draft, prompt: theme.prompt("Message \(pal.name)"), axis: .vertical)
-                .lineLimit(1...5)
-                .npField()
+            NPField("Message to \(pal.name)", text: $model.draft, prompt: "Message \(pal.name)", lines: 1...5)
                 .submitLabel(.send)
                 .npReturn(in: $model.draft) { send(pal) }
                 .onChange(of: model.draft) { _, new in

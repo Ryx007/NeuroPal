@@ -469,6 +469,30 @@ public extension NPTheme {
     func prompt(_ text: String) -> Text { Text(text).foregroundStyle(onSurfaceVariant) }
 }
 
+/// A field to write in. VoiceOver says its name also when there are words in
+/// it. With `lines` it grows with them (Return is then `npReturn`).
+public struct NPField: View {
+    @Environment(\.npTheme) private var theme
+    private let name: String
+    @Binding private var text: String
+    private let prompt: String
+    private let lines: ClosedRange<Int>?
+
+    public init(_ name: String, text: Binding<String>, prompt: String, lines: ClosedRange<Int>? = nil) {
+        self.name = name
+        _text = text
+        self.prompt = prompt
+        self.lines = lines
+    }
+
+    public var body: some View {
+        TextField(name, text: $text, prompt: theme.prompt(prompt), axis: lines == nil ? .horizontal : .vertical)
+            .lineLimit(lines ?? 1...1)
+            .npField()
+            .accessibilityLabel(name)
+    }
+}
+
 public extension View {
     /// A text field in the skin's shape; `invalid` marks its edge (the words
     /// about it stand under the field).

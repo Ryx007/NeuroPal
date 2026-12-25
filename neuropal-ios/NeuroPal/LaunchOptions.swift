@@ -19,7 +19,6 @@ import UIKit
 ///   -NPThen <name>            a second after the start, open this place in the running app
 ///   -NPLandscape 1|back       lying down, or that and then upright again (a simulator can't be
 ///                             turned from the command line; on an iPad see scripts/ci-shots.sh)
-///   -NPNarrow 1               a narrow window on an iPad, as beside another app
 ///   -NPSkin classic|signal    the skin (with -NPMock); -NPBase Concrete … a Signal base
 ///   -NPClassicTheme <name>    dark | sepia | light | contrast
 ///   -NPStill 1                nothing moves, so that two pictures are the same
@@ -64,7 +63,6 @@ struct LaunchOptions {
     var then: NPRoute?
     /// The turns to ask for, one after the other.
     var turns: [UIInterfaceOrientationMask] = []
-    var narrow = false
     var appearance: Appearance?
 
     /// This launch's options: none at all in a Release build.
@@ -92,7 +90,6 @@ struct LaunchOptions {
         widgetGallery = screen == "widgets"
         route = Self.route(screen)
         then = Self.route(DebugLaunch.string("NPThen"))
-        narrow = DebugLaunch.bool("NPNarrow")
         switch DebugLaunch.string("NPLandscape") {
         case "1": turns = [.landscapeRight]
         case "back": turns = [.landscapeRight, .portrait]

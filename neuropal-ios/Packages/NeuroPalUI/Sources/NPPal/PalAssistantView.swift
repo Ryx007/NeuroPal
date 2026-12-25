@@ -32,7 +32,11 @@ public struct PalAssistantView: View {
                 // the room, and so does very large text: there they scroll too.
                 LazyVStack(alignment: .leading, spacing: 0,
                            pinnedViews: tool == .talk || typeSize.isAccessibilitySize ? [] : [.sectionHeaders]) {
+                    // A header that stays in reach is drawn last, and VoiceOver would
+                    // come to it last: his words, the tools, then the open one.
                     speaking.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
+                        .accessibilityElement(children: .contain)
+                        .accessibilitySortPriority(2)
                     Section {
                         panel
                             .padding(.horizontal, 20)
@@ -40,7 +44,7 @@ public struct PalAssistantView: View {
                             .padding(.bottom, 32)
                             .frame(maxWidth: 680, alignment: .leading)
                     } header: {
-                        ToolRow(tool: $tool).background(theme.surface)
+                        ToolRow(tool: $tool).background(theme.surface).accessibilitySortPriority(1)
                     }
                     Color.clear.frame(height: 1).id("end")
                 }

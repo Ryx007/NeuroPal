@@ -119,9 +119,7 @@ struct BreakdownPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField("The task", text: $model.task, prompt: theme.prompt("Write the intro of my thesis"), axis: .vertical)
-                .lineLimit(1...4)
-                .npField()
+            NPField("The task", text: $model.task, prompt: "Write the intro of my thesis", lines: 1...4)
                 .focused($focused)
                 .submitLabel(.go)
                 .npReturn(in: $model.task, perform: run)
@@ -248,9 +246,7 @@ struct DumpPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("New line for the brain dump", text: $draft, prompt: theme.prompt("A thought, a worry, a to-do"), axis: .vertical)
-                    .lineLimit(1...6)
-                    .npField()
+                NPField("New line for the brain dump", text: $draft, prompt: "A thought, a worry, a to-do", lines: 1...6)
                     .focused($focused)
                     .submitLabel(.done)
                     .npReturn(in: $draft, perform: add)

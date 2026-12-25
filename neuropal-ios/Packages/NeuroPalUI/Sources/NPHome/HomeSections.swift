@@ -223,13 +223,11 @@ private struct TaskRow: View {
     var body: some View {
         if editing {
             HStack(spacing: 8) {
-                TextField("Task", text: $draft)
-                    .npField()
+                NPField("Rename \(task.title)", text: $draft, prompt: "Task")
                     .focused($renaming)
                     .submitLabel(.done)
                     .onSubmit { day.renameTask(task.id, to: draft) }
                     .onChange(of: renaming) { _, on in if !on { day.renameTask(task.id, to: draft) } }
-                    .accessibilityLabel("Rename \(task.title)")
                 Button(action: remove) {
                     Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(theme.onSurfaceVariant).frame(width: 48, height: 48)
                 }
@@ -284,8 +282,7 @@ private struct AddTaskRow: View {
     var body: some View {
         if day.day.canAddTask {
             HStack(spacing: 8) {
-                TextField("New task", text: $text, prompt: theme.prompt("Something small"))
-                    .npField()
+                NPField("New task", text: $text, prompt: "Something small")
                     .focused($focused)
                     .submitLabel(.done)
                     .onSubmit(add)

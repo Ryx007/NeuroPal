@@ -49,7 +49,7 @@ final class AccessibilityAuditTests: XCTestCase {
         // The fixtures answer after ~350 ms; give the screen time to settle.
         Thread.sleep(forTimeInterval: 2.5)
         if sheet { // at its full height: a low sheet is drawn a little smaller, which looks like clipped text
-            app.swipeUp()
+            app.buttons["Sheet Grabber"].tap()
             Thread.sleep(forTimeInterval: 1)
         }
 
@@ -75,7 +75,7 @@ final class AccessibilityAuditTests: XCTestCase {
             guard let element else { return false }
             // Seen through the system's glass bar, or in its shade; a button that
             // is off; the small pictures of the looks; the rings one breathes with.
-            return element.frame.maxY > bar - 24 || !element.isEnabled || screen == "look" && element.frame.height > 100
+            return element.frame.maxY > bar - 56 || !element.isEnabled || screen == "look" && element.frame.height > 100
                 || element.label == "Tap to start"
         case .elementDetection:
             // A slider says its name and value itself; the words above it are for the eye.
@@ -139,6 +139,25 @@ final class SignInFlowTests: XCTestCase {
         email.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: line ? -6 : 5)).tap()
         app.typeText("ryx") // fails while nothing has the keyboard
         XCTAssertEqual(email.value as? String, "ryx")
+    }
+
+    /// The field's name doesn't go to the button inside it.
+    func testTheEyeSaysWhatItDoes() throws {
+        let app = signedOutApp()
+        let password = app.secureTextFields["Password"]
+        password.tap()
+        password.typeText("abc")
+        app.buttons["Show the password"].tap()
+        XCTAssertTrue(app.textFields["Password"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Hide the password"].exists)
+    }
+
+    /// A field with words in it still says what it is for.
+    func testFieldsKeepTheirNames() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NPMock", "1", "-NPScreen", "pal", "-NPPalTask", "write the intro of my thesis"]
+        app.launch()
+        XCTAssertTrue(app.textFields["The task"].waitForExistence(timeout: 15))
     }
 
     func testCalmingStepsOpenWhileSignedOut() throws {

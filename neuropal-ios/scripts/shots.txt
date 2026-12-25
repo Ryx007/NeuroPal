@@ -52,5 +52,3 @@
 31-library-lying | ipad        | dark  | large | 6 | -NPMock 1 -NPScreen library -NPLandscape 1
 31-settings-lying | ipad       | light | large | 6 | -NPMock 1 -NPScreen settings -NPLandscape 1 -NPClassicTheme light
 32-home-turned   | ipad        | dark  | large | 9 | -NPMock 1 -NPScreen home -NPLandscape back
-33-home-narrow   | ipad        | dark  | large | 6 | -NPMock 1 -NPScreen home -NPNarrow 1 -NPLandscape back
-33-settings-narrow | ipad      | light | large | 6 | -NPMock 1 -NPScreen settings -NPNarrow 1 -NPLandscape back -NPClassicTheme light
