@@ -41,7 +41,7 @@ import {
   apiBaseStore,
   getAppearance,
   hostOf,
-  mixedContentProblem,
+  unreachableServer,
   putAppearance,
   sessionStore,
   type ApiResult,
@@ -229,7 +229,7 @@ export function AppearanceStudio() {
   // on the server (409) is never overwritten without asking.
   const saveRemote = async (force: boolean) => {
     if (!apiBase || sync.busy) return;
-    const mixed = mixedContentProblem(apiBase);
+    const mixed = unreachableServer(apiBase);
     if (mixed) {
       setSync({ busy: false, message: mixed, conflict: null });
       return;

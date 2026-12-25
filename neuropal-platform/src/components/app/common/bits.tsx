@@ -7,10 +7,10 @@ import styles from "./common.module.css";
 
 // ---- the three states, never colour alone: a word and a shape ----------------------
 
-export const STATE_INFO: Record<NervousState, { word: string; shape: "circle" | "triangle" | "square"; long: string }> = {
-  green: { word: "Okay", shape: "circle", long: "I feel okay" },
-  yellow: { word: "Bit off", shape: "triangle", long: "Feeling a bit off" },
-  red: { word: "Overwhelmed", shape: "square", long: "Help, I’m overwhelmed" },
+export const STATE_INFO: Record<NervousState, { word: string; shape: "circle" | "triangle" | "square" }> = {
+  green: { word: "Okay", shape: "circle" },
+  yellow: { word: "A bit off", shape: "triangle" },
+  red: { word: "Overwhelmed", shape: "square" },
 };
 
 export const STATE_ORDER: NervousState[] = ["green", "yellow", "red"];
@@ -44,23 +44,26 @@ export function Switch({
   labelledBy,
   describedBy,
   id,
+  disabled,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   labelledBy: string;
   describedBy?: string;
   id?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       id={id}
       type="button"
       role="switch"
+      aria-disabled={disabled || undefined}
       aria-checked={checked}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       className={styles.switch}
-      onClick={() => onChange(!checked)}
+      onClick={() => !disabled && onChange(!checked)}
     >
       <span className={styles.switchTrack} aria-hidden="true">
         <span className={styles.switchKnob} />
@@ -100,7 +103,7 @@ export function ChoiceChips<T extends string | number>({
   const id = useId();
   return (
     <div className={`${styles.choice} ${className ?? ""}`}>
-      <p id={`${id}-label`} className={hideLabel ? "np-sr-only" : `np-label ${styles.choiceLabel}`}>
+      <p id={`${id}-label`} className={hideLabel ? "np-sr-only" : "np-label"}>
         {label}
       </p>
       <div role="group" aria-labelledby={`${id}-label`} className={styles.chips}>

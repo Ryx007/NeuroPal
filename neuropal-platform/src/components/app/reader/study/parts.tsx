@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { announce } from "@/components/app/common/announce";
 import { CheckIcon, CloseIcon } from "@/components/app/common/icons";
 import { useNow } from "@/components/app/common/useNow";
-import { relativeTime } from "@/lib/neuropal/reader/format";
+import { citeLabel, relativeTime } from "@/lib/neuropal/reader/format";
 import { markdownToPlain } from "@/lib/neuropal/reader/markdown";
 import type { StudyFailure } from "@/lib/neuropal/study";
 import type { Citation } from "@/lib/neuropal/types";
@@ -15,13 +15,10 @@ import styles from "./study.module.css";
 /** Slower than this, the box says it is still going. */
 const SLOW_S = 25;
 
-/** A box that appears below the fold of the panel (under "Make a new deck") scrolls itself into view. */
+/** A box that appears below the fold of the panel (under "Make a new deck") comes into view. */
 function useIntoView<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  useEffect(() => {
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "Still";
-    ref.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
-  }, []);
+  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), []);
   return ref;
 }
 
@@ -31,18 +28,9 @@ export function Working({ title, startedAt, onCancel }: { title: string; started
   const ref = useIntoView<HTMLDivElement>();
   return (
     <div ref={ref} className={styles.working}>
-      <p className={styles.workingTitle}>
-        <span className={styles.dots} aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
-        {title}
-      </p>
-      <p className={styles.workingNote}>
-        {slow
-          ? "Still working. Long documents take longer — it will be here when it’s done, even if you close this panel."
-          : "This can take a little while. You can keep reading or listening meanwhile."}
+      <p className={styles.workingTitle}>{title}</p>
+      <p className="np-muted">
+        {slow ? "Still working. Long documents take longer. It will be here when it’s done, even if you close this." : "This can take a little while. You can keep reading or listening."}
       </p>
       <div>
         <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={onCancel}>
@@ -58,11 +46,8 @@ export function Working({ title, startedAt, onCancel }: { title: string; started
 export function Failure({ failure }: { failure: StudyFailure }) {
   const ref = useIntoView<HTMLParagraphElement>();
   return (
-    <p ref={ref} className={`np-hazard ${styles.failure}`}>
-      <span>
-        <b>Not made: </b>
-        {failure.text}
-      </span>
+    <p ref={ref} className={styles.problem}>
+      {failure.text}
     </p>
   );
 }
@@ -80,30 +65,22 @@ export function CopyButton({ text, what }: { text: string; what: string }) {
     }
   };
   return (
-    <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => void copy()}>
+    <button type="button" className="np-btn np-btn--quiet np-btn--small" onClick={() => void copy()}>
       {copied ? <CheckIcon /> : <CopyIcon />}
       {copied ? "Copied" : "Copy"}
     </button>
   );
 }
 
-/** "Intuitive summary · made 3 min ago" */
+/** "Intuitive summary, made 3 min ago" */
 export function Made({ label, at, extra }: { label: string; at: string; extra?: string }) {
   const now = useNow(30_000);
   const when = now ? relativeTime(at, now) : null;
-  return <p className={styles.made}>{[label, when ? `made ${when}` : "", extra ?? ""].filter(Boolean).join(" · ")}</p>;
+  return <p className="np-muted np-small">{[label, when ? `made ${when}` : "", extra ?? ""].filter(Boolean).join(", ")}</p>;
 }
 
 /** One chip per distinct source; a chip scrolls the reader to the passage and flashes it. */
-export function Sources({
-  citations,
-  citeLabel,
-  onCite,
-}: {
-  citations: Citation[];
-  citeLabel: (c: Citation, n: number) => string;
-  onCite: (c: Citation) => boolean | Promise<boolean>;
-}) {
+export function Sources({ citations, onCite }: { citations: Citation[]; onCite: (c: Citation) => Promise<boolean> }) {
   const [note, setNote] = useState<string | null>(null);
   const sources = useMemo(() => {
     const seen = new Set<string>();
@@ -116,23 +93,20 @@ export function Sources({
       out.push({ c, n: i + 1, label });
     });
     return out;
-  }, [citations, citeLabel]);
+  }, [citations]);
   if (!sources.length) return null;
 
   const cite = (c: Citation) => {
-    void Promise.resolve(onCite(c)).then((found) => {
-      if (found) setNote(null);
-      else {
-        const text = "That passage couldn’t be found in the text shown here.";
-        setNote(text);
-        announce(text);
-      }
+    void onCite(c).then((found) => {
+      const text = found ? null : "That passage couldn’t be found in the text.";
+      setNote(text);
+      if (text) announce(text);
     });
   };
 
   return (
     <div className={styles.sources}>
-      <span className={styles.sourcesLabel}>Sources</span>
+      <span className="np-label">Sources</span>
       <ul className={styles.chips}>
         {sources.map((s) => (
           <li key={s.n}>
@@ -145,7 +119,7 @@ export function Sources({
           </li>
         ))}
       </ul>
-      {note ? <p className={styles.note}>{note}</p> : null}
+      {note ? <p className="np-muted np-small">{note}</p> : null}
     </div>
   );
 }

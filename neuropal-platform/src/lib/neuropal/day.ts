@@ -51,12 +51,6 @@ export const minutesOfDay = (t: { hour: number; minute: number }) => t.hour * 60
 /** "14:05" */
 export const hhmm = (t: { hour: number; minute: number }) => `${pad2(t.hour)}:${pad2(t.minute)}`;
 
-/** "2:05 PM" (Classic's clock, as in the Expo app). */
-export function time12(t: { hour: number; minute: number }): string {
-  const h = t.hour % 12 === 0 ? 12 : t.hour % 12;
-  return `${h}:${pad2(t.minute)} ${t.hour >= 12 ? "PM" : "AM"}`;
-}
-
 export function minutesUntil(anchor: Anchor, now: Date): number {
   return minutesOfDay(anchor.time) - (now.getHours() * 60 + now.getMinutes());
 }
@@ -259,6 +253,15 @@ export function recordCheckin(mood: NervousState, level: number | null, atMs?: n
 
 /** The latest check-in entry, if any. */
 export const lastCheckin = (d: DayData) => d.checkins[d.checkins.length - 1] ?? null;
+
+const NIGHT_MS = 6 * 3600_000;
+
+/** How they said they are, while it still means something: from today, or past midnight from the last few hours. */
+export function currentState(d: DayData, now: Date): NervousState | null {
+  const at = Date.parse(lastCheckin(d)?.at ?? "");
+  if (!d.state || !Number.isFinite(at)) return d.state;
+  return stampOf(new Date(at)) === stampOf(now) || now.getTime() - at < NIGHT_MS ? d.state : null;
+}
 
 // ---- minimum viable day --------------------------------------------------------------
 

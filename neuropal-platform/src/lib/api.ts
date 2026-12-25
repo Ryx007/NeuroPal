@@ -3,6 +3,7 @@
 // failure in plain words. Credentials are never logged or stored; only the
 // session token is kept: in sessionStorage for this tab (the default), or in
 // localStorage when the person ticks "Keep me signed in on this device".
+import { allowsServer } from "../../scripts/csp.mjs";
 import { API_BASE_KEY, SESSION_KEY } from "./keys";
 import { createStoredValue, type StoredValue } from "./store";
 
@@ -32,10 +33,13 @@ export type BaseParse = { ok: true; base: string } | { ok: false; error: string 
 
 export function parseBase(input: string): BaseParse {
   const s = input.trim();
+  // Without http(s): a name on the internet is https; a home address, a bare
+  // name or one with a port is most likely http.
+  const plain = /^(?:localhost|\d+\.\d+\.\d+\.\d+|[^./:]+|[^/]+\.local)(?:[:/]|$)|^[^/]+:\d+/i.test(s);
   if (!s) return { ok: false, error: "Enter your server’s address first, for example http://192.168.1.20:4000." };
   let url: URL;
   try {
-    url = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `${plain ? "http" : "https"}://${s}`);
   } catch {
     return { ok: false, error: "That doesn’t look like a web address. Try something like http://192.168.1.20:4000." };
   }
@@ -144,13 +148,11 @@ export function hostOf(base: string): string {
   }
 }
 
-/** Browsers block http:// requests from an https:// page. */
-export function mixedContentProblem(base: string): string | null {
-  if (typeof window === "undefined") return null;
-  if (window.location.protocol === "https:" && base.startsWith("http:")) {
-    return "This page was loaded over HTTPS, so your browser blocks requests to an http:// server. Open this site from your own server instead, or give the server an HTTPS address.";
-  }
-  return null;
+/** Why this page can't talk to that server, or null: a secure page only to secure ones, and any page only to those its content policy allows. */
+export function unreachableServer(base: string): string | null {
+  const secure = typeof window !== "undefined" && window.location.protocol === "https:";
+  if (!(secure && base.startsWith("http:")) && allowsServer(base, ENV_API_BASE)) return null;
+  return "This page can only talk to servers with an https address. Give your server one, or open NeuroPal from your server itself.";
 }
 
 export async function apiRequest<T>(
@@ -207,15 +209,6 @@ export async function apiRequest<T>(
 export const checkHealth = (base: string) =>
   apiRequest<{ status?: string; uptime?: number }>(base, "/healthz", { timeoutMs: 6000 });
 
-export const fetchMe = (base: string, token?: string | null) =>
-  apiRequest<PublicUser & { user?: PublicUser }>(base, "/api/auth/me", { token });
-
-export const login = (base: string, email: string, password: string) =>
-  apiRequest<{ token?: string; user?: PublicUser }>(base, "/api/auth/login", {
-    method: "POST",
-    body: { email, password },
-  });
-
 export const getAppearance = (base: string, token: string | null) =>
   apiRequest<{ appearance?: unknown }>(base, "/api/me/appearance", { token });
 
@@ -228,14 +221,4 @@ export function userLabel(u: PublicUser | null | undefined): string {
   const name = u.name || u.displayName;
   if (name && u.email) return `${name} (${u.email})`;
   return name || u.email || "your account";
-}
-
-export function formatUptime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "";
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (d) return `${d} d ${h} h`;
-  if (h) return `${h} h ${m} min`;
-  return `${Math.max(1, m)} min`;
 }
