@@ -93,6 +93,22 @@ can use at most 900 MB, keeps the last versions and can go back (`--back`).
   `simctl` call with a time limit (`neuropal-ios/scripts/ci-shots.sh`).
 - A wrong password when deleting an account is a 403 on purpose: the apps read
   a 401 as "signed out".
+- **NativeWind's wrapper drops function styles on Android**: a `Pressable` with
+  `style={({ pressed }) => …}` came out with no style at all, only on the phone.
+  Use `Press` (`src/components/primitives.jsx`); `scripts/styles.test.mjs`
+  fails when a function style comes back.
+- Android builds a plain `View` that gets its colour later without its corner
+  radius (the pill in the tab bar): give it the colour from the start.
+- Firefox on a busy machine has laid nothing out right after a chapter is
+  parsed; `laidOut()` in `page/frame.js` waits for it.
+- **The apps are used on an emulator after every build**: `android-try.yml`
+  runs `scripts/android-try.py` (sign in, read, listen with the screen off,
+  mark, turn the phone, go offline). Read the `✓`/`✗` lines of the job and the
+  pictures and `log.txt` in its artifacts `android-pictures-*`. It installs a
+  build of its own that knows the runner's server. It can't show what only the
+  S24 has: its voices, the S Pen, Samsung's battery saver.
+- No word list catches every way to say it: after `packages/care` the model is
+  the second net (`crisis: true` in its answer, `routes/pal.js`).
 - Android test builds are signed with keys in the repository (Expo: React
   Native's template key; Flutter: `android/app/debug.keystore` since this
   round, so NeuroPal F has to be uninstalled once). A store version needs its
