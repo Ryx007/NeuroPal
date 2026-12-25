@@ -344,7 +344,9 @@ final class ReaderSession: Identifiable {
             listensWhenOpen = false
             listen()
         }
-        offersRecap = !place.moved && ReadingPlace.offersRecap(lastReadAt: lastRead.map(ReadingStamp.string), now: now, fraction: fraction)
+        // (the server needs 300 words to have something to tell)
+        offersRecap = !place.moved && (book?.timeline.offset(of: place.position) ?? 0) >= 300
+            && ReadingPlace.offersRecap(lastReadAt: lastRead.map(ReadingStamp.string), now: now, fraction: fraction)
         marksSaver.soon()
         if let document, cover == nil {
             Task {

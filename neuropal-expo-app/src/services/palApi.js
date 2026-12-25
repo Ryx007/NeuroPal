@@ -13,7 +13,8 @@
 
 import { getApiStatus, recheckApi, apiConfigured } from "../store/ApiLink";
 import { apiClient, describeNetworkError, USE_MOCK } from "./network";
-import { CRISIS_REPLY, TASK_MAX_CHARS, cleanSteps, localBreakdown, looksLikeCrisis } from "./palAssistant";
+import { CRISIS_REPLY, looksLikeCrisis } from "./crisis";
+import { TASK_MAX_CHARS, cleanSteps, localBreakdown } from "./palAssistant";
 
 // LLM round-trips: the cloud model answers in seconds, a local model can take
 // much longer — the sheet offers the offline answer while it waits.
@@ -22,7 +23,7 @@ const AI_TIMEOUT_MS = 60000;
 function unreachable() {
   if (USE_MOCK) return "mock";
   if (!apiConfigured) return "offline";
-  const state = getApiStatus().state;
+  const { state } = getApiStatus();
   if (state === "down" || state === "unconfigured") {
     recheckApi(); // maybe it's back: the next try can use it
     return "offline";

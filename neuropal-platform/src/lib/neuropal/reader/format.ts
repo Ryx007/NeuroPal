@@ -1,6 +1,6 @@
 // Plain-words formatting shared by the Library, Reader and Ask.
 import { ApiError, errorText } from "../client";
-import type { NPDocument } from "../types";
+import type { Citation, NPDocument } from "../types";
 
 export const TYPE_LABELS: Record<string, string> = {
   pdf: "PDF",
@@ -88,6 +88,11 @@ export function failureWords(doc: Pick<NPDocument, "ingestError" | "type"> & { i
     summary = "Processing didn’t finish.";
   }
   return { summary, detail: raw && !plain && raw !== summary ? raw : null };
+}
+
+/** A source of an answer: "p. 4, 2 Setup" */
+export function citeLabel(c: Citation, n: number): string {
+  return [typeof c.page === "number" ? `p. ${c.page}` : `Source ${n}`, c.sectionHeading ?? ""].filter(Boolean).join(", ");
 }
 
 /** Words for an error from an AI route (Ask). */

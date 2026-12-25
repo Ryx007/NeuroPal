@@ -102,6 +102,7 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `POST /api/auth/login` | `{email,password}` | `{token, user}`; 401 wrong; 429 `{error, retryAfterSec}` + Retry-After |
 | `POST /api/auth/logout-all` | — | ends every session of the account (tokenVersion++) |
 | `POST /api/auth/password` | `{currentPassword,newPassword}` | `{token}` — and every other session ends |
+| `POST /api/auth/delete-account` | `{password}` | 2026-12-24: `{deleted:true}` — every session ends at once, then documents, files, vectors, questions, notes, the day and the account go for good (`purgeAccount`; what fails is tried again daily). 403 wrong password (never 401: the apps read that as signed out), 400 in LOCAL_MODE |
 | `POST /api/documents/upload` | multipart field `file` (+`title`,`subtitle`) | 201 Document (status `pending`; ingest is fire-and-forget) |
 | `GET /api/documents` | `?type=&status=&q=` all optional (P4; `status=processing` = the 4 in-flight states; `q` = escaped title/subtitle substring; bad values → 400) | Document[] (newest first, soft-deleted excluded) — each doc carries `readingProgress` 0..1 + `lastReadAt` joined from ReadingSession (real reading state; `progress` remains INGEST progress) |
 | `GET /api/documents/:id` | — | Document — poll this or the list for `status`/`progress` |

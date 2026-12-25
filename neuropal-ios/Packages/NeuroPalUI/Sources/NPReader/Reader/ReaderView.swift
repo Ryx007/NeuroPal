@@ -161,7 +161,7 @@ struct ReaderView: View {
             }
             .animation(motion, value: bars)
 
-            SelectionLayer(session: session, look: look, top: safe.top)
+            SelectionLayer(session: session, look: look, safe: safe)
             if let size = session.pinchedSize {
                 Text("\(Int(size))")
                     .font(theme.font(.displaySemi, size: 34, relativeTo: .largeTitle))
@@ -231,14 +231,16 @@ extension ReaderSession {
         case "goBack": goBack()
         case "listen": listen()
         case "bookmark": toggleBookmark()
-        case "select":
-            guard let view, let book else { return }
-            let at = book.screen(view.lowerBound + 24)
-            selection = .init(chapter: at.chapter, start: at.word, end: at.word + 9, text: "", box: PageBox(left: 40, top: 300, right: 330, bottom: 360), done: true)
-        case "mark":
-            for _ in 0..<40 where marks.live.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
-            if let m = marks.live.first(where: { !$0.note.isEmpty }) { openMark = OpenMark(id: m.id, box: PageBox(left: 40, top: 300, right: 330, bottom: 360)) }
-        default: break
+        case "yellow", "green", "blue", "pink": highlightSelection(HighlightColour(rawValue: step)!)
+        default:
+            #if DEBUG
+            // "tap:180,300", "hold:60,300,200,330": a finger on the page, at points of the screen.
+            let parts = step.split(separator: ":")
+            let numbers = parts.last?.split(separator: ",").compactMap { Double($0) } ?? []
+            if parts.count == 2, numbers.count >= 2 { await page.touch(numbers, hold: parts[0] == "hold") }
+            #else
+            break
+            #endif
         }
     }
 }

@@ -17,8 +17,8 @@
 33-skim          | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow skim
 34-contents      | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPDoc 64f0c0ffee00000000000007 -NPReaderShow contents
 35-notes         | iphone      | light | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow notes -NPSkin classic -NPClassicTheme light
-36-select        | iphone,ipad | light | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow select -NPSkin classic -NPClassicTheme light
-37-mark          | iphone      | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow mark
+36-select        | iphone,ipad | light | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,330,300,356" -NPSkin classic -NPClassicTheme light
+37-mark          | iphone      | dark  | large | 7 | -NPMock 1 -NPScreen reader -NPReaderShow "hold:60,330,300,356 green tap:120,332"
 38-display       | iphone,ipad | dark  | large | 5 | -NPMock 1 -NPScreen reader -NPReaderShow display
 39-listening     | iphone,ipad | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1
 40-voice         | iphone      | dark  | large | 6 | -NPMock 1 -NPScreen reader -NPReadAloud 1 -NPReaderShow voice

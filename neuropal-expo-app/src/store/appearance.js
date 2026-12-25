@@ -4,7 +4,6 @@ import { normalizeAppearance } from "../theme/tokens";
 import { applyLookState } from "./slices/lookSlice";
 import { setAccent, setTheme } from "./slices/uiSlice";
 
-export const selectLook = (state) => state.look;
 
 // The shared appearance object (docs/PLATFORM-PLAN.md §3.2): Classic's
 // theme/accent from uiSlice + everything v2 from lookSlice. Memoised so

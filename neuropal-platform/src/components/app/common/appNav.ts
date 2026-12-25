@@ -1,6 +1,5 @@
 "use client";
-// Where the person was in the app before this page (for the calming steps'
-// "I'm OK for now": back to that page, or Home after a fresh load).
+// The app's addresses, and the few signals its parts send each other.
 let current: string | null = null;
 let previous: string | null = null;
 
@@ -16,7 +15,7 @@ export function previousAppPath(): string | null {
   return previous;
 }
 
-/** The app's routes (trailing slash: the static export serves folders). */
+/** Trailing slash: the static export serves folders. */
 export const ROUTES = {
   home: "/app/",
   library: "/app/library/",
@@ -26,15 +25,15 @@ export const ROUTES = {
   read: "/app/read/",
 } as const;
 
-/** The reader for one document. */
-export const readerHref = (id: string) => `/app/read/?doc=${encodeURIComponent(id)}`;
+/** The reader for one document; with `open`, straight into Ask or reading aloud. */
+export const readerHref = (id: string, open?: "ask" | "listen") => `${ROUTES.read}?doc=${encodeURIComponent(id)}${open ? `&${open}=1` : ""}`;
+
+/** Open the calming steps over whatever is on the screen. The shell shows them from code that is already here: no connection needed. */
+export const CALM_EVENT = "np:calm";
+export const openCalm = () => window.dispatchEvent(new Event(CALM_EVENT));
+
+/** "g then h" is the shell's: until this moment the next letter isn't the reader's (performance.now()). */
+export const goChord = { until: 0 };
 
 /** Ask the shell to open the keyboard shortcuts list (window event). */
 export const SHORTCUTS_EVENT = "np:shortcuts";
-
-/**
- * CSS custom property on <html>: the narrow-screen bottom bar's height in px
- * ("0px" when the sidebar shows instead). The shell keeps it current; use
- * `bottom: var(--np-app-bottom-bar, 0px)` for anything docked to the bottom.
- */
-export const BOTTOM_BAR_VAR = "--np-app-bottom-bar";

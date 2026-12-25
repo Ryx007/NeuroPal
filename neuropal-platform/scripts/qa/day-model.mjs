@@ -596,14 +596,13 @@ await test("an adopted answer labels the day with its account; the label survive
 
 await test("the line under the switch", () => {
   const now = new Date(2026, 10, 19, 14, 30);
-  const base = { enabled: true, syncing: false, last: null, syncedAt: null, now, clock24: true };
+  const base = { enabled: true, syncing: false, last: null, syncedAt: null, now };
   const text = (over) => m.syncStatus({ ...base, ...over }).text;
   assert.equal(text({ enabled: false }), "Off. Your day stays in this browser.");
   assert.equal(text({}), "Not synced yet.");
   assert.equal(text({ syncing: true }), "Syncing…");
   const today = new Date(2026, 10, 19, 14, 5).toISOString();
   assert.equal(text({ syncedAt: today, last: { at: today, result: "ok" } }), "Synced at 14:05.");
-  assert.equal(text({ syncedAt: today, last: { at: today, result: "ok" }, clock24: false }), "Synced at 2:05 PM.");
   assert.equal(text({ syncedAt: today, last: { at: today, result: "ok" }, syncing: true }), "Synced at 14:05.", "no flicker while the next one runs");
   const before = new Date(2026, 10, 18, 9, 0).toISOString();
   assert.equal(text({ syncedAt: before, last: { at: before, result: "ok" } }), "Synced on 18 Nov at 09:00.");

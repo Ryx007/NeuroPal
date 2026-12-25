@@ -1,6 +1,5 @@
-// Account: /api/auth/* (docs/BRAIN.md §4). The site's sign-in page uses
-// `login` in lib/api.ts; the app signs in here, through `request`, so rate
-// limits arrive with their seconds (ApiError.retryAfter).
+// Account: /api/auth/* (docs/BRAIN.md §4). Rate limits arrive with their
+// seconds (ApiError.retryAfter).
 import { ApiError, currentSession, request } from "./client";
 import type { AuthConfig } from "./types";
 import { updateSession, type PublicUser } from "@/lib/api";

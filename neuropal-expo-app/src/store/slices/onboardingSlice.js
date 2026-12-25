@@ -1,32 +1,11 @@
 import { createSlice } from "@reduxjs/toolkit";
 
-const initialState = {
-  conditions: [],
-  energyPattern: undefined,
-  primaryUse: undefined,
-  completed: false,
-};
-
 const onboardingSlice = createSlice({
   name: "onboarding",
-  initialState,
+  initialState: { completed: false },
   reducers: {
     hydrateOnboarding(state, action) {
-      Object.assign(state, action.payload);
-    },
-    toggleCondition(state, action) {
-      const id = action.payload;
-      if (state.conditions.includes(id)) {
-        state.conditions = state.conditions.filter((entry) => entry !== id);
-      } else {
-        state.conditions.push(id);
-      }
-    },
-    setEnergyPattern(state, action) {
-      state.energyPattern = action.payload;
-    },
-    setPrimaryUse(state, action) {
-      state.primaryUse = action.payload;
+      state.completed = Boolean(action.payload?.completed);
     },
     completeOnboarding(state) {
       state.completed = true;
@@ -34,12 +13,6 @@ const onboardingSlice = createSlice({
   },
 });
 
-export const {
-  completeOnboarding,
-  hydrateOnboarding,
-  setEnergyPattern,
-  setPrimaryUse,
-  toggleCondition,
-} = onboardingSlice.actions;
+export const { completeOnboarding, hydrateOnboarding } = onboardingSlice.actions;
 
 export default onboardingSlice.reducer;

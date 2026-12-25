@@ -1,7 +1,9 @@
+"use client";
 // People to call, now. Shown on the calming steps and wherever Pal answers a
 // message that sounds like a crisis. No network: plain tel: links.
 import { useId } from "react";
-import { PhoneIcon } from "./icons";
+import { openCalm } from "./appNav";
+import { LeafIcon, PhoneIcon } from "./icons";
 import styles from "./common.module.css";
 
 export function HelpLines({ level = 2, title = "Talk to someone now", className }: { level?: 2 | 3; title?: string; className?: string }) {
@@ -35,5 +37,25 @@ export function HelpLines({ level = 2, title = "Talk to someone now", className 
         </li>
       </ul>
     </section>
+  );
+}
+
+/** One quiet line where something sounded like it was about the person: the steps, and someone to call. */
+export function CalmLine() {
+  return (
+    <p className={styles.calmLine}>
+      <button type="button" className={styles.calmButton} onClick={openCalm}>
+        <LeafIcon />
+        Calming steps
+      </button>
+      <a className="np-btn np-btn--ghost" href="tel:112">
+        <PhoneIcon />
+        Call 112
+      </a>
+      <a className="np-btn np-btn--ghost" href="tel:+390223272327">
+        <PhoneIcon />
+        Telefono Amico
+      </a>
+    </p>
   );
 }

@@ -1,257 +1,191 @@
-/* The app frame. Wide: sidebar + content. Narrow (< 840 px): content, then
-   a bottom bar. Skins come from the design-system variables. The sidebar
-   grows with the text size (up to a third of the window); when the text is
-   large for its width, the shortcut hints step aside and labels wrap. */
+/* The app frame. By the window: under 700 px a bar at the bottom, from 700 an
+   80 px rail with words under the icons, from 1100 a 224 px sidebar. */
 .shell {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: clamp(252px, 15.75rem, 32vw) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
+  background: var(--np-surface);
   color: var(--np-on-surface);
 }
 
-/* ---------------------------------------------------------------- sidebar -- */
-.sidebar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+.content {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 1.25rem;
-  height: 100dvh;
-  padding: 1.125rem 0.875rem 1rem;
-  overflow-y: auto;
-  border-right: var(--header-border);
-  background: var(--panel-bg);
-  -webkit-backdrop-filter: var(--panel-blur);
-  backdrop-filter: var(--panel-blur);
-  container: appside / inline-size;
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.625rem;
   min-width: 0;
-  min-height: 44px;
-  padding: 0 0.5rem;
-  color: var(--np-on-surface);
-  text-decoration: none;
 }
 
-.brand:hover {
-  color: var(--np-on-surface);
+.main {
+  width: 100%;
+  max-width: 1264px;
+  margin: 0 auto;
+  padding: 1.5rem 20px 2.5rem;
 }
 
-.brandText {
-  font-family: var(--font-display);
-  font-weight: var(--display-weight);
-  font-variation-settings: "wdth" var(--wordmark-wdth);
-  font-size: 1.25rem;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
+/* ---- the bar ---- */
+.nav {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  order: 2;
+  padding: 0.25rem max(0.25rem, env(safe-area-inset-right)) calc(0.25rem + env(safe-area-inset-bottom)) max(0.25rem, env(safe-area-inset-left));
+  border-top: 1px solid var(--np-line);
+  /* Solid: words never show through it. */
+  background: var(--panel-solid);
 }
 
-.navList {
+.nav > ul {
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.navLink,
-.calmLink {
+.nav li {
+  flex: 1;
+  min-width: 0;
+}
+
+.brand {
+  display: none;
+}
+
+.navLink {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
-  min-height: 46px;
-  padding: 0 0.75rem;
-  border: 1.5px solid transparent;
-  border-radius: var(--np-radius-control);
-  color: var(--np-on-surface);
-  font-weight: 700;
+  justify-content: center;
+  gap: 0.125rem;
+  min-height: 56px;
+  padding: 0.25rem 0.125rem;
+  border-radius: var(--radius-box);
+  color: var(--np-on-surface-variant);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
   text-decoration: none;
 }
 
+.navLink > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .navLink :global(.np-icon) {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 24px;
+  height: 24px;
 }
 
 .navLink:hover {
   color: var(--np-on-surface);
-  border-color: var(--np-control);
+  background: color-mix(in srgb, var(--np-on-surface) 7%, transparent);
 }
 
-.navLink[aria-current="page"],
-.navLink[aria-current="page"]:hover {
-  background: var(--np-accent-fill);
-  color: var(--np-accent-ink);
-  border-color: var(--pressed-border);
+.navLink[aria-current="page"] {
+  background: var(--np-selected);
+  color: var(--np-selected-ink);
 }
 
-.navText {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
+.calmItem :global(.np-icon) {
+  color: var(--np-calm);
 }
 
-.hint {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 0.2rem;
-}
-
-/* Large text in a sidebar that can't widen enough: the hints go (the "?"
-   list still has them) so the labels keep the room. Measured against the
-   sidebar's content box: the widest row needs about 12.8em with its hint,
-   and the content box is about 13.1em whenever the sidebar can grow with
-   the text. */
-@container appside (max-width: 12.9em) {
-  .hint,
-  .keysButton > svg,
-  .keysButton > kbd {
-    display: none;
+@media (max-height: 479px) and (max-width: 699px) {
+  .navLink {
+    flex-direction: row;
+    gap: 0.375rem;
+    min-height: 48px;
   }
 }
 
-/* The calming steps: set apart below the pages, always the same place. */
-.calmItem {
-  margin-top: 0.75rem;
-  padding-top: 0.875rem;
-  border-top: var(--rule);
+/* ---- the rail ---- */
+@media (min-width: 700px) {
+  .shell {
+    flex-direction: row;
+  }
+
+  .main {
+    padding: 2rem 32px 3rem;
+  }
+
+  .nav {
+    top: 0;
+    bottom: auto;
+    order: 0;
+    flex-shrink: 0;
+    align-self: flex-start;
+    width: calc(80px + env(safe-area-inset-left));
+    min-width: 5.25rem;
+    height: 100dvh;
+    padding: 0.75rem 0.375rem 0.75rem calc(0.375rem + env(safe-area-inset-left));
+    overflow-y: auto;
+    border-top: 0;
+    border-right: 1px solid var(--np-line);
+  }
+
+  .nav > ul {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .nav li {
+    flex: none;
+  }
+
+  .navLink {
+    min-height: 60px;
+  }
 }
 
-.calmLink {
-  min-height: 52px;
-  padding-left: 0.5rem;
-  border: var(--ctl-border);
-  background: color-mix(in srgb, var(--np-secondary) 10%, var(--panel-solid));
+/* ---- the sidebar ---- */
+@media (min-width: 1100px) {
+  .nav {
+    width: max(224px, 14rem);
+    padding: 1.25rem 0.75rem;
+  }
+
+  .brand {
+    display: block;
+    margin-bottom: 1.25rem;
+    padding: 0 0.75rem;
+    color: var(--np-on-surface);
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    font-variation-settings: "wdth" var(--title-wdth);
+    font-weight: var(--title-weight);
+    text-decoration: none;
+  }
+
+  .brand:hover {
+    color: var(--np-on-surface);
+  }
+
+  .navLink {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    min-height: 48px;
+    padding: 0.25rem 0.75rem;
+    font-size: 1rem;
+    text-align: start;
+  }
 }
 
-.calmLink:hover {
-  color: var(--np-on-surface);
-  background: color-mix(in srgb, var(--np-secondary) 18%, var(--panel-solid));
-}
-
-.calmLink[aria-current="page"] {
-  border-color: var(--np-on-surface);
-}
-
-.calmIcon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1.5px solid var(--pressed-border);
-  border-radius: 50%;
-  background: var(--np-secondary);
-  color: var(--np-surface-lowest);
-}
-
-.calmIcon :global(.np-icon) {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-
-.sideFoot {
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-  margin-top: auto;
-}
-
-.account {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 56px;
-  padding: 0.5rem 0.625rem;
-  border: var(--rule);
-  border-radius: var(--radius-box);
-  background: color-mix(in srgb, var(--panel-solid) 70%, transparent);
-  color: var(--np-on-surface);
-  text-decoration: none;
-}
-
-.account:hover {
-  color: var(--np-on-surface);
-  border-color: var(--np-control);
-}
-
-.avatar {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 1.5px solid var(--pressed-border);
-  border-radius: 50%;
-  background: var(--np-accent-fill);
-  color: var(--np-accent-ink);
-  font-family: var(--font-display);
-  font-weight: 800;
-}
-
-.accountText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.accountName {
-  font-weight: 700;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.accountMeta {
-  color: var(--np-on-surface-variant);
-  font-family: var(--font-label);
-  font-size: 0.75rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.keysButton {
-  justify-content: flex-start;
-  gap: 0.625rem;
+/* ---- one quiet line ---- */
+.notices {
   width: 100%;
-  font-size: 0.875rem;
-  text-align: start;
-  overflow-wrap: anywhere;
+  max-width: 1264px;
+  margin: 0 auto;
 }
 
-.keysButton > :last-child {
-  margin-left: auto;
-}
-
-/* ---------------------------------------------------------------- content -- */
-.content {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-/* A flexible column: each page sets its own measure (the reader may use
-   the full width and its own side panel). */
-.main {
-  flex: 1 0 auto;
-  width: 100%;
-  min-width: 0;
-  padding: clamp(1rem, 1rem + 1.5vw, 2.25rem) clamp(1rem, 0.5rem + 2.5vw, 3rem) 3.5rem;
-}
-
-.noticeSlot:empty {
-  display: none;
+.shell[data-alone] .notices {
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  bottom: calc(5rem + env(safe-area-inset-bottom));
+  left: 0;
+  max-width: 34rem;
 }
 
 .notice {
@@ -259,195 +193,82 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.875rem;
-  margin: 0.75rem clamp(1rem, 0.5rem + 2.5vw, 3rem) 0;
-  padding: 0.5rem 0.625rem 0.5rem 0.875rem;
-  border: var(--rule);
-  border-left: 6px solid var(--np-warn);
+  margin: 0.75rem 20px 0;
+  padding: 0.375rem 0.375rem 0.375rem 1rem;
+  border: 1px solid var(--np-line);
   border-radius: var(--radius-box);
   background: var(--panel-solid);
   font-size: 0.9375rem;
-  line-height: 1.45;
 }
 
 .notice > p {
-  flex: 1 1 18rem;
+  flex: 1 1 14rem;
+  padding: 0.5rem 0;
 }
 
-/* Another account signed in in another tab: one calm panel, nothing personal. */
+@media (min-width: 700px) {
+  .notice {
+    margin-inline: 32px;
+  }
+}
+
 .elsewhere {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  max-width: 40rem;
-  margin: clamp(0.5rem, 4vh, 3rem) auto 0;
-  padding: clamp(1.25rem, 1rem + 1.5vw, 2rem);
-  line-height: 1.55;
+  max-width: 38rem;
+  margin: 4vh auto 0;
 }
 
-.elsewhereTitle {
-  font-size: clamp(1.75rem, 1.4rem + 1.4vw, 2.5rem);
-  line-height: 1.05;
-}
-
+/* ---- keys ---- */
 .goHint {
   position: fixed;
+  z-index: 40;
   right: 1rem;
   bottom: 1rem;
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-  max-width: calc(100vw - 2rem);
-  padding: 0.5rem 0.75rem;
-  border: var(--panel-border);
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--np-line);
   border-radius: var(--radius-box);
   background: var(--panel-solid);
-  box-shadow: var(--panel-shadow);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
 }
 
-/* ---------------------------------------------------------- shortcuts list -- */
-.dialogTitle {
-  padding-right: 3rem;
-  font-size: 1.75rem;
-  line-height: 1.05;
+@media (hover: none) {
+  .goHint {
+    display: none;
+  }
 }
 
 .keysToggle {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.375rem 0.25rem 0.375rem 0.875rem;
-  border: var(--rule);
-  border-radius: var(--radius-box);
-}
-
-.keysToggleLabel {
-  font-weight: 700;
+  gap: 1rem;
+  font-weight: 600;
 }
 
 .keysTable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9375rem;
-  /* Both lists line up: the same column split. */
   table-layout: fixed;
 }
 
-.keysTable th:first-child {
-  width: 46%;
-}
-
-.keysCaption {
-  padding: 0.25rem 0 0.5rem;
-  font-weight: 700;
-  text-align: left;
-}
-
-.keysTable th {
-  padding: 0 0 0.375rem;
-  color: var(--label-color);
-  font-family: var(--font-label);
-  font-size: 0.75rem;
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-ls);
-  text-align: left;
-  text-transform: uppercase;
+.keysTable caption {
+  padding-bottom: 0.25rem;
+  font-weight: 600;
+  text-align: start;
 }
 
 .keysTable td {
   padding: 0.5rem 0.75rem 0.5rem 0;
-  border-top: var(--rule);
-  vertical-align: middle;
+  border-top: 1px solid var(--np-outline-variant);
+  overflow-wrap: break-word;
 }
 
-/* A chord ("Shift + ↑") never splits across lines; "or" / "then" may. */
+.keysTable td:first-child {
+  width: 46%;
+}
+
 .chord {
   white-space: nowrap;
-}
-
-.then {
-  color: var(--np-on-surface-variant);
-  font-size: 0.8125rem;
-}
-
-/* ------------------------------------------------------------ narrow screens -- */
-@media (max-width: 839px) {
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-
-  .sidebar {
-    order: 2;
-    position: sticky;
-    top: auto;
-    bottom: 0;
-    height: auto;
-    flex-direction: row;
-    gap: 0;
-    padding: 0.375rem 0.375rem calc(0.375rem + env(safe-area-inset-bottom));
-    overflow: visible;
-    border-right: 0;
-    border-top: var(--header-border);
-    /* Solid on phones: page text must never show through the bar. */
-    background: var(--panel-solid);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  .brand,
-  .sideFoot,
-  .hint {
-    display: none;
-  }
-
-  .navList {
-    display: grid;
-    flex: 1;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.25rem;
-  }
-
-  .navLink,
-  .calmLink {
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.125rem;
-    min-height: 56px;
-    padding: 0.25rem 0.125rem;
-    font-size: 0.75rem;
-    line-height: 1.15;
-    text-align: center;
-  }
-
-  .navText {
-    flex: 0 0 auto;
-  }
-
-  .calmItem {
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .calmLink {
-    padding-left: 0.125rem;
-  }
-
-  .calmIcon {
-    width: 26px;
-    height: 26px;
-  }
-
-  .main {
-    padding-bottom: 2rem;
-  }
-
-  .goHint {
-    display: none;
-  }
 }

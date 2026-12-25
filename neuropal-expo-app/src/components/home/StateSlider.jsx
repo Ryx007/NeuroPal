@@ -1,21 +1,17 @@
-import { MaterialIcons } from "@expo/vector-icons";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
-import Svg, { Circle, Defs, Pattern, RadialGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { announce } from "../../services/announce";
 import { usePalette, useTheme } from "../../theme/ThemeProvider";
 import { hapticCommit, hapticTick } from "../motion/haptics";
-import { useHomeMotion } from "../motion/motion";
-import { withAlpha } from "../primitives";
 import { StateGlyph } from "./StateGlyph";
 import { LEVEL_STEP, REGION_EDGES, STATE_REGIONS, clamp01, levelFor, regionOf, stateTint, toValue } from "./stateScale";
 
-// "How are you feeling right now?" as a real slider. One 0–100 track in
-// three equal regions (okay / a bit off / overwhelmed). Drag the knob or tap
+// "How are you right now?" as a slider: one 0–100 track in three equal
+// regions (okay / a bit off / overwhelmed). Drag the knob or tap
 // anywhere on the track; when you let go, the region the knob rests in
 // becomes your state (the same setNervousState the buttons dispatch) and the
 // exact level is saved too. Screen readers adjust it in steps of 5 and the
@@ -25,15 +21,23 @@ import { LEVEL_STEP, REGION_EDGES, STATE_REGIONS, clamp01, levelFor, regionOf, s
 // onCommit(state, level, { viaSteps }) says how the change was made; Home
 // opens the calming steps only for a drag or tap. The knob runs on the UI
 // thread (gesture-handler Pan/Tap + Reanimated), so dragging stays smooth
-// even when JS is busy. Classic and Signal share the behaviour and differ
-// only in look.
+// even when JS is busy.
 
-const KNOB = 30;
+// How the knob moves at each motion level: a spring, a glide, or not at all, and
+// how much it grows under the finger.
+const spring = (bounce) => ({ damping: 18 / bounce, stiffness: 240, mass: 0.7 });
+const MOVES = {
+  Still: { on: false, settle: null, glide: 0, lift: 1 },
+  Calm: { on: true, settle: null, glide: 380, lift: 1 },
+  Lively: { on: true, settle: spring(1), glide: 0, lift: 1.12 },
+  Wild: { on: true, settle: spring(1.7), glide: 0, lift: 1.15 },
+};
+
+const KNOB = 32;
 const INSET = KNOB / 2; // the track starts and ends under the knob's centre
-const LANE = 26; // value bubble above the track
-const TRACK = 44; // touch height of the track row (≥ 44)
-const HEIGHT = LANE + TRACK;
-const LINE_Y = LANE + TRACK / 2; // centre line of the track
+const HEIGHT = 48;
+const LINE_Y = HEIGHT / 2; // centre line of the track
+const BUBBLE_TOP = -26; // the value, above the finger while it moves
 const EDGES = [0, REGION_EDGES[0], REGION_EDGES[1], 1];
 // "activate" = a screen-reader double tap. Without it TalkBack taps the
 // track's centre, which saved "Bit off · 50".
@@ -52,7 +56,7 @@ function svgId(raw, prefix) {
 // One region's stretch of the track. Brightest while the knob is in it. The
 // fade only starts when the active region actually changes (a timing set
 // inside the style itself would restart on every drag frame and lag).
-function Band({ index, left, width, top, height, radius, color, pos, engaged, instant, children }) {
+function Band({ index, left, width, top, height, radius, color, pos, engaged, instant }) {
   const opacity = useSharedValue(DIM);
   useAnimatedReaction(
     () => (engaged.get() > 0.5 && regionOf(pos.get()) === index ? 1 : DIM),
@@ -66,59 +70,12 @@ function Band({ index, left, width, top, height, radius, color, pos, engaged, in
   return (
     <Animated.View
       pointerEvents="none"
-      style={[{ position: "absolute", left, top, width, height, borderRadius: radius, backgroundColor: color, overflow: "hidden" }, style]}
-    >
-      {children}
-    </Animated.View>
+      style={[{ position: "absolute", left, top, width, height, borderRadius: radius, backgroundColor: color }, style]}
+    />
   );
 }
 
-// Signal's warning language: hazard stripes + a word, never red alone.
-function Hazard({ width, height }) {
-  const palette = usePalette();
-  const pid = svgId(useId(), "hz");
-  return (
-    <Svg width={width} height={height}>
-      <Defs>
-        <Pattern id={pid} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <Rect x={0} y={0} width={2.5} height={6} fill={palette.shadowColor} fillOpacity={0.6} />
-        </Pattern>
-      </Defs>
-      <Rect x={0} y={0} width={width} height={height} fill={`url(#${pid})`} />
-    </Svg>
-  );
-}
-
-// A small cousin of the S-Today dial: gradient body, hard shadow, region glyph.
-function SignalKnobFace({ region, tint }) {
-  const palette = usePalette();
-  const gid = svgId(useId(), "skn");
-  const sh = Math.min(3, Math.max(2, palette.shape.shadow));
-  const c = KNOB / 2;
-  return (
-    <>
-      <Svg width={KNOB + sh} height={KNOB + sh} style={{ position: "absolute", left: 0, top: 0 }}>
-        <Defs>
-          <RadialGradient id={gid} cx="38%" cy="32%" r="75%">
-            <Stop offset="0" stopColor={palette.surfaceHighest} />
-            <Stop offset="1" stopColor={palette.surfaceLowest} />
-          </RadialGradient>
-        </Defs>
-        <Circle cx={c + sh} cy={c + sh} r={c - 1} fill={palette.shadowColor} />
-        <Circle cx={c} cy={c} r={c - 1.5} fill={`url(#${gid})`} stroke={region ? tint : palette.control} strokeWidth={2} />
-      </Svg>
-      <View style={{ width: KNOB, height: KNOB, alignItems: "center", justifyContent: "center" }}>
-        {region ? (
-          <StateGlyph shape={region.shape} color={tint} size={11} />
-        ) : (
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.onSurfaceVariant }} />
-        )}
-      </View>
-    </>
-  );
-}
-
-function ClassicKnobFace({ region, tint }) {
+function Knob({ region, tint }) {
   const palette = usePalette();
   return (
     <View
@@ -126,156 +83,32 @@ function ClassicKnobFace({ region, tint }) {
         width: KNOB,
         height: KNOB,
         borderRadius: KNOB / 2,
-        backgroundColor: palette.surfaceHighest,
-        borderWidth: 2.5,
-        borderColor: region ? tint : palette.outline,
         alignItems: "center",
         justifyContent: "center",
-        shadowColor: region ? tint : "#000000",
-        shadowOpacity: 0.35,
-        shadowRadius: 8,
-        shadowOffset: { width: 0, height: 2 },
-        elevation: 3,
+        borderWidth: 2.5,
+        borderColor: region ? tint : palette.control,
+        backgroundColor: palette.surfaceHighest,
       }}
     >
-      {region ? (
-        <MaterialIcons name={region.icon} size={18} color={tint} />
-      ) : (
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.onSurfaceVariant }} />
-      )}
+      {region ? <StateGlyph shape={region.shape} color={tint} size={12} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.onSurfaceVariant }} />}
     </View>
   );
 }
 
-function Bubble({ region, tint, text, dragging, isSignal }) {
-  const palette = usePalette();
-  if (isSignal) {
-    const r = Math.min(4, Math.round(palette.shape.radiusControl * 0.4));
-    const sh = palette.shape.shadow > 0 ? 2 : 0;
-    return (
-      <View>
-        {sh ? <View style={{ position: "absolute", top: sh, left: sh, right: -sh, bottom: -sh, borderRadius: r, backgroundColor: palette.shadowColor }} /> : null}
-        <View
-          style={{
-            height: 22,
-            paddingHorizontal: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            borderRadius: r,
-            borderWidth: 1.5,
-            borderColor: dragging && region ? tint : palette.control,
-            backgroundColor: palette.surfaceContainer,
-          }}
-        >
-          {region ? <StateGlyph shape={region.shape} color={tint} size={9} /> : null}
-          <Text
-            numberOfLines={1}
-            style={{ marginLeft: region ? 6 : 0, color: palette.onSurface, fontFamily: palette.fonts.label, fontSize: 11, letterSpacing: 1, textTransform: "uppercase" }}
-          >
-            {text}
-          </Text>
-        </View>
-      </View>
-    );
-  }
-  return (
-    <View
-      style={{
-        height: 22,
-        paddingHorizontal: 9,
-        flexDirection: "row",
-        alignItems: "center",
-        borderRadius: 11,
-        backgroundColor: palette.surfaceHigh,
-        borderWidth: 1,
-        borderColor: dragging && region ? withAlpha(tint, 0.7) : withAlpha(palette.outlineVariant, 0.5),
-      }}
-    >
-      {region ? <MaterialIcons name={region.icon} size={13} color={tint} /> : null}
-      <Text numberOfLines={1} style={{ marginLeft: region ? 5 : 0, color: palette.onSurface, fontFamily: palette.fonts.bodySemi, fontSize: 12 }}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-// Words + glyphs under each region (large tiles). Decorative for screen
-// readers: the slider's own value already says the region.
-function Legend({ active, isSignal }) {
-  const palette = usePalette();
-  return (
-    <View
-      aria-hidden
-      importantForAccessibility="no-hide-descendants"
-      accessibilityElementsHidden
-      style={{ flexDirection: "row", paddingHorizontal: INSET, marginTop: 2 }}
-    >
-      {STATE_REGIONS.map((r, i) => {
-        const tint = stateTint(palette, r.id);
-        const on = active === i;
-        return (
-          <View key={r.id} style={{ flex: EDGES[i + 1] - EDGES[i], flexDirection: "row", alignItems: "center", justifyContent: "center" }}>
-            {isSignal ? <StateGlyph shape={r.shape} color={tint} size={9} /> : <MaterialIcons name={r.icon} size={14} color={tint} />}
-            <Text
-              numberOfLines={1}
-              style={
-                isSignal
-                  ? { marginLeft: 5, color: on ? palette.onSurface : palette.onSurfaceVariant, fontFamily: palette.fonts.label, fontSize: 10.5, letterSpacing: 1, textTransform: "uppercase" }
-                  : { marginLeft: 4, color: on ? palette.onSurface : palette.onSurfaceVariant, fontFamily: palette.fonts.bodyMedium, fontSize: 12 }
-              }
-            >
-              {r.word}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-// Signal's tick ruler under the knob (same vocabulary as the anchor ruler).
-function Ticks({ span }) {
-  const palette = usePalette();
-  const marks = [];
-  for (let k = 1; k < 30; k += 1) {
-    if (k === 10 || k === 20) continue; // the region edges get major ticks below
-    marks.push({ x: INSET + (k / 30) * span, major: false });
-  }
-  for (const e of EDGES) marks.push({ x: INSET + e * span, major: true });
-  return marks.map((m) => (
-    <View
-      key={`${m.major ? "M" : "m"}${m.x.toFixed(1)}`}
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        left: m.x - (m.major ? 1 : 0.75),
-        top: LINE_Y - 4 - (m.major ? 15 : 7),
-        width: m.major ? 2 : 1.5,
-        height: m.major ? 15 : 7,
-        backgroundColor: m.major ? palette.onSurfaceVariant : palette.outline,
-      }}
-    />
-  ));
-}
-
-// `label` is the slider's own name: the state buttons above it are already
-// "How are you feeling right now".
-export function StateSlider({ nervous, level, onCommit, legend = false, pos: sharedPos, engaged: sharedEngaged, label = "Fine-tune how you feel, 0 to 100", style }) {
+// `label` is the slider's own name: the words under it are buttons that say the
+// same (CheckIn.jsx).
+export function StateSlider({ nervous, level, onCommit, label = "How you are, from okay to overwhelmed", style }) {
   // The gesture worklets reach the latest handlers through a ref (see `api`
   // below), which React Compiler can't prove safe, so this one component
   // opts out of auto-memoisation; the gesture itself is memoised by hand.
   "use no memo";
   const palette = usePalette();
-  const { isSignal } = useTheme();
-  const motion = useHomeMotion();
+  const { motionLevel } = useTheme();
   const committed = levelFor(nervous, level); // null = no check-in yet
   const hintId = svgId(useId(), "slh");
 
-  // The tile may share pos/engaged with its dial (Signal); otherwise own them.
-  const ownPos = useSharedValue(committed ?? 0.5);
-  const ownEngaged = useSharedValue(committed == null ? 0 : 1);
-  const pos = sharedPos || ownPos;
-  const engaged = sharedEngaged || ownEngaged;
+  const pos = useSharedValue(committed ?? 0.5);
+  const engaged = useSharedValue(committed == null ? 0 : 1);
   const width = useSharedValue(0);
   const bubbleW = useSharedValue(0);
   const lift = useSharedValue(0);
@@ -292,10 +125,7 @@ export function StateSlider({ nervous, level, onCommit, legend = false, pos: sha
   const pending = useRef(null); // { lv, timer }: steps not saved yet
   const valueRef = useRef(committed == null ? null : toValue(committed));
 
-  const settle = motion.slider.settle;
-  const calm = motion.slider.calmSettle;
-  const liftTo = motion.slider.lift;
-  const animOn = motion.on;
+  const { on: animOn, settle, glide: calm, lift: liftTo } = MOVES[motionLevel] || MOVES.Lively;
 
   // Move the knob (keys, screen reader, buttons, store changes).
   const glide = (target) => {
@@ -497,8 +327,8 @@ export function StateSlider({ nervous, level, onCommit, legend = false, pos: sha
   const shown = live || stepped || (committed != null ? { v: toValue(committed), r: regionOf(committed) } : null);
   const region = shown ? STATE_REGIONS[shown.r] : null;
   const tint = region ? stateTint(palette, region.id) : palette.outline;
-  const bubbleText = region ? `${region.word} · ${shown.v}` : "Drag or tap to check in";
-  const a11yText = region ? `${region.word}, ${shown.v}` : "Not checked in yet";
+  const moving = live || stepped;
+  const a11yText = region ? `${region.word}, ${shown.v}` : "Not checked in today";
   const a11yNow = shown ? shown.v : 50;
 
   const onA11yAction = (e) => {
@@ -548,7 +378,7 @@ export function StateSlider({ nervous, level, onCommit, legend = false, pos: sha
 
   const span = Math.max(0, w - KNOB);
   const bandH = 8;
-  const gap = isSignal ? 2 : 3;
+  const gap = 3;
   const bandTop = LINE_Y - bandH / 2;
 
   return (
@@ -573,62 +403,27 @@ export function StateSlider({ nervous, level, onCommit, legend = false, pos: sha
           style={[{ height: HEIGHT }, Platform.OS === "web" ? { cursor: "pointer", outlineStyle: "none" } : null]}
         >
           {focusRing ? (
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                left: -6,
-                right: -6,
-                top: -2,
-                bottom: -2,
-                borderRadius: isSignal ? Math.max(4, Math.round(palette.shape.radiusControl * 0.6)) : 16,
-                borderWidth: 2,
-                borderColor: palette.accent,
-              }}
-            />
+            <View pointerEvents="none" style={{ position: "absolute", left: -4, right: -4, top: 0, bottom: 0, borderRadius: 16, borderWidth: 2, borderColor: palette.accentText }} />
           ) : null}
           {w > 0
             ? STATE_REGIONS.map((r, i) => {
                 const x0 = INSET + EDGES[i] * span + (i ? gap / 2 : 0);
                 const x1 = INSET + EDGES[i + 1] * span - (i < 2 ? gap / 2 : 0);
-                const bw = Math.max(0, x1 - x0);
-                return (
-                  <Band
-                    key={r.id}
-                    index={i}
-                    left={x0}
-                    width={bw}
-                    top={bandTop}
-                    height={bandH}
-                    radius={isSignal ? Math.min(2, palette.shape.radiusControl) : bandH / 2}
-                    color={stateTint(palette, r.id)}
-                    pos={pos}
-                    engaged={engaged}
-                    instant={!animOn}
-                  >
-                    {isSignal && r.id === "red" ? <Hazard width={bw} height={bandH} /> : null}
-                  </Band>
-                );
+                return <Band key={r.id} index={i} left={x0} width={Math.max(0, x1 - x0)} top={bandTop} height={bandH} radius={bandH / 2} color={stateTint(palette, r.id)} pos={pos} engaged={engaged} instant={!animOn} />;
               })
             : null}
           {/* 1 px rule under the track: its full extent stays ≥ 3:1 whatever the
               regions' fill (WCAG 1.4.11). */}
-          {w > 0 ? (
-            <View
-              pointerEvents="none"
-              style={{ position: "absolute", left: INSET, top: bandTop + bandH + 2, width: span, height: 1, backgroundColor: palette.outline }}
-            />
-          ) : null}
-          {isSignal && w > 0 ? <Ticks span={span} /> : null}
-          <Animated.View
-            pointerEvents="none"
-            onLayout={(e) => bubbleW.set(e.nativeEvent.layout.width)}
-            style={[{ position: "absolute", left: 0, top: 0 }, bubbleStyle]}
-          >
-            <Bubble region={region} tint={tint} text={bubbleText} dragging={Boolean(live)} isSignal={isSignal} />
+          {w > 0 ? <View pointerEvents="none" style={{ position: "absolute", left: INSET, top: bandTop + bandH + 3, width: span, height: 1, backgroundColor: palette.outline }} /> : null}
+          <Animated.View pointerEvents="none" onLayout={(e) => bubbleW.set(e.nativeEvent.layout.width)} style={[{ position: "absolute", left: 0, top: BUBBLE_TOP }, bubbleStyle]}>
+            {moving && region ? (
+              <Text numberOfLines={1} style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, overflow: "hidden", backgroundColor: palette.surfaceHighest, color: palette.onSurface, fontFamily: palette.fonts.bodySemi, fontSize: 14, lineHeight: 20 }}>
+                {region.word}
+              </Text>
+            ) : null}
           </Animated.View>
           <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0, top: LINE_Y - KNOB / 2, width: KNOB, height: KNOB }, knobStyle]}>
-            {isSignal ? <SignalKnobFace region={region} tint={tint} /> : <ClassicKnobFace region={region} tint={tint} />}
+            <Knob region={region} tint={tint} />
           </Animated.View>
         </Animated.View>
       </GestureDetector>
@@ -638,7 +433,6 @@ export function StateSlider({ nervous, level, onCommit, legend = false, pos: sha
           {HINT}
         </Text>
       ) : null}
-      {legend ? <Legend active={region ? shown.r : -1} isSignal={isSignal} /> : null}
     </View>
   );
 }

@@ -59,6 +59,27 @@ final class PageController: NSObject {
         webView.callAsyncJavaScript("npReceive(m)", arguments: ["m": json], in: nil, in: .page, completionHandler: nil)
     }
 
+    #if DEBUG
+    /// The chapter made last.
+    private var chapterFrame: WKFrameInfo?
+
+    /// A finger for screenshots: a tap, or a press that is held and drawn along.
+    /// It goes to the chapter made last: for documents of one chapter.
+    func touch(_ at: [Double], hold: Bool) async {
+        guard let chapterFrame else { return }
+        let script = """
+        const send = (type, x, y) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent(type,
+          { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y }));
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        send("pointerdown", at[0], at[1]);
+        await wait(hold ? 700 : 40);
+        if (at.length > 3) { send("pointermove", at[2], at[3]); await wait(150); }
+        send("pointerup", at[at.length - 2], at[at.length - 1]);
+        """
+        _ = try? await webView.callAsyncJavaScript(script, arguments: ["at": at, "hold": hold], in: chapterFrame, contentWorld: .page)
+    }
+    #endif
+
     private func deliver(_ event: PageEvent?) {
         guard let event else { return }
         if event == .hello { isLoaded = true }
@@ -85,6 +106,9 @@ extension PageController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         let address = action.request.url?.absoluteString
+        #if DEBUG
+        if let frame = action.targetFrame, !frame.isMainFrame { chapterFrame = frame }
+        #endif
         decisionHandler(action.targetFrame != nil && (address == "about:blank" || address == "about:srcdoc") ? .allow : .cancel)
     }
 

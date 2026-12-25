@@ -15,6 +15,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { usePalette, useTheme } from "../../theme/ThemeProvider";
+import { CrisisAnswer } from "../calm/HelpLines";
 import { withAlpha } from "../primitives";
 
 // Reader Q&A panel. The old Ask button silently fired one canned question
@@ -226,6 +227,7 @@ export function AskSheet({
                     >
                       {m.answer}
                     </Text>
+                    {m.crisis ? <CrisisAnswer reply="" /> : null}
                     {Array.isArray(m.citations) && m.citations.length > 0 ? (
                       <View
                         style={{

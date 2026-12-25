@@ -10,8 +10,10 @@
 //     is in flight is sent right after it, never dropped.
 //   • The server answers 409 with its copy when ours is older → adopt it,
 //     unless we edited again after the server's copy (then push again).
-//   • Classic theme/accent edits made by older screens (Tweaks sheet,
-//     Settings) change content without a new timestamp → stamp them first.
+//   • Classic theme/accent edits made by the reader change content without a
+//     new timestamp → stamp them first.
+//   • The look belongs to an account. While another one's look comes out of the
+//     phone's storage nothing is sent; then the account's own copy is pulled.
 import { apiConfigured, subscribeApi } from "../store/ApiLink";
 import { applyAppearance, selectAppearance } from "../store/appearance";
 import { touchLook } from "../store/slices/lookSlice";
@@ -34,6 +36,11 @@ export function startAppearanceSync(store) {
   let pending = false; // a change arrived while a PUT was on the wire
   let conflicts = 0; // consecutive 409s answered by re-pushing
   let adopting = false;
+  const account = () => {
+    const { loggedIn, userId } = store.getState().auth;
+    return loggedIn === true ? userId : "";
+  };
+  let who = account();
 
   // Adopting dispatches three actions (theme, accent, look); the half-applied
   // states in between must not look like local edits, or the server's own
@@ -45,13 +52,18 @@ export function startAppearanceSync(store) {
     } finally {
       adopting = false;
     }
+    baseline();
+  };
+
+  // The state as it is counts as known: what changes from here on is an edit.
+  const baseline = () => {
     prev = selectAppearance(store.getState());
     lastKey = contentKey(prev);
     lastAt = prev.updatedAt;
   };
 
   async function push() {
-    if (!apiConfigured) return;
+    if (!apiConfigured || !account()) return;
     if (inFlight) {
       // Never drop an edit: send it as soon as the current PUT settles.
       pending = true;
@@ -59,8 +71,10 @@ export function startAppearanceSync(store) {
     }
     inFlight = true;
     const sent = selectAppearance(store.getState());
+    const sender = who;
     try {
       const { data } = await apiClient.put("me/appearance", { appearance: sent }, { timeout: 15000 });
+      if (who !== sender) return;
       conflicts = 0;
       // The server clamps a fast clock's stamp. If nothing changed locally
       // since, take its stamp so the next pull doesn't push the same look.
@@ -68,7 +82,7 @@ export function startAppearanceSync(store) {
       const local = selectAppearance(store.getState());
       if (saved && saved.updatedAt !== local.updatedAt && contentKey(saved) === contentKey(local)) adopt(saved);
     } catch (error) {
-      const server = error?.response?.status === 409 ? error.response.data?.appearance : null;
+      const server = error?.response?.status === 409 && who === sender ? error.response.data?.appearance : null;
       if (server) {
         // Last write wins by edit time in both directions: a local edit made
         // after the server's copy goes up again (at most twice in a row);
@@ -95,9 +109,11 @@ export function startAppearanceSync(store) {
   }
 
   async function pull() {
-    if (!apiConfigured) return;
+    if (!apiConfigured || !account()) return;
+    const asker = who;
     try {
       const { data } = await apiClient.get("me/appearance", { timeout: 15000 });
+      if (who !== asker) return;
       const server = data?.appearance;
       const local = selectAppearance(store.getState());
       if (server && (!local.updatedAt || newer(server.updatedAt, local.updatedAt))) {
@@ -112,6 +128,16 @@ export function startAppearanceSync(store) {
 
   const unsubscribeStore = store.subscribe(() => {
     if (adopting) return;
+    if (store.getState().opening || account() !== who) {
+      // Another account's things are being read, or someone signed in or out:
+      // nothing here is an edit.
+      const before = who;
+      who = account();
+      clearTimeout(timer);
+      baseline();
+      if (who && who !== before) pull();
+      return;
+    }
     const a = selectAppearance(store.getState());
     if (a === prev) return;
     prev = a;
@@ -125,7 +151,7 @@ export function startAppearanceSync(store) {
     lastKey = key;
     lastAt = a.updatedAt;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(push, 1500);
+    if (who) timer = setTimeout(push, 1500); // else the next pull sends it
   });
 
   // Reconnects (or the probe switching hosts) are a good moment to

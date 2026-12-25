@@ -18,6 +18,13 @@ struct StopView: View {
                 .foregroundStyle(look.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if case .unreadable = why {
+                Text("If it is a scan, a copy with a text layer will work better.")
+                    .font(theme.bodyFont)
+                    .foregroundStyle(look.dim)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             switch why {
             case .unreadable: Button("Process again") { session.processAgain() }.buttonStyle(.npPrimary)
             case .notHere, .other: Button("Try again") { session.reopen() }.buttonStyle(.npPrimary)
