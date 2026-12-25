@@ -61,7 +61,7 @@ struct ListenBar: View {
                 .monospacedDigit()
                 .foregroundStyle(theme.onSurface)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.4)
                 .frame(width: 52, height: 48)
                 .contentShape(Rectangle())
         }

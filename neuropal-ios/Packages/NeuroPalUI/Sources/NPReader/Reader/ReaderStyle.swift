@@ -49,6 +49,17 @@ struct ChoiceStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// At most so many lines; with large text all of them, so that nothing is cut.
+    func lines(_ most: Int) -> some View { modifier(Lines(most: most)) }
+}
+
+private struct Lines: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+    let most: Int
+    func body(content: Content) -> some View { content.lineLimit(size > .xLarge ? nil : most) }
+}
+
 extension NPChoiceRow {
     /// For something that is kept: changing the choice changes it.
     init(_ title: String, options: [(value: Value, label: String)], value: Binding<Value>) {

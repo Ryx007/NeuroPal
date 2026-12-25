@@ -237,7 +237,7 @@ private struct MarkRow: View {
                         Image(systemName: "bookmark.fill").font(.system(size: 14)).foregroundStyle(theme.accentText).frame(width: 20).padding(.top, 3)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(theme.bodyFont).foregroundStyle(theme.onSurface).lineLimit(4).multilineTextAlignment(.leading)
+                        Text(title).font(theme.bodyFont).foregroundStyle(theme.onSurface).lines(4).multilineTextAlignment(.leading)
                         if !note.isEmpty { Text(note).font(theme.font(.bodyMedium, size: 15, relativeTo: .callout)).foregroundStyle(theme.onSurface).multilineTextAlignment(.leading) }
                         Text([page.map { "Page \($0)" }, chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
                     }
@@ -335,7 +335,7 @@ struct SearchPanel: View {
                 (Text(hit.before + " ") + Text(hit.match).font(theme.font(.bodyBold, size: 16, relativeTo: .body)).foregroundColor(theme.accentText) + Text(" " + hit.after))
                     .font(theme.bodyFont)
                     .foregroundStyle(theme.onSurface)
-                    .lineLimit(3)
+                    .lines(3)
                     .multilineTextAlignment(.leading)
                 Text(["Page \(page)", chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
             }
@@ -360,9 +360,10 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(theme.onSurfaceVariant).accessibilityHidden(true)
-            TextField(prompt, text: $text)
+            TextField(prompt, text: $text, prompt: theme.prompt(prompt))
                 .font(theme.bodyFont)
                 .foregroundStyle(theme.onSurface)
+                .accessibilityLabel(prompt)
                 .focused(focused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
@@ -379,8 +380,9 @@ struct SearchField: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, text.isEmpty ? 14 : 2)
-        .background(theme.surfaceHigh, in: theme.controlShape)
-        .overlay(theme.controlShape.strokeBorder(theme.isSignal ? theme.control : theme.hairline, lineWidth: 1))
+        // The whole box takes the tap, not only the line of text in it.
+        .background { theme.controlShape.fill(theme.surfaceHigh).onTapGesture { focused.wrappedValue = true }.accessibilityHidden(true) }
+        .overlay(theme.controlShape.strokeBorder(theme.isSignal ? theme.control : theme.hairline, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
@@ -398,18 +400,13 @@ struct GoToPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             PanelHead(title: "Go to page") { session.panel = nil }
             VStack(alignment: .leading, spacing: 14) {
-                TextField("Page", text: $label)
-                    .font(theme.font(.bodySemi, size: 22, relativeTo: .title2))
-                    .foregroundStyle(theme.onSurface)
+                NPField("Page", text: $label, prompt: "Page")
                     .keyboardType(romans ? .default : .numberPad)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .submitLabel(.go)
                     .focused($focused)
                     .onSubmit(go)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 52)
-                    .background(theme.surfaceHigh, in: theme.controlShape)
                     .onChange(of: label) { wrong = false }
                 Text(range)
                     .font(theme.secondLine)

@@ -13,6 +13,7 @@ struct CoverImage: View {
     var body: some View {
         CoverView(title: document.title, author: document.byline, picture: picture ?? CoverLoader.known(document))
             .task(id: "\(document.id) \(document.version) \(document.hasCover)") { picture = await CoverLoader.load(document, session.api) }
+            .accessibilityHidden(true) // the title stands beside it
     }
 }
 

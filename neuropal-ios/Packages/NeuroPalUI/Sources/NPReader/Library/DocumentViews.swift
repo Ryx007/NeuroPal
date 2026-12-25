@@ -122,10 +122,10 @@ struct CoverCell: View {
             .buttonStyle(.plain)
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(document.title).font(theme.font(.bodySemi, size: 15, relativeTo: .subheadline)).foregroundStyle(theme.onSurface).lineLimit(2)
-                    if !document.byline.isEmpty { Text(document.byline).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
+                    Text(document.title).font(theme.font(.bodySemi, size: 15, relativeTo: .subheadline)).foregroundStyle(theme.onSurface).lines(2)
+                    if !document.byline.isEmpty { Text(document.byline).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).lines(1) }
                     if document.status == .failed {
-                        Text(document.failureText).font(theme.footnote).foregroundStyle(theme.onSurface).lineLimit(3)
+                        Text(document.failureText).font(theme.footnote).foregroundStyle(theme.onSurface).lines(3)
                         if chosen == nil { Button("Try again") { act(.processAgain) }.buttonStyle(.npText) }
                     } else if document.isFinished {
                         Label("Finished", systemImage: "checkmark").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
@@ -160,8 +160,8 @@ struct DocumentRow: View {
                 CoverImage(document: document).frame(width: 48).opacity(document.status.isProcessing || document.status == .failed ? 0.4 : 1)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(document.title).font(theme.font(.bodySemi, size: 16, relativeTo: .body)).foregroundStyle(theme.onSurface).lineLimit(3)
-                if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
+                Text(document.title).font(theme.font(.bodySemi, size: 16, relativeTo: .body)).foregroundStyle(theme.onSurface).lines(3)
+                if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lines(1) }
                 Text(state).font(theme.secondLine).monospacedDigit().foregroundStyle(theme.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
                 if document.status == .failed, chosen == nil { Button("Try again") { act(.processAgain) }.buttonStyle(.npText) }
             }
@@ -198,10 +198,14 @@ struct ContinueCard: View {
         layout {
             CoverImage(document: document).frame(width: 96).onTapGesture { open(document, .read) }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Continue reading").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
-                Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lineLimit(textSize.isAccessibilitySize ? nil : 3).accessibilityAddTraits(.isHeader)
-                if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
-                if !place.isEmpty { Text(place).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(2) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Continue reading").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
+                    Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lines(3)
+                    if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lines(1) }
+                    if !place.isEmpty { Text(place).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lines(2) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
                 NPFlowLayout(spacing: 10, lineSpacing: 8) {
                     Button("Read") { open(document, .read) }.buttonStyle(.npPrimary)
                     Button { open(document, .listen) } label: { Label("Listen", systemImage: "headphones") }.buttonStyle(.npSecondary)

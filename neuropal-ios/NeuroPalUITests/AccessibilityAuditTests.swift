@@ -20,9 +20,9 @@ final class AccessibilityAuditTests: XCTestCase {
     func testReader() throws { try audit("reader", ["-NPScreen", "reader"]) }
     func testReaderControls() throws { try audit("reader-controls", ["-NPScreen", "reader", "-NPReaderShow", "skim"]) }
     func testReaderListening() throws { try audit("reader-listening", ["-NPScreen", "reader", "-NPReadAloud", "1", "-NPClassicTheme", "light"]) }
-    func testReaderContents() throws { try audit("reader-contents", ["-NPScreen", "reader", "-NPReaderShow", "contents"]) }
-    func testReaderNotes() throws { try audit("reader-notes", ["-NPScreen", "reader", "-NPReaderShow", "notes", "-NPClassicTheme", "light"]) }
-    func testReaderDisplay() throws { try audit("reader-display", ["-NPScreen", "reader", "-NPReaderShow", "display"]) }
+    func testReaderContents() throws { try audit("reader-contents", ["-NPScreen", "reader", "-NPReaderShow", "contents"], sheet: true) }
+    func testReaderNotes() throws { try audit("reader-notes", ["-NPScreen", "reader", "-NPReaderShow", "notes", "-NPClassicTheme", "light"], sheet: true) }
+    func testReaderDisplay() throws { try audit("reader-display", ["-NPScreen", "reader", "-NPReaderShow", "display"], sheet: true) }
     func testReaderSearch() throws { try audit("reader-search", ["-NPScreen", "reader", "-NPReaderShow", "search", "-NPSearch", "correlation"]) }
     func testReaderStudy() throws { try audit("reader-study", ["-NPScreen", "reader", "-NPReaderShow", "study", "-NPSkin", "signal"]) }
     func testAsk() throws { try audit("ask", ["-NPScreen", "ask"]) }
@@ -89,8 +89,11 @@ final class AccessibilityAuditTests: XCTestCase {
             // A slider says its name and value itself; the words above it are for the eye.
             return element == nil && screen == "settings-reading"
         case .hitRegion:
-            // Nothing to tap: the dots that say which step it is.
-            return element?.elementType == .other
+            // Nothing to tap: the dots that say which step it is, the words of a page made small.
+            return element?.elementType == .other || screen == "reader-controls" && element?.elementType == .staticText
+        case .sufficientElementDescription:
+            // An equation: VoiceOver reads its MathML.
+            return screen.hasPrefix("reader") && element?.elementType == .other
         case .dynamicType:
             // Titles and buttons in the system's bars stop growing (a long press
             // shows them large), and widgets don't grow with the app's text.

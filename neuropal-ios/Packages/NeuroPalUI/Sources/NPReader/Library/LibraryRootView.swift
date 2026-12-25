@@ -372,7 +372,7 @@ private struct LibraryUploadList: View {
     private func row(_ upload: UploadCenter.Upload) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(upload.name).font(theme.font(.bodySemi, size: 15, relativeTo: .body)).foregroundStyle(theme.onSurface).lineLimit(2)
+                Text(upload.name).font(theme.font(.bodySemi, size: 15, relativeTo: .body)).foregroundStyle(theme.onSurface).lines(2)
                 switch upload.state {
                 case .preparing: note("Getting the file")
                 case .sending(let part):

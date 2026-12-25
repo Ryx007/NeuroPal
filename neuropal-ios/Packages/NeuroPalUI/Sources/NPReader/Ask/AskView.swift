@@ -98,23 +98,14 @@ struct AskView: View {
                 .padding(.leading, 14)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(model.quote == nil ? "Your question" : "What about these words?", text: $model.input, axis: .vertical)
-                    .lineLimit(1...5)
-                    .font(theme.bodyFont)
-                    .foregroundStyle(theme.onSurface)
+                NPField("Your question", text: $model.input, prompt: model.quote == nil ? "Your question" : "What about these words?", lines: 1...5)
+                    .submitLabel(.send)
+                    .npReturn(in: $model.input) { if canSend { send(model.input) } }
                     .focused($focused)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 13)
-                    .background(theme.surfaceHigh, in: theme.controlShape)
                     .disabled(!ready)
-                Button { send(model.input) } label: {
-                    Image(systemName: "arrow.up").font(.system(size: 19, weight: .bold)).foregroundStyle(theme.accentInk).frame(width: 48, height: 48).background(theme.accentFill, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .opacity(canSend ? 1 : 0.4)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel("Send the question")
+                NPRoundButton("arrow.up", label: "Send the question", filled: true) { send(model.input) }
+                    .disabled(!canSend)
+                    .keyboardShortcut(.return, modifiers: .command)
             }
         }
         .padding(.horizontal, 16)

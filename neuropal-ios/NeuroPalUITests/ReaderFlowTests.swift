@@ -88,9 +88,12 @@ final class ReaderFlowTests: XCTestCase {
     }
 
     func testListeningGoesOnFromATappedWordAndStops() {
-        let app = open(nil, ["-NPReadAloud", "1"])
+        let app = open(long, ["-NPReadAloud", "1"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
-        touch(app, 0.3, 0.5).tap()
+        // The first line of a paragraph: there is a word for sure.
+        let paragraph = app.webViews.staticTexts.allElementsBoundByIndex.first { $0.frame.height > 60 && $0.isHittable }
+        paragraph?.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0)).withOffset(CGVector(dx: 0, dy: 12)).tap()
+        XCTAssertNotNil(paragraph, "no text")
         XCTAssertFalse(app.buttons["Back to the library"].waitForExistence(timeout: 1.5), "a tapped word is where the voice goes, not the way to the controls")
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))

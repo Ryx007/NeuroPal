@@ -89,7 +89,7 @@ struct SkimPanel: View {
                         Text(session.chapterTitle.isEmpty ? session.title : session.chapterTitle)
                             .font(theme.font(.bodyMedium, size: 15, relativeTo: .callout))
                             .foregroundStyle(theme.onSurface)
-                            .lineLimit(2)
+                            .lines(2)
                         Spacer(minLength: 0)
                         Text(pageOf)
                             .font(theme.secondLine)

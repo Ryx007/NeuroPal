@@ -25,6 +25,7 @@ struct RenameSheet: View {
     private var newTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var newSubtitle: String { subtitle.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var changed: Bool { newTitle != document.title || newSubtitle != (document.subtitle ?? "") }
+    private var canSave: Bool { !newTitle.isEmpty && changed && !saving }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,16 +35,7 @@ struct RenameSheet: View {
                     field("Title", $title).focused($focused)
                     field("Second line, if you want one", $subtitle)
                     if let problem { Label(problem, systemImage: "exclamationmark.circle").font(theme.bodyFont).foregroundStyle(theme.onSurface) }
-                    Button("Save") {
-                        saving = true
-                        Task {
-                            problem = await save(newTitle, newSubtitle.isEmpty ? nil : newSubtitle)
-                            saving = false
-                            if problem == nil { dismiss() }
-                        }
-                    }
-                    .buttonStyle(.npPrimary)
-                    .disabled(newTitle.isEmpty || !changed || saving)
+                    Button("Save", action: apply).buttonStyle(.npPrimary).disabled(!canSave)
                 }
                 .padding(20)
             }
@@ -56,8 +48,17 @@ struct RenameSheet: View {
     private func field(_ name: String, _ text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(name).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).accessibilityHidden(true)
-            TextField(name, text: text, prompt: Text(""), axis: .vertical)
-                .npField()
+            NPField(name, text: text, prompt: "", lines: 1...6).submitLabel(.done).npReturn(in: text) { apply() }
+        }
+    }
+
+    private func apply() {
+        guard canSave else { return }
+        saving = true
+        Task {
+            problem = await save(newTitle, newSubtitle.isEmpty ? nil : newSubtitle)
+            saving = false
+            if problem == nil { dismiss() }
         }
     }
 }
