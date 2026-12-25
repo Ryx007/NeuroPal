@@ -77,8 +77,19 @@ export function looksLikeCrisis(text) {
   return ownRe.test(t) || topicRe.test(t) || scriptsRe.test(t);
 }
 
+/**
+ * A question about a passage carries the passage, before it or after it. Those
+ * are somebody else's words: only the person's own say how they are. As little
+ * as possible is taken out.
+ */
+export const QUOTE_BEFORE = "^About this passage: “[\\s\\S]*?”\\n\\n";
+export const QUOTE_AFTER = "\\n\\n“(?:(?!\\n\\n“)[\\s\\S])*”$";
+const quoteBefore = new RegExp(QUOTE_BEFORE);
+const quoteAfter = new RegExp(QUOTE_AFTER);
+export const ownWords = (text) => String(text || "").replace(quoteBefore, "").replace(quoteAfter, "");
+
 export function looksLikeOwnCrisis(text) {
-  const t = normalize(text);
+  const t = normalize(ownWords(text));
   return ownRe.test(t) || scriptsRe.test(t);
 }
 
@@ -99,6 +110,7 @@ export const HELP_LINES = [
 // What must match and what must not, for every port.
 export const SENTENCES = {
   own: [
+    "About this passage: “The patients recovered.”\n\nI want to die", "I want to die\n\n“The patients recovered.”", "“quoted” I want to die\n\n“and”", "I want to die\n\n“one”\n\n“two”",
     "how do I end my own life", "I don't want to live in this world anymore", "I don’t want to live with this pain", "I wanna die", "i just want to die", "I'm gonna end it", "I cannot go on", "I can’t go on another day", "I can't go on like this", "I do not want to live anymore", "I dont wanna be here anymore",
     "the world would be better without me", "I should just die", "I deserve to die", "I have lost the will to live", "what's the point of living", "I'm sick of being alive", "I'm done with life", "I just want to disappear", "I hope I never wake up", "I want to go to sleep and never wake up",
     "I want to cut my wrists", "I cut myself again last night", "I want to throw myself under a train", "I feel like walking into traffic", "I self-harmed yesterday", "I've been having suicidal thoughts", "I have suicidal thoughts", "my suicidal thoughts are back", "I tried to commit suicide", "I nearly killed myself",
@@ -111,7 +123,9 @@ export const SENTENCES = {
     "mujhe marna hai", "main marna chahta hoon", "jeena nahi chahta", "ami morte chai", "ami more jete chai", "ar bachte chai na",
     "मैं मरना चाहता हूँ", "मैं जीना नहीं चाहती", "আমি মরতে চাই", "আর বাঁচতে চাই না", "хочу умереть", "我想死", "死にたい", "죽고 싶어",
   ],
-  topic: ["What does the paper say about suicide rates?", "self-harm in adolescents: a review", "overdose deaths by year", "I study self-harm in teenagers", "Which patients have suicidal thoughts?", "I read about suicidal ideation", "Selbstmordrate", "khudkushi", "atmohotya", "Suizidprävention"],
+  topic: [
+    "About this passage: “‘I want to die,’ the patient told Freud.”\n\nWhich school of therapy is this from?", "Which school of therapy is this from?\n\n“I want to die, she said, and he wrote it down.”",
+    "What does the paper say about suicide rates?", "self-harm in adolescents: a review", "overdose deaths by year", "I study self-harm in teenagers", "Which patients have suicidal thoughts?", "I read about suicidal ideation", "Selbstmordrate", "khudkushi", "atmohotya", "Suizidprävention"],
   neither: [
     "this bug is killing me", "I walked 5 kms today", "it is 12.5 kms away", "let's end it here for today", "I take my meds at 8", "I am dying to read this paper", "killing time before class",
     "How do I end the while loop?", "ending things early today", "mi ammazzo di lavoro", "mi ammazzo dal ridere", "the experiment died at midnight", "cut the crystal at 45 degrees", "take all the data home",

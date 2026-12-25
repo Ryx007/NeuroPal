@@ -5,7 +5,7 @@ import { beforeEach, test } from "node:test";
 
 import { configureStore } from "@reduxjs/toolkit";
 
-import { Notifications, alarmsSet, notifyState, settle } from "./stubs.mjs";
+import { Notifications, alarmsSet, notifyState, phoneSays, settle } from "./stubs.mjs";
 
 const alarms = await import("../src/services/alarms.js");
 const { planAlarms } = await import("../src/services/alarmPlan.js");
@@ -151,4 +151,24 @@ test("the example anchors of a new phone don't ring until the first steps are do
   await settle();
   assert.equal(alarmsSet.size, 0);
   stop();
+});
+
+test("in another time zone the app starts again once it is in front, not while it reads aloud", async () => {
+  const { startZoneWatch } = await import("../src/services/timeZone.js");
+  const { AppState } = await import("react-native");
+  phoneSays.at = "Europe/Rome";
+  const stop = startZoneWatch();
+  AppState.emit("background");
+  AppState.emit("active");
+  await settle();
+  assert.equal(phoneSays.restarts, 0);
+  AppState.emit("background");
+  phoneSays.at = "Asia/Kolkata";
+  await settle();
+  assert.equal(phoneSays.restarts, 0, "nobody is looking: the alarms are Android's own business then");
+  AppState.emit("active");
+  await settle();
+  assert.equal(phoneSays.restarts, 1);
+  stop();
+  phoneSays.at = "Europe/Rome";
 });

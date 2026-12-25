@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { HELP_LINES, HERE, OWN, REPLY, SCRIPTS, SENTENCES, TOPIC } from "../src/index.js";
+import { HELP_LINES, HERE, OWN, QUOTE_AFTER, QUOTE_BEFORE, REPLY, SCRIPTS, SENTENCES, TOPIC } from "../src/index.js";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const CHECK = process.argv.includes("--check");
@@ -35,7 +35,7 @@ ${c}   looksLikeOwnCrisis  Ask, search, Visualizer: only when it is about the
 ${c}                       person, so a question about a paper is still answered
 `;
 const reply = (how) => REPLY.replace("{here}", HERE[how]);
-const re = (s) => `/${s.replace(/\//g, "\\/")}/i`;
+const re = (s, flags = "i") => `/${s.replace(/\//g, "\\/")}/${flags}`;
 const lines = (indent) => HELP_LINES.map((h) => `${indent}${JSON.stringify(h)},`).join("\n");
 
 const js = ({ how, ts = false }) => `const OWN =
@@ -47,6 +47,9 @@ const SCRIPTS =
 // Any run of white space is one space, and curly apostrophes are straight, so
 // "kill  myself" or a pasted non-breaking space can't slip past.
 const normalize = (text${ts ? ": string" : ""}) => String(text || "").replace(/\\s+/g, " ").trim().replace(/[’‘ʼ]/g, "'");
+
+// A question about a passage carries the passage: somebody else's words.
+const ownWords = (text${ts ? ": string" : ""}) => String(text || "").replace(${re(QUOTE_BEFORE, "")}, "").replace(${re(QUOTE_AFTER, "")}, "");
 `;
 const body = ({ how, ts = false }) => {
   const t = ts ? ": string" : "";
@@ -58,7 +61,7 @@ export function looksLikeCrisis(text${t})${b} {
 }
 
 export function looksLikeOwnCrisis(text${t})${b} {
-  const t = normalize(text);
+  const t = normalize(ownWords(text));
   return OWN.test(t) || SCRIPTS.test(t);
 }
 
@@ -110,6 +113,8 @@ const String kCrisisScriptsPattern =
 final RegExp _own = RegExp(kCrisisOwnPattern, caseSensitive: false);
 final RegExp _topic = RegExp(kCrisisTopicPattern, caseSensitive: false);
 final RegExp _scripts = RegExp(kCrisisScriptsPattern, caseSensitive: false);
+final RegExp _quoteBefore = RegExp(${raw(QUOTE_BEFORE)});
+final RegExp _quoteAfter = RegExp(${raw(QUOTE_AFTER)});
 final RegExp _whitespace = RegExp(r'\\s+');
 final RegExp _curlyApostrophes = RegExp('[\\u2019\\u2018\\u02bc]');
 
@@ -129,9 +134,12 @@ bool looksLikeCrisis(String text) {
   return _own.hasMatch(t) || _topic.hasMatch(t) || _scripts.hasMatch(t);
 }
 
-/// True when [text] is about the person's own life.
+/// True when [text] is about the person's own life. A question about a passage
+/// carries the passage: somebody else's words, which don't count.
 bool looksLikeOwnCrisis(String text) {
-  final t = normalizeForCrisis(text);
+  final t = normalizeForCrisis(
+    text.replaceFirst(_quoteBefore, '').replaceFirst(_quoteAfter, ''),
+  );
   return _own.hasMatch(t) || _scripts.hasMatch(t);
 }
 
@@ -156,6 +164,9 @@ extension PalLogic {
     public static let crisisPatternSource = ${hash(`${OWN}|${TOPIC}|${SCRIPTS}`)}
     /// Ask, search: only when it is about the person.
     public static let crisisOwnPatternSource = ${hash(`${OWN}|${SCRIPTS}`)}
+    /// A question about a passage carries the passage, before it or after it.
+    static let quoteBeforePattern = ${hash(QUOTE_BEFORE)}
+    static let quoteAfterPattern = ${hash(QUOTE_AFTER)}
 }
 `,
   "neuropal-ios",

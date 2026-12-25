@@ -130,10 +130,10 @@ const modules = {
   "expo-file-system/legacy": FileSystem,
   "expo-notifications": Notifications,
   "expo-modules-core": { requireOptionalNativeModule: () => null },
-  expo: { requireOptionalNativeModule: (name) => (name === "NpAlarms" ? phoneSays : null) },
+  expo: { requireOptionalNativeModule: (name) => (name === "NpAlarms" ? phoneSays : null), reloadAppAsync: async () => void (phoneSays.restarts += 1) },
 };
 // modules/np-alarms, as the phone would answer.
-export const phoneSays = { exact: true, hours24: true, allowed: () => phoneSays.exact, uses24Hours: () => phoneSays.hours24, openSettings() {} };
+export const phoneSays = { exact: true, hours24: true, at: "Europe/Rome", restarts: 0, allowed: () => phoneSays.exact, uses24Hours: () => phoneSays.hours24, zone: () => phoneSays.at, openSettings() {} };
 globalThis.require = (id) => {
   if (modules[id]) return modules[id];
   throw new Error(`no stand-in for ${id}`);
@@ -144,11 +144,16 @@ export const settle = async (turns = 8) => {
 };
 
 // ---- the server: `server.handler(request)` answers { status, data } or throws "offline". ----
-export const server = { requests: [], handler: async () => ({ status: 500, data: {} }) };
+// `server.me(host, headers)` answers who the person is there (store/ApiLink.js sameLibrary).
+export const server = { requests: [], handler: async () => ({ status: 500, data: {} }), me: null };
 process.env.EXPO_PUBLIC_API_BASE_URL ??= "http://np.test";
 process.env.EXPO_PUBLIC_USE_MOCK = "false"; // CI sets it for the bundles; these tests want the real path
 globalThis.__DEV__ = false;
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init) => {
+  if (String(url).endsWith("/api/auth/me") && server.me) {
+    const user = await server.me(String(url).replace("/api/auth/me", ""), init?.headers || {});
+    return { ok: Boolean(user), status: user ? 200 : 401, json: async () => user };
+  }
   if (!String(url).endsWith("/healthz")) throw new Error(`unexpected fetch ${url}`);
   if (server.health) return server.health(String(url));
   return { ok: true, status: 200 };

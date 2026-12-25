@@ -13,8 +13,9 @@ import { startFocusClock } from "../services/focusClock";
 import { startNotesSync } from "../services/notesSync";
 import { startServerWatch } from "../services/serverWatch";
 import { startSession } from "../services/session";
+import { startZoneWatch } from "../services/timeZone";
 import { appStore } from "../store";
-import { hasAnySession, wasSignedOut } from "../store/ApiLink";
+import { hasAnySession } from "../store/ApiLink";
 import { phone } from "../store/phone";
 
 const CRASH_KEY = "np.lastCrash";
@@ -46,7 +47,7 @@ async function reportLastCrash() {
 
 // Each of these works on the phone alone and never throws into the app.
 function startServices() {
-  for (const start of [startServerWatch, startDayClock, startFocusClock, startSitClock, startDaySync, startAppearanceSync, startNotesSync, startReading, startAlarms]) {
+  for (const start of [startServerWatch, startDayClock, startFocusClock, startSitClock, startDaySync, startAppearanceSync, startNotesSync, startReading, startAlarms, startZoneWatch]) {
     try {
       start(appStore);
     } catch (error) {
@@ -61,8 +62,7 @@ export function AppProviders({ children }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const signedIn = (await hasAnySession().catch(() => false)) || (await wasSignedOut());
-      await phone.load({ signedIn });
+      await phone.load({ signedIn: await hasAnySession().catch(() => false) });
       if (!alive) return;
       setReady(true);
       startServices();

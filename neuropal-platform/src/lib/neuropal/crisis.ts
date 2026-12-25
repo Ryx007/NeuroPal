@@ -17,13 +17,16 @@ const SCRIPTS =
 // "kill  myself" or a pasted non-breaking space can't slip past.
 const normalize = (text: string) => String(text || "").replace(/\s+/g, " ").trim().replace(/[’‘ʼ]/g, "'");
 
+// A question about a passage carries the passage: somebody else's words.
+const ownWords = (text: string) => String(text || "").replace(/^About this passage: “[\s\S]*?”\n\n/, "").replace(/\n\n“(?:(?!\n\n“)[\s\S])*”$/, "");
+
 export function looksLikeCrisis(text: string): boolean {
   const t = normalize(text);
   return OWN.test(t) || TOPIC.test(t) || SCRIPTS.test(t);
 }
 
 export function looksLikeOwnCrisis(text: string): boolean {
-  const t = normalize(text);
+  const t = normalize(ownWords(text));
   return OWN.test(t) || SCRIPTS.test(t);
 }
 

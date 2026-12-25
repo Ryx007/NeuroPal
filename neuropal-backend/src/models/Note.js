@@ -50,6 +50,11 @@ const NoteSchema = new Schema(
         // [{ id, type:'text', x, y, w, content:<Markdown> }]
         blocks: { type: Schema.Types.Mixed },
 
+        // The phone's own name for a note it made. A first save that is sent
+        // again (the app was closed before the answer was written down) finds
+        // the same note instead of making a second one.
+        clientId: { type: String, maxlength: 64 },
+
         // soft delete — house pattern
         deletedAt: { type: Date, default: null },
     },

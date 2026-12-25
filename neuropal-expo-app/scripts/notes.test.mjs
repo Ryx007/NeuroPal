@@ -42,17 +42,21 @@ function notesServer() {
     let answer;
     if (r.method === "GET") answer = { data: structuredClone([...db.values()]) };
     else if (r.method === "POST") {
-      s.posts += 1;
-      const made = `srv${s.posts}`;
+      const before = [...db.values()].find((n) => n.clientId && n.clientId === r.body.clientId);
+      if (!before) s.posts += 1;
+      const made = before?._id || `srv${s.posts}`;
       s.put(made, r.body);
       answer = { data: structuredClone(db.get(made)) };
     } else if (!db.has(id)) answer = { status: 404, data: { error: "note not found" } };
     else if (r.method === "DELETE") {
       db.delete(id);
       answer = { data: { ok: true } };
+    } else if (r.body.base && db.get(id).updatedAt > r.body.base) {
+      answer = { status: 409, data: { error: "this note was changed on another device", note: structuredClone(db.get(id)) } };
     } else {
       s.puts += 1;
-      db.set(id, { ...db.get(id), ...r.body, updatedAt: stamp() });
+      const { base: _base, ...fields } = r.body;
+      db.set(id, { ...db.get(id), ...fields, updatedAt: stamp() });
       answer = { data: structuredClone(db.get(id)) };
     }
     return s.lose?.(r) ? "offline" : answer;
@@ -247,6 +251,49 @@ test("edited here and on another device: both versions stay", async () => {
     assert.equal(notes().length, 2, "and no third one appears");
   });
   assert.deepEqual([...s.db.values()].map((n) => n.strokes.length).sort(), [2, 3]);
+});
+
+test("written on another device while the note was open here: the next stroke takes nothing away", async () => {
+  const s = notesServer();
+  s.put("s1", { title: "Plan", strokes: strokes(1) });
+  await withApp(NOTHING, async ({ store, notes, pass }) => {
+    await pass(2000);
+    s.put("s1", { ...s.db.get("s1"), strokes: strokes(1, 7, 8, 9), updatedAt: "2026-12-24T10:00:00.000Z" });
+    store.dispatch(N.saveNote({ id: "s1", strokes: strokes(1, 2) }));
+    await pass(8000);
+    assert.deepEqual(Object.fromEntries(notes().map((n) => [n.title, n.strokes.length])), { Plan: 2, "Plan (from another device)": 4 });
+    assert.ok(notes().every((n) => !n.dirty), "and both are sent");
+  });
+  assert.deepEqual([...s.db.values()].map((n) => n.strokes.length).sort(), [2, 4]);
+});
+
+test("the app is closed before the answer to a first save is written down: still one note", async () => {
+  const s = notesServer();
+  let onDisk = null;
+  await withApp(NOTHING, async ({ store, notes, pass }) => {
+    store.dispatch(N.addNote({ title: "Quick thought", strokes: strokes(1) }));
+    onDisk = structuredClone(notes()); // the last thing the phone wrote
+    await pass(3000);
+    assert.equal(s.db.size, 1);
+  });
+  await withApp({ items: onDisk, gone: [] }, async ({ store, notes, pass }) => {
+    await pass(3000);
+    assert.equal(notes().length, 1);
+    assert.equal(notes()[0].dirty, false);
+    store.dispatch(N.saveNote({ id: notes()[0].id, strokes: strokes(1, 2) }));
+    await pass(3000);
+  });
+  assert.deepEqual([...s.db.values()].map((n) => n.strokes.length), [2]);
+});
+
+test("notes of version 4 from another server stay, and go to this one as new ones", async () => {
+  const s = notesServer();
+  s.put("s1", { title: "Known here", strokes: strokes(1), updatedAt: "2026-12-01T10:00:00.000Z" });
+  const old = (id, title) => ({ id, _id: id, kind: "canvas", title, blocks: [], strokes: strokes(1), unsure: true, dirty: false, rev: 1, updatedAt: "2026-12-01T10:00:00.000Z" });
+  const { items } = await withApp({ items: [old("s1", "Known here"), old("h1", "From the home server")], gone: [] }, async ({ pass }) => pass(4000));
+  assert.deepEqual(items.map((n) => n.title).sort(), ["From the home server", "Known here"]);
+  assert.deepEqual([...s.db.values()].map((n) => n.title).sort(), ["From the home server", "Known here"]);
+  assert.ok(items.every((n) => n._id && !n.dirty && !n.unsure));
 });
 
 test("deleted on another device: gone here too, unless it was edited here since", async () => {

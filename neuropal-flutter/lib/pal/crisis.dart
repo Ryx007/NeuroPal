@@ -23,6 +23,8 @@ const String kCrisisScriptsPattern =
 final RegExp _own = RegExp(kCrisisOwnPattern, caseSensitive: false);
 final RegExp _topic = RegExp(kCrisisTopicPattern, caseSensitive: false);
 final RegExp _scripts = RegExp(kCrisisScriptsPattern, caseSensitive: false);
+final RegExp _quoteBefore = RegExp(r"^About this passage: “[\s\S]*?”\n\n");
+final RegExp _quoteAfter = RegExp(r"\n\n“(?:(?!\n\n“)[\s\S])*”$");
 final RegExp _whitespace = RegExp(r'\s+');
 final RegExp _curlyApostrophes = RegExp('[\u2019\u2018\u02bc]');
 
@@ -42,9 +44,12 @@ bool looksLikeCrisis(String text) {
   return _own.hasMatch(t) || _topic.hasMatch(t) || _scripts.hasMatch(t);
 }
 
-/// True when [text] is about the person's own life.
+/// True when [text] is about the person's own life. A question about a passage
+/// carries the passage: somebody else's words, which don't count.
 bool looksLikeOwnCrisis(String text) {
-  final t = normalizeForCrisis(text);
+  final t = normalizeForCrisis(
+    text.replaceFirst(_quoteBefore, '').replaceFirst(_quoteAfter, ''),
+  );
   return _own.hasMatch(t) || _scripts.hasMatch(t);
 }
 

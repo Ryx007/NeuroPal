@@ -267,6 +267,35 @@ test('deleting an account: only with its password, then everything goes, and nob
     assert.equal((await post('/api/auth/register', { ...mail, inviteCode: INVITE })).status, 201, 'the address is free again');
 });
 
+test('a file that is still arriving when its account is deleted leaves nothing', async () => {
+    const models = require('../src/models');
+    const http = require('http');
+    const mail = { email: 'hurry@example.com', password: 'time to go now' };
+    const joined = await (await post('/api/auth/register', { ...mail, inviteCode: INVITE })).json();
+    const id = joined.user.id;
+    const edge = 'np-edge';
+    const answer = new Promise((resolve, reject) => {
+        const req = http.request(`${base}/api/documents/upload`, { method: 'POST', headers: { ...bearer(joined.token), 'content-type': `multipart/form-data; boundary=${edge}` } }, (res) => {
+            res.resume();
+            res.on('end', () => resolve(res.statusCode));
+        });
+        req.on('error', reject);
+        req.write(`--${edge}\r\nContent-Disposition: form-data; name="file"; filename="slow.txt"\r\nContent-Type: text/plain\r\n\r\nthe first half `);
+        (async () => {
+            // The server has begun to write the file down; now the account goes.
+            const folder = path.join(storage, 'documents', String(id));
+            for (let i = 0; i < 100 && !(fs.existsSync(folder) && fs.readdirSync(folder).length); i++) await new Promise((r) => setTimeout(r, 20));
+            assert.equal((await post('/api/auth/delete-account', { password: mail.password }, bearer(joined.token))).status, 200);
+            for (let i = 0; i < 100 && (await models.User.exists({ _id: id })); i++) await new Promise((r) => setTimeout(r, 50));
+            req.end(`and the second\r\n--${edge}--\r\n`);
+        })().catch(reject);
+    });
+    assert.equal(await answer, 401);
+    assert.equal(await models.Document.countDocuments({ userId: id }), 0);
+    const folder = path.join(storage, 'documents', String(id));
+    assert.deepEqual(fs.existsSync(folder) ? fs.readdirSync(folder) : [], []);
+});
+
 test('a session stops refreshing 90 days after the sign-in', async () => {
     const now = Math.floor(Date.now() / 1000);
     const old = jwt.sign({ sub: userId, v: 0, at: now - 91 * 86400, iat: now - 2 * 86400 }, SECRET, { expiresIn: '30d' });

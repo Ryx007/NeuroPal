@@ -9,6 +9,8 @@
 //     back, the app comes to the front or Notes opens.
 //   · A first save without an answer may have arrived: the list is read before
 //     the note is sent again, so it never exists twice.
+//   · A save says which version it was written on. When another device saved since,
+//     the server takes nothing (409); the list brings that version and both stay.
 import { AppState } from "react-native";
 
 import { apiConfigured, getApiStatus, isCurrentSession401, subscribeApi } from "../store/ApiLink";
@@ -19,6 +21,7 @@ const REST_MS = 1200;
 const RETRY_MS = [5000, 30000, 5 * 60 * 1000];
 const UNDO_MS = 6500; // a deletion waits as long as Undo is offered
 const TIMEOUT_MS = 60000; // pages of ink on a slow connection
+const LIST_AGE_MS = 60000; // coming to the front asks again after this
 
 let live = null; // the running loop (one per app)
 
@@ -28,6 +31,7 @@ export function startNotesSync(store) {
   let order = 0; // counts the saves confirmed; a list remembers where it stood
   let person = null; // whose notes these are; answers for anyone else are dropped
   let listing = null;
+  let listedAt = 0;
   let rest = null;
   let retry = null;
   let failures = 0;
@@ -71,8 +75,8 @@ export function startNotesSync(store) {
       }
       const body = { ...noteContent(note), anchor: note.anchor || undefined };
       const { data } = note._id
-        ? await apiClient.put(`notes/${note._id}`, body, { timeout: TIMEOUT_MS })
-        : await apiClient.post("notes", body, { timeout: TIMEOUT_MS });
+        ? await apiClient.put(`notes/${note._id}`, { ...body, base: note.serverAt || undefined }, { timeout: TIMEOUT_MS })
+        : await apiClient.post("notes", { ...body, clientId: note.id }, { timeout: TIMEOUT_MS });
       if (account() !== who) return;
       if (!data?._id) throw new Error("The server's answer wasn't a note");
       failures = 0;
@@ -84,6 +88,10 @@ export function startNotesSync(store) {
       if (status === 404 && note._id) {
         answered = true;
         store.dispatch(noteUnknownThere(id));
+      } else if (status === 409 && note._id) {
+        answered = await list();
+        if (account() !== who) return;
+        if (!answered) tryAgain();
       } else if (status === 413 || status === 400 || status === 422) {
         store.dispatch(noteRefused({ id, rev: note.rev, problem: status === 413 ? "too-big" : "refused" }));
       } else if (status !== 401) {
@@ -144,6 +152,7 @@ export function startNotesSync(store) {
         const { data } = await apiClient.get("notes", { timeout: TIMEOUT_MS });
         if (account() !== who || !Array.isArray(data)) return false;
         store.dispatch(adoptNotes({ list: data, order: asked }));
+        listedAt = Date.now();
         return true;
       } catch (error) {
         const stale = error?.response?.status === 401 && !(await isCurrentSession401(error).catch(() => true));
@@ -173,7 +182,11 @@ export function startNotesSync(store) {
     if (notes.gone !== before.gone) notes.gone.forEach((g) => !before.gone.includes(g) && erase(g));
     if (notes.items !== before.items && notes.items.some((n) => waiting(n) && !out.has(n.id))) afterRest();
   });
-  const app = AppState.addEventListener("change", (next) => sendAll({ now: next !== "active", leaving: next !== "active" }));
+  const app = AppState.addEventListener("change", (next) => {
+    if (next !== "active") sendAll({ now: true, leaving: true });
+    else if (Date.now() - listedAt > LIST_AGE_MS) refresh(); // written on another device meanwhile
+    else sendAll();
+  });
   let up = getApiStatus().state;
   const offApi = subscribeApi((s) => {
     if (s.state === "checking") return;

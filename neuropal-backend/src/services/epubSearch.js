@@ -20,6 +20,7 @@ async function readWords(dir) {
 }
 
 const breathe = () => new Promise((resolve) => setImmediate(resolve));
+const AT_ONCE = 50_000; // words made comparable before somebody else gets a turn
 
 async function indexed(dir) {
     const { mtimeMs } = await fs.stat(path.join(dir, WORDS_FILE));
@@ -31,8 +32,12 @@ async function indexed(dir) {
     const { searchIndex } = await reader();
     const chapters = [];
     for (const words of await readWords(dir)) {
-        chapters.push({ words, index: searchIndex(words) });
-        await breathe(); // a long book must not hold up everyone else
+        const index = [];
+        for (let i = 0; i < words.length; i += AT_ONCE) {
+            for (const w of searchIndex(words.slice(i, i + AT_ONCE))) index.push(w);
+            await breathe(); // a long book must not hold up everyone else
+        }
+        chapters.push({ words, index });
     }
     cache.set(dir, { at: Date.now(), mtimeMs, chapters });
     if (cache.size > CACHE_MAX) {

@@ -89,6 +89,47 @@ test("while an unreachable server is asked again, it still counts as unreachable
   await link.recheckApi();
 });
 
+test("a typed address is the only one asked: out of reach, the app stays with it", async () => {
+  server.health = only("http://own.test");
+  await link.setApiOverride("http://own.test");
+  assert.deepEqual(link.getApiStatus().candidates.map((c) => c.url), ["http://own.test"]);
+  server.health = only("http://cloud.test"); // on the way: the own server is far, a public one answers
+  await link.recheckApi();
+  assert.deepEqual([link.apiHost, link.getApiStatus().state], ["http://own.test", "down"]);
+  server.health = null;
+  await link.setApiOverride(null);
+});
+
+test("while someone is here, only their own library takes over at another address", async () => {
+  server.health = null;
+  await link.recheckApi();
+  await link.keepLibrary({ host: "http://home.test", userId: "u1" });
+  // The other address is somebody else's server, or one that wants a sign-in.
+  for (const me of [{ id: "u9" }, null]) {
+    server.me = async () => me;
+    server.health = only("http://cloud.test");
+    await link.recheckApi();
+    assert.deepEqual([link.apiHost, link.getApiStatus().state], ["http://home.test", "down"]);
+  }
+  // The same library under its other name; no token of the first goes there.
+  await link.saveSession({ host: "http://home.test", token: "home-token", userId: "u1" });
+  let sent = null;
+  server.me = async (_host, headers) => ((sent = headers), { id: "u1" });
+  await link.recheckApi();
+  assert.deepEqual([link.apiHost, link.getApiStatus().state, sent], ["http://cloud.test", "ok", {}]);
+  // The next start goes to the address where it was last.
+  await link.keepLibrary({ host: "http://cloud.test", userId: "u1" });
+  const fresh = await import("../src/store/ApiLink.js?library");
+  await fresh.apiReady;
+  assert.equal(fresh.apiHost, "http://cloud.test");
+  // Nobody here: the first that answers.
+  await link.keepLibrary(null);
+  server.me = null;
+  server.health = null;
+  await link.recheckApi();
+  assert.equal(link.apiHost, "http://home.test");
+});
+
 // ---- the app's start and sign-in ---------------------------------------------------
 
 const store = configureStore({ reducer: rootReducer, middleware: (g) => g({ immutableCheck: false, serializableCheck: false }) });

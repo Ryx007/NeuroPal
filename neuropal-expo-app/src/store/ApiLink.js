@@ -12,7 +12,12 @@
 // The app starts with the first; a /healthz probe moves it to the first that
 // answers and tells everyone through subscribeApi. Expo builds EXPO_PUBLIC_*
 // into the bundle: another list needs another build, an address typed in
-// Settings doesn't (setApiOverride).
+// Settings doesn't (setApiOverride). A typed address is the only one asked:
+// when it is out of reach the app works on the phone alone, it never turns to
+// a server the person didn't choose.
+//
+// While someone is here (keepLibrary), another address of the list takes over
+// only if their library answers there as well (one home server under two names).
 //
 // '' is a LEGITIMATE candidate/host value (same-origin), not "unconfigured"
 // — every check below uses `candidates.length` / array position, never
@@ -24,15 +29,14 @@ import { Platform } from 'react-native';
 const clean = (u) => String(u || '').trim().replace(/\/+$/, '');
 
 // Issue 0 (2026-07-17): the OWNER-SET override ends the
-// rebuild-the-APK-when-the-IP-moves cycle. It lives in AsyncStorage, is
-// editable from Settings, and always probes FIRST. The baked
-// EXPO_PUBLIC_* values are only the default seed.
+// rebuild-the-APK-when-the-IP-moves cycle. It lives in AsyncStorage and is
+// editable from Settings. The baked EXPO_PUBLIC_* values are only the default.
 const OVERRIDE_KEY = 'neuropal-api-override';
 let apiOverride = null;
 
 function buildCandidates() {
+    if (apiOverride) return [clean(apiOverride)];
     const list = [];
-    if (apiOverride) list.push(clean(apiOverride));
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
         if (!__DEV__) {
@@ -142,6 +146,52 @@ async function probe(url, timeoutMs = 4000) {
     }
 }
 
+// Who is here and at which address: { host, userId }, or null.
+const LIBRARY_KEY = 'neuropal.library';
+let library = null;
+
+/** services/session.js: someone's things are here now (null: nobody's). */
+export async function keepLibrary(next) {
+    if (next?.host === library?.host && next?.userId === library?.userId) return;
+    library = next;
+    try {
+        if (next) await asyncStorage().setItem(LIBRARY_KEY, JSON.stringify(next));
+        else await asyncStorage().removeItem(LIBRARY_KEY);
+    } catch (e) {
+        // known until the app is closed; the next sign-in or start writes it again
+    }
+}
+
+// Does the person who is here have their library at `url` too? Only ever asked
+// with that address's own session, so an account's token goes nowhere new.
+async function sameLibrary(url) {
+    const session = (await readSessions())[url];
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    try {
+        const res = await fetch(`${url}/api/auth/me`, {
+            headers: session ? { Authorization: `Bearer ${session.token}` } : {},
+            signal: controller?.signal,
+        });
+        const me = res.ok ? await res.json() : null;
+        return Boolean(me) && String(me.id || me._id || '') === library?.userId;
+    } catch (e) {
+        return false;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+// Which of the addresses that answered to use; -1 = none.
+async function choose(roster, results) {
+    const up = roster.map((_, i) => i).filter((i) => results[i].ok);
+    const mine = library ? roster.indexOf(library.host) : -1;
+    if (mine < 0) return up.length ? up[0] : -1;
+    if (results[mine].ok) return mine;
+    for (const i of up) if (await sameLibrary(roster[i])) return i; // eslint-disable-line no-await-in-loop
+    return -1;
+}
+
 let inFlight = null;
 
 // Probe every candidate in parallel and switch to the first healthy one in
@@ -154,7 +204,8 @@ export function recheckApi() {
     const roster = candidates;
     status.checking = true;
     notify();
-    const mine = Promise.all(roster.map((u) => probe(u))).then((results) => {
+    const mine = Promise.all(roster.map((u) => probe(u))).then(async (results) => {
+        const winnerIdx = roster === candidates ? await choose(roster, results) : -1;
         // The address was changed meanwhile: these answers are about the old
         // list and must not switch back to it. The new list has its own probe.
         if (roster !== candidates) return status;
@@ -164,10 +215,7 @@ export function recheckApi() {
             ok: results[i].ok,
             ms: results[i].ok ? results[i].ms : null,
         }));
-        // Index-based, not `roster.find(...)` — a winning same-origin ('')
-        // candidate is falsy and `find`'s result can't be distinguished from
-        // "nothing matched" by truthiness alone.
-        const winnerIdx = results.findIndex((r) => r.ok);
+        // Index-based: a winning same-origin ('') candidate is falsy.
         if (winnerIdx >= 0 && roster[winnerIdx] !== apiHost) setHost(roster[winnerIdx]);
         status.state = winnerIdx >= 0 ? 'ok' : 'down';
         status.checking = false;
@@ -221,6 +269,8 @@ export const apiReady = (async () => {
             candidates = buildCandidates();
             setHost(apiOverride);
         }
+        library = JSON.parse((await AsyncStorage.getItem(LIBRARY_KEY)) || 'null');
+        if (library && candidates.includes(library.host)) setHost(library.host);
     } catch (e) {
         // no storage (tests/SSR) — baked candidates only
     }

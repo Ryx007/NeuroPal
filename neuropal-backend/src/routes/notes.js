@@ -76,7 +76,8 @@ router.get(
 
 // ---------------------------------------------------------------------------
 // POST /api/notes  body: { kind, title?, contentMarkdown?, strokes?,
-//                          documentId?, anchor? }
+//                          documentId?, anchor?, clientId? }
+// The same clientId again is the same note: it takes the newer content.
 // ---------------------------------------------------------------------------
 router.post(
     '/',
@@ -84,6 +85,19 @@ router.post(
     asyncHandler(async (req, res) => {
         const { out, error } = validateBody(req.body || {});
         if (error) return res.status(400).json({ error });
+        const { clientId } = req.body;
+        if (clientId !== undefined) {
+            if (typeof clientId !== 'string' || !/^[\w-]{1,64}$/.test(clientId)) {
+                return res.status(400).json({ error: 'clientId must be 1 to 64 letters, digits, - or _' });
+            }
+            const before = await Note.findOne({ userId: req.userId, clientId, deletedAt: null });
+            if (before) {
+                Object.assign(before, out);
+                await before.save();
+                return res.json(before);
+            }
+            out.clientId = clientId;
+        }
         const note = await Note.create({ ...out, userId: req.userId });
         res.status(201).json(note);
     }),
@@ -91,6 +105,8 @@ router.post(
 
 // ---------------------------------------------------------------------------
 // PUT /api/notes/:id — partial update (title/content/strokes/anchor)
+// `base`: the updatedAt of the version this one was written on. When another
+// device saved since, the answer is 409 with that version, and nothing changes.
 // ---------------------------------------------------------------------------
 router.put(
     '/:id',
@@ -104,6 +120,12 @@ router.put(
         if (!note) return res.status(404).json({ error: 'note not found' });
         const { out, error } = validateBody(req.body || {}, { partial: true });
         if (error) return res.status(400).json({ error });
+        const { base } = req.body || {};
+        if (base !== undefined && base !== null) {
+            const at = typeof base === 'string' ? Date.parse(base) : NaN;
+            if (Number.isNaN(at)) return res.status(400).json({ error: 'base must be a date' });
+            if (note.updatedAt.getTime() > at) return res.status(409).json({ error: 'this note was changed on another device', note });
+        }
         // Issue 2: the ONLY permitted kind change is the one-way lossless
         // upgrade typed/ink → canvas (the unified editor's first save).
         if (out.kind !== undefined && out.kind !== note.kind && out.kind !== 'canvas') {

@@ -82,6 +82,15 @@ test('a book with too many files inside is refused before anything is unpacked',
     assert.ok(Date.now() - t0 < 30000);
 });
 
+test('what a book may cost the search has a limit', () => {
+    const { searchable, MAX_WORDS } = require('../src/services/epubUnpack');
+    const chapter = (n) => Array.from({ length: n }, () => 'word');
+    const small = [chapter(10), chapter(3)];
+    assert.deepEqual(searchable(small), small);
+    const kept = searchable([chapter(10), chapter(MAX_WORDS), chapter(5)]);
+    assert.deepEqual(kept.map((c) => c.length), [10, MAX_WORDS - 10, 0]);
+});
+
 test('unpacking skips zip-slip names and writes only inside the book folder', async () => {
     const { unpackEpub } = require('../src/services/epubUnpack');
     const zip = new AdmZip();

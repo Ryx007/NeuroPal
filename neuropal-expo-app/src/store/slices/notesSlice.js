@@ -13,7 +13,9 @@ import { createSlice, nanoid } from "@reduxjs/toolkit";
 //     unsure,         // from version 4, which kept no record of failed saves
 //     problem }       // the server refused it: "too-big" | "refused"
 //
-// `id` never changes; `_id` is the server's and arrives with the first save.
+// `id` never changes; `_id` is the server's and arrives with the first save. The
+// server keeps the `id` of a note made here as `clientId`: a first save that goes
+// out twice makes one note.
 // `gone` lists deletions the server hasn't confirmed: [{ _id, at }].
 
 const now = () => new Date().toISOString();
@@ -189,6 +191,15 @@ const notesSlice = createSlice({
         if (!raw || !raw._id || deleted.has(String(raw._id))) continue;
         const theirs = fromServer(raw);
         let mine = byServerId.get(theirs._id);
+        const ours = !mine && raw.clientId && state.items.find((n) => !n._id && n.id === raw.clientId);
+        if (ours) {
+          // Our own first save: the app was closed before its answer was written down.
+          Object.assign(ours, { _id: theirs._id, serverAt: theirs.updatedAt, dirty: contentKey(theirs) !== contentKey(ours) });
+          delete ours.sentKey;
+          listed.add(ours.id);
+          next.push(ours);
+          continue;
+        }
         if (!mine && unanswered.length) {
           // Our own first save, whose answer was lost.
           const key = contentKey(theirs);
@@ -226,9 +237,14 @@ const notesSlice = createSlice({
         delete mine.sentKey;
       }
       // Not in the list: never sent, saved since it was asked for, or edited
-      // here. What was deleted on another device goes.
+      // here. What was deleted on another device goes. A note from version 4 may
+      // come from another server altogether: it stays, and goes there as a new one.
       for (const n of state.items) {
-        if (listed.has(n.id) || (n._id && !n.dirty && !settled(n))) continue;
+        if (listed.has(n.id)) continue;
+        if (n._id && n.unsure) {
+          Object.assign(n, { _id: null, serverAt: null, dirty: true });
+          delete n.unsure;
+        } else if (n._id && !n.dirty && !settled(n)) continue;
         next.push(n);
       }
       state.items = next.sort(newestFirst);

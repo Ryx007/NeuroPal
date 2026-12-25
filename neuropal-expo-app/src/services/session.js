@@ -6,7 +6,7 @@
 // its own "no" (401) brings the sign-in; a server that is down or far away signs
 // nobody out. Only a new phone waits for the first answer.
 import { USE_MOCK, apiClient, clearDocTickets, describeNetworkError } from "./network";
-import { apiHost, apiReady, clearSession, forgetSignOut, getApiStatus, getSession, hostOf, isCurrentSession, isCurrentSession401, onUnauthorized, recheckApi, saveSession, subscribeApi, wasSignedOut } from "../store/ApiLink";
+import { apiHost, apiReady, clearSession, forgetSignOut, getApiStatus, getSession, hostOf, isCurrentSession, isCurrentSession401, keepLibrary, onUnauthorized, recheckApi, saveSession, subscribeApi, wasSignedOut } from "../store/ApiLink";
 import { allHere } from "../store/reducer";
 import { hydrateUser, resetAuth, updateLogin } from "../store/slices/authSlice";
 import { forgetShared } from "../utils/shareFile";
@@ -24,18 +24,24 @@ const idOf = (user) => String(user?.id || user?._id || "");
 // sync hears of it.
 async function enter(user) {
   await phone.use(idOf(user), { homeServer: user.email === HOME_SERVER_USER });
+  await keepLibrary({ host: apiHost, userId: idOf(user) });
   await forgetSignOut();
   store.dispatch(hydrateUser(user));
 }
 
-let asking = null;
+let asking = null; // { host, answer }
 
 /** Asks the server who this is. `first`: nothing is known yet, so any answer decides. */
 function whoAmI({ first = false } = {}) {
-  asking ??= (async () => {
+  const host = apiHost;
+  // A question to an address the app has left meanwhile answers nothing here.
+  if (asking?.host === host) return asking.answer;
+  const mine = { host };
+  asking = mine;
+  mine.answer = (async () => {
     try {
       const response = await apiClient.get("auth/me", { timeout: ASK_TIMEOUT_MS });
-      if (!(await isCurrentSession(response.config))) return; // somebody signed in or out meanwhile
+      if (host !== apiHost || !(await isCurrentSession(response.config))) return; // somebody signed in or out meanwhile
       const me = response.data;
       if (!idOf(me)) throw new Error("The answer wasn't from NeuroPal"); // a proxy's page
       if (me.token) await saveSession({ host: hostOf(response.config.baseURL), token: me.token, userId: idOf(me) });
@@ -46,23 +52,25 @@ function whoAmI({ first = false } = {}) {
       // everywhere (sign-in calls are left out there, so say it here).
       if (status === 401) {
         if (await isCurrentSession401(error).catch(() => true)) await signedOutBy(hostOf(error.config?.baseURL));
-      } else if (first) {
+      } else if (first && host === apiHost) {
         // Nothing NeuroPal at this address: the sign-in lets it be changed. No
         // answer at all: the app works on the phone alone, unless someone
         // signed out here.
         store.dispatch(updateLogin(status !== 404 && !(await wasSignedOut())));
       }
     } finally {
-      asking = null;
+      if (asking === mine) asking = null;
     }
   })();
-  return asking;
+  return mine.answer;
 }
 
 async function signedOutBy(host) {
   await clearSession(host);
   clearDocTickets();
-  if (host === apiHost) store.dispatch(resetAuth());
+  if (host !== apiHost) return;
+  await keepLibrary(null);
+  store.dispatch(resetAuth());
 }
 
 async function boot() {

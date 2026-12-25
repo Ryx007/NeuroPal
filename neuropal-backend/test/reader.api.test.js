@@ -119,6 +119,27 @@ test('two devices: what each changed arrives at the other, the newer change wins
     assert.equal(await models.Annotation.countDocuments({ documentId: doc._id }), 3);
 });
 
+test('a note: the same first save twice is one note, and a save on an old version changes nothing', async () => {
+    const page = (n) => ({ kind: 'canvas', title: 'Plan', blocks: [], strokes: Array.from({ length: n }, () => ({ points: [[1, 1]], color: '#000', width: 2 })) });
+    const first = await call(ann, 'POST', '/notes', { ...page(1), clientId: 'n-abc-1' });
+    assert.equal(first.status, 201);
+    const again = await call(ann, 'POST', '/notes', { ...page(2), clientId: 'n-abc-1' });
+    assert.deepEqual([again.status, again.body._id, again.body.strokes.length], [200, first.body._id, 2]);
+    assert.equal((await call(ann, 'POST', '/notes', { ...page(1), clientId: 'no spaces' })).status, 400);
+
+    const url = `/notes/${first.body._id}`;
+    // The laptop saves; the phone still has the version before.
+    const laptop = await call(ann, 'PUT', url, { ...page(6), base: again.body.updatedAt });
+    assert.equal(laptop.status, 200);
+    const phone = await call(ann, 'PUT', url, { ...page(3), base: again.body.updatedAt });
+    assert.equal(phone.status, 409);
+    assert.equal(phone.body.note.strokes.length, 6);
+    assert.equal((await call(ann, 'PUT', url, { ...page(3), base: laptop.body.updatedAt })).status, 200);
+    assert.equal((await call(ann, 'PUT', url, page(4))).status, 200, 'older app versions send no base');
+    assert.equal((await call(ann, 'PUT', url, { ...page(4), base: 'yesterday' })).status, 400);
+    assert.equal((await call(ann, 'GET', '/notes')).body.length, 1);
+});
+
 test('marks made by older app versions take part, and those versions see the new ones', async () => {
     const doc = await textDoc(ann, 'old.txt', 'one two three');
     const old = await call(ann, 'POST', `/documents/${doc._id}/annotations`, { kind: 'highlight', wordStart: 3, wordEnd: 6, color: '#F5C451', excerpt: 'old one', page: 2 });

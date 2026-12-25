@@ -138,7 +138,7 @@ BEFORE the check. AI routes spend a per-user daily budget
 | `POST /api/search/papers/import` | `{title, pdfUrl(https)[,source,authors,year,id]}` | 201 Document — downloads through `services/safeFetch.js` (public addresses only, DNS-pinned, every redirect re-checked, streamed to disk ≤ 150 MB, generic errors), rejects non-PDF bodies, ingests |
 | `POST /api/viz/spec` | `{prompt[,provider,force]}` | P5: `{template:'<id>'}` when the prompt matches a VERIFIED client template (the LLM is never allowed to re-derive physics we ship correct: HOM, double-slit, wells/tunnelling, Mach–Zehnder, hydrogen (2D+3D), Bloch, pendulum, standing waves, Lissajous — `force:true` bypasses); else `{title,blurb,sliders,drawJs,model,provider}` — LLM-written canvas sim, hard-validated via `utils/vizSpec.js` (bad spec → 502), ALWAYS labelled "AI-generated — unverified physics" in the UI |
 | `GET/POST /api/simulations`, `DELETE /:id` | POST: `{title, kind:'template'\|'ai', templateId?/spec?}` | P5 saved sims (model `SavedSimulation`, soft-delete). The SPEC is persisted, never a render — saved sims re-open live and sync across devices; 'ai' specs re-run the same validator before persisting |
-| `GET/POST /api/notes`, `PUT/DELETE /:id` | GET: `?documentId=` optional. POST/PUT: `{kind:'typed'\|'ink'\|'canvas', title, contentMarkdown?, strokes?, blocks?, documentId?, anchor?{wordStart,wordEnd,page}}` | P6 notes + Issue 2 (2026-07-19) unified canvas. `'canvas'` = ONE surface: `blocks` (positioned text boxes `[{id,type:'text',x,y,w,content:<Markdown>}]`, `w:-1` = stretch to right margin, numeric x/y/w validated server-side) + `strokes` (`[{points:[[x,y]…],color,width}]`) together. Legacy typed/ink open losslessly in the unified editor and upgrade on first save — the ONLY kind change the PUT permits is `→ 'canvas'` (typed's `contentMarkdown` field is kept alongside the migrated block). `anchor` pins a note to a reader position |
+| `GET/POST /api/notes`, `PUT/DELETE /:id` | GET: `?documentId=` optional. POST/PUT: `{kind:'typed'\|'ink'\|'canvas', title, contentMarkdown?, strokes?, blocks?, documentId?, anchor?{wordStart,wordEnd,page}}` | P6 notes + Issue 2 (2026-07-19) unified canvas. `'canvas'` = ONE surface: `blocks` (positioned text boxes `[{id,type:'text',x,y,w,content:<Markdown>}]`, `w:-1` = stretch to right margin, numeric x/y/w validated server-side) + `strokes` (`[{points:[[x,y]…],color,width}]`) together. Legacy typed/ink open losslessly in the unified editor and upgrade on first save — the ONLY kind change the PUT permits is `→ 'canvas'` (typed's `contentMarkdown` field is kept alongside the migrated block). `anchor` pins a note to a reader position. 2026-12-25: POST takes `clientId` (the app's own id): the same one again updates and returns that note, so a first save sent twice is one note. PUT takes `base` (the `updatedAt` it was written on): when the server's note is newer it answers 409 `{error, note}` and changes nothing; without `base` it is as before |
 | `GET /api/ai/provider` | — | active provider + models + localMode |
 | `POST /api/pal/breakdown` | `{task ≤ 500 chars}` | 2026-10-24, Pal assistant: `{steps:[3–7 strings], provider, model}`; 400 missing, 422 too long, 502 model failure/unusable steps, 503 exposed quota error. The app falls back to offline template steps and says so. Since 2026-10-29 a crisis-sounding task (same pattern and whitespace normalising as `/chat`) gets `{steps:[], crisis:true, reply}` without the model, the cap or the budget — every app checks first and shows the calming steps instead |
 | `POST /api/pal/chat` | `{message ≤ 1000, context?}` | `{reply, crisis, provider?, model?}`. `context` = `{state, localTime "HH:MM", nextAnchor{title,at,inMinutes}, minimumDay[], palName, talkStyle, people}`. Both turns stored in `CompanionMessage` (thread `"pal"`). A crisis-sounding message gets a fixed careful reply and skips the model, the caps and the budget (the app checks first and never sends those) |
@@ -307,13 +307,19 @@ Settings → "Backend connection" shows active host + per-candidate
 reachability. All EXPO_PUBLIC_* are bundle-time inlined: restart the bundler
 / rebuild the APK to CHANGE the list — the probe only picks among baked
 candidates.
+**2026-12-25, two rules on top (`store/ApiLink.js`):** an address typed in
+Settings is the ONLY candidate — out of reach means the app works on the phone
+alone, never that it turns to the baked public server (it used to: leaving the
+house signed the person out and wiped the documents kept on the phone). And
+while someone is signed in, another address of the list takes over only when
+`auth/me` there names the same person (`keepLibrary`, `sameLibrary`): one home
+server under two names, not two servers.
 `services/network.js` is the reader/study client (opt-in mock via
 `EXPO_PUBLIC_USE_MOCK=true`, NEVER silent fallback — unreachable backend must
 be a visible error: Library banner + Retry, reader error notes, boot toast).
-**There is NO login screen** (removed 2026-07-08 per owner): the navigator
-renders onboarding/tabs unconditionally; the auth bootstrap only hydrates
-name/tweaks in the background. `src/screens/LoginScreen.jsx` still exists
-but is never routed to — re-gate it only for a future LOCAL_MODE=false build.
+Sign-in: `services/session.js` decides at the start (a stored session, or a
+home server that asks for none) and shows `screens/LoginScreen.jsx` only when
+the server itself says 401. (Until 0.3 there was no login screen at all.)
 `store/ApiRequest.js` is the screens' hook (toasts, 401 logout, `rethrow`
 opt-in). Reader: backend docs carry no `sections` → `fetchReaderDocument`
 pulls `/text` **only once status is `ready`** (mojibake guard). With a

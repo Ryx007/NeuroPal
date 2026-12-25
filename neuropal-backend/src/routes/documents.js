@@ -3,7 +3,7 @@ const fs = require('fs/promises');
 const { Router } = require('express');
 const multer = require('multer');
 
-const { Document, DocumentChunk, ReadingSession } = require('../models');
+const { Document, DocumentChunk, ReadingSession, User } = require('../models');
 const requireAuth = require('../middleware/auth');
 const { requireDocAccess } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
@@ -111,6 +111,13 @@ router.post(
             await fs.rm(req.file.path, { force: true }).catch(() => {});
             throw err;
         });
+
+        // The account was deleted while the file was arriving: nothing of it stays.
+        if (!(await User.exists({ _id: req.userId, deletedAt: null }))) {
+            await Document.deleteOne({ _id: doc._id });
+            await fs.rm(req.file.path, { force: true });
+            return res.status(401).json({ error: 'this account was deleted' });
+        }
 
         // Fire-and-forget — ingestPipeline catches its own errors and writes
         // them back to the Document row. We don't await so the client gets

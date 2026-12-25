@@ -168,7 +168,8 @@ export function createPersistence({ store, kv, files, tell = () => {} }) {
         const id = String(n?.id || "");
         if (!id || seen.has(id)) continue;
         // Sent before, but maybe not in its last form (`unsure`); never sent (`dirty`).
-        const note = { ...n, id, _id: n._id ? String(n._id) : null, rev: 1, dirty: !n._id, ...(n._id ? { unsure: true } : {}) };
+        const kind = ["typed", "ink", "canvas"].includes(n.kind) ? n.kind : "canvas"; // the first ink notes had none
+        const note = { ...n, id, kind, _id: n._id ? String(n._id) : null, rev: 1, dirty: !n._id, ...(n._id ? { unsure: true } : {}) };
         items.push(note);
         try {
           await folder.write(id, note);

@@ -29,10 +29,19 @@ public enum PalLogic {
 
     /// For text that isn't a talk with Pal (a brain-dump line, a wish for the
     /// look, a question about a paper): only when it is about the person, so
-    /// "suicide rates by year" in someone's notes is left alone.
+    /// "suicide rates by year" in someone's notes is left alone, and so are
+    /// the words of a passage that a question carries.
     public static func soundsLikeOwnCrisis(_ text: String) -> Bool {
-        ownCrisis.matches(crisisCheckText(text))
+        ownCrisis.matches(crisisCheckText(ownWords(text)))
     }
+
+    /// A question about a passage without the passage.
+    static func ownWords(_ text: String) -> String {
+        quoteAfter.replaceFirst(in: quoteBefore.replaceFirst(in: text, with: ""), with: "")
+    }
+
+    private static let quoteBefore = JSRegex(quoteBeforePattern)
+    private static let quoteAfter = JSRegex(quoteAfterPattern)
 
     /// The same careful answer as the server's CRISIS_REPLY.
     public static let crisisReply = "I’m really glad you told me. I can’t help with this on my own, and you deserve real "
