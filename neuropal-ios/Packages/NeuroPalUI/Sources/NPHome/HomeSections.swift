@@ -349,9 +349,9 @@ struct ReadingSection: View {
                             CoverView(title: item.title, author: item.author, picture: picture)
                                 .frame(width: size == "L" ? 88 : 64)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(theme.rowTitle).foregroundStyle(theme.onSurface).lineLimit(3)
+                                Text(item.title).font(theme.rowTitle).foregroundStyle(theme.onSurface).lineLimit(typeSize > .large ? nil : 3)
                                 if let chapter = item.chapter {
-                                    Text(chapter).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(2)
+                                    Text(chapter).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(typeSize > .large ? nil : 2)
                                 }
                                 if !left.isEmpty { Text(left).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant) }
                             }

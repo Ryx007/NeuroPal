@@ -65,6 +65,7 @@ public struct SettingsRootView: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 24)
                 }
+                .npClearOfWindowButtons()
                 .background(NPBackground())
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationTitle("Settings")

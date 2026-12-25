@@ -341,8 +341,8 @@ public struct AnchorAccessoryView: View {
                 Group {
                     Text(a.title).font(.system(size: 16, weight: .semibold)).lineLimit(1).widgetAccentable()
                     Text("At \(DayWords.clock(a, on: model.now))").font(.system(size: 14))
-                    Text(DayWords.until(a, now: model.now)).font(.system(size: 13)).foregroundStyle(.secondary)
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                    // One line's room: the give or take is for VoiceOver and the app.
+                    Text(DayWords.when(a, now: model.now)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .privacySensitive()
             } else {
