@@ -200,6 +200,8 @@ def _():
 
 @step("library")
 def _():
+    if not find(r"library\b.*", 4, need=False):
+        tap(r"open navigation", 3, need=False)
     tap(r"library\b.*")
     find(r"twelve pages.*", 25)
     time.sleep(3)

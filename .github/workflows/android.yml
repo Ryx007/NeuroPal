@@ -24,9 +24,18 @@ permissions:
 
 jobs:
   expo:
-    name: NeuroPal (Expo)
+    # Two builds side by side: the server's address is part of the bundle, and a
+    # second bundle in the same folder would be the first one again.
+    name: NeuroPal (Expo, for the ${{ matrix.for }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { for: phone, abi: arm64-v8a, server: "https://api.ryx007.work", artifact: NeuroPal-android }
+          # The emulator's processor, and a server on the machine it runs on.
+          - { for: trial, abi: x86_64, server: "http://10.0.2.2:4400", artifact: trial-expo }
     defaults:
       run:
         working-directory: neuropal-expo-app
@@ -47,38 +56,27 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-expo-${{ hashFiles('neuropal-expo-app/package-lock.json') }}
-          restore-keys: gradle-expo-
+          key: gradle-expo-${{ matrix.for }}-${{ hashFiles('neuropal-expo-app/package-lock.json') }}
+          restore-keys: gradle-expo-${{ matrix.for }}-
       - run: npm ci
       # The native project is made from app.json and plugins/ each time.
       - run: npx expo prebuild --platform android --no-install
       - name: Build
         working-directory: neuropal-expo-app/android
         env:
-          EXPO_PUBLIC_API_BASE_URL: https://api.ryx007.work
+          EXPO_PUBLIC_API_BASE_URL: ${{ matrix.server }}
           NODE_ENV: production
         run: |
-          ./gradlew assembleRelease --build-cache --no-daemon --console=plain \
-            -PreactNativeArchitectures=arm64-v8a > ../build.log 2>&1 && RC=0 || RC=$?
+          ./gradlew assembleRelease --no-daemon --console=plain \
+            -PreactNativeArchitectures=${{ matrix.abi }} > ../build.log 2>&1 && RC=0 || RC=$?
           grep -E "^e: |error:|FAILURE|What went wrong|BUILD " -A6 ../build.log | head -80
+          grep -aq "${{ matrix.server }}" app/build/generated/assets/react/release/index.android.bundle || grep -rlaq "${{ matrix.server }}" app/build/generated/assets || echo "(the server's address isn't readable in the bundle)"
           exit $RC
       - uses: actions/upload-artifact@v4
         with:
-          name: NeuroPal-android
+          name: ${{ matrix.artifact }}
           path: neuropal-expo-app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
-      # The same app for the emulator: its processor, and a server on the runner.
-      - name: Build for the trial
-        working-directory: neuropal-expo-app/android
-        env:
-          EXPO_PUBLIC_API_BASE_URL: http://10.0.2.2:4400
-          NODE_ENV: production
-        run: ./gradlew assembleRelease --build-cache --no-daemon --console=plain -PreactNativeArchitectures=x86_64 > ../trial.log 2>&1 || { tail -60 ../trial.log; exit 1; }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: trial-expo
-          path: neuropal-expo-app/android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 7
 
   flutter:
     name: NeuroPal F (Flutter)
