@@ -34,6 +34,34 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("the click a browser sends after a tap is not a second tap, whichever chapter it lands in", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(5), textChapter(6)]);
+      const f = await inside(page, 0);
+      const click = (pointerType) => f.evaluate((t) => document.body.dispatchEvent(new PointerEvent("click", { bubbles: true, detail: 1, pointerType: t, clientX: 200, clientY: 300 })), pointerType);
+      await click("touch");
+      await page.waitForTimeout(60);
+      assert.equal((await eventsOf(page, "tap")).length, 0);
+      await click("mouse");
+      await page.waitForTimeout(60);
+      assert.equal((await eventsOf(page, "tap")).length, 1);
+      await page.context().close();
+    });
+
+    test("a word said just as the page is turned by hand doesn't take it back", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20), textChapter(3)]);
+      const speak = (word) => say(page, { type: "speak", chapter: 0, word, playing: true, follow: true });
+      await speak(0);
+      await after(page, () => say(page, { type: "turn", dir: 1 }), (x) => x.page === 1);
+      await speak(1);
+      await page.waitForTimeout(200);
+      assert.equal((await lastPage(page)).page, 1);
+      await page.waitForTimeout(400);
+      await after(page, () => speak(2), (x) => x.page === 0 && x.reason === "voice");
+      await page.context().close();
+    });
+
     test("swipes follow the finger: a short one goes back, a real one turns, at the end into the next chapter", async () => {
       const page = await fresh();
       await read(page, [textChapter(5), textChapter(6)]);
