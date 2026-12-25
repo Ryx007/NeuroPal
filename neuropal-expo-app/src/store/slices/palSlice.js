@@ -3,34 +3,22 @@ import { createSlice, current, isDraft, nanoid } from "@reduxjs/toolkit";
 import { TEXT_MAX, adoptDump, canonical, cleanDumpTombs, cleanText, isDayBody, shortTitle, stamps, stampsFrom, withTombstone } from "../../services/dayModel.js";
 import { addTask, addTodo } from "./homeSlice.js";
 
-// Pal as a buddy: the floating bubble + the assistant sheet (PalSheet).
-//
-// CONTRACT with the Android widget (keep exactly): mounted at `state.pal`;
-// `openSheet` / `closeSheet` ('pal/openSheet' / 'pal/closeSheet', no
-// payload); `state.pal.sheetOpen` boolean. The widget's "Ask Pal" button
-// dispatches {type: 'pal/openSheet'}.
-//
-// Persisted (AppProviders, "np.pal.v1"): bubbleHidden, dump, dumpGone, chat,
-// sit, sits. Never persisted: sheetOpen, section (the sheet always starts
-// closed).
+// Pal, the assistant: the brain dump, the chat, and "Sit with me". Saved by
+// store/persist.js (persistedPal).
 //
 // The brain dump syncs with the day (docs/DAY-SYNC.md, services/daySync.js):
-// `dump` stays the live list the sheet shows; a deleted line leaves a
+// `dump` is the live list; a deleted line leaves a
 // tombstone in `dumpGone` ({id, deletedAt}) until the server has it.
 //
 // `sit` is the running "Sit with me" session. Its clock is the focus timer
-// (focusSlice): the session's endsAt IS focus.endsAt, so Home's Focus tile
-// and the Toolbox pomodoro show the same block. PalBuddyHost watches the two
-// and ends the session when the block ends.
+// (focusSlice): the session's endsAt IS focus.endsAt, so Home and the focus
+// page show the same block. components/pal/sitControl.js watches the two and
+// ends the session when the block ends.
 
-export const PAL_SECTIONS = ["now", "breakdown", "dump", "sit", "talk"];
-const CHAT_KEEP = 30; // stored; the sheet shows the last 10
+const CHAT_KEEP = 30;
 const SITS_KEEP = 30;
 
 const initialState = {
-  sheetOpen: false,
-  section: null, // null = the list of actions
-  bubbleHidden: false,
   dump: [], // [{ id, text, at }], newest first
   dumpGone: [], // [{ id, deletedAt }] — deleted lines, for day sync
   chat: [], // [{ id, role: 'user' | 'pal', text, at, crisis?, local? }]
@@ -40,7 +28,6 @@ const initialState = {
   sits: [], // finished sessions the user noted: [{ id, minutes, label, note, at }]
 };
 
-const validSection = (s) => (PAL_SECTIONS.includes(s) ? s : null);
 const text = (v, max = 2000) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 // A brain-dump line syncs: the server's own text rule, so it comes back unchanged.
 const dumpText = (v) => cleanText(v, TEXT_MAX.dump);
@@ -63,7 +50,6 @@ const palSlice = createSlice({
   reducers: {
     hydratePal(state, action) {
       const p = action.payload && typeof action.payload === "object" ? action.payload : {};
-      state.bubbleHidden = Boolean(p.bubbleHidden);
       // Fields this app doesn't use (from the server) are kept.
       state.dump = cleanList(p.dump, 1000, (d) =>
         dumpText(d.text) ? { ...withoutUnsafe(d), id: String(d.id || nanoid()), text: dumpText(d.text), at: String(d.at || isoNow()) } : null
@@ -97,28 +83,6 @@ const palSlice = createSlice({
         note: text(x.note, 500),
         at: String(x.at || isoNow()),
       }));
-    },
-
-    // ---- the sheet (widget contract) ----
-    openSheet(state) {
-      state.sheetOpen = true;
-      // A running or just-finished sit is what you came back for.
-      state.section = state.sit ? "sit" : null;
-    },
-    closeSheet(state) {
-      state.sheetOpen = false;
-      state.section = null;
-    },
-    // Open the sheet straight on one action (e.g. openPalSheet('talk')).
-    openSection(state, action) {
-      state.sheetOpen = true;
-      state.section = validSection(action.payload);
-    },
-    setSection(state, action) {
-      state.section = validSection(action.payload);
-    },
-    setBubbleHidden(state, action) {
-      state.bubbleHidden = Boolean(action.payload);
     },
 
     // ---- brain dump ----
@@ -222,12 +186,6 @@ const palSlice = createSlice({
     },
   },
   extraReducers: (builder) => {
-    // The session ended (signed out, or the server said so): a sheet asked
-    // for meanwhile must not pop up after the next sign-in.
-    builder.addCase("auth/resetAuth", (state) => {
-      state.sheetOpen = false;
-      state.section = null;
-    });
     // Day sync (homeSlice.adoptDay): the dump half of the server's answer.
     // Same rule as the other sections: lines the answer doesn't mention stay.
     builder.addCase("home/adoptDay", (state, action) => {
@@ -239,21 +197,11 @@ const palSlice = createSlice({
       if (canonical(r.live) !== canonical(snap.dump)) state.dump = r.live;
       if (canonical(r.gone) !== canonical(snap.dumpGone)) state.dumpGone = r.gone;
     });
-    // The day belonged to another account (homeSlice.resetDay).
-    builder.addCase("home/resetDay", (state) => {
-      state.dump = [];
-      state.dumpGone = [];
-    });
   },
 });
 
 export const {
   hydratePal,
-  openSheet,
-  closeSheet,
-  openSection,
-  setSection,
-  setBubbleHidden,
   addDump,
   removeDump,
   pushChat,
@@ -268,8 +216,7 @@ export const {
 // The brain dump's "Minimum day" / "To-do" buttons. A task or to-do keeps
 // less text than a dump line (§8 "Text limits"), so a line that doesn't fit
 // whole stays in the dump and its end is never lost; the target gets a
-// shortened copy (whole words, "…"). Returns true when the line stayed (the
-// sheet says so).
+// shortened copy (whole words, "…"). Returns true when the line stayed.
 export const moveDumpLine = (item, where) => (dispatch) => {
   if (!item || typeof item.text !== "string") return false;
   const title = shortTitle(item.text, where === "day" ? TEXT_MAX.taskTitle : TEXT_MAX.todoTitle);
@@ -279,9 +226,9 @@ export const moveDumpLine = (item, where) => (dispatch) => {
   return !fits;
 };
 
-// What AppProviders writes to storage.
+// What stays on the phone.
 export function persistedPal(pal) {
-  return { bubbleHidden: pal.bubbleHidden, dump: pal.dump, dumpGone: pal.dumpGone, chat: pal.chat, sit: pal.sit, sits: pal.sits };
+  return { dump: pal.dump, dumpGone: pal.dumpGone, chat: pal.chat, sit: pal.sit, sits: pal.sits };
 }
 
 export default palSlice.reducer;

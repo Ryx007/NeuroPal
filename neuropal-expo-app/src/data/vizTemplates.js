@@ -1,83 +1,97 @@
-// Physics visualizer templates (Module 9 Tier 1). Each is a fully
-// self-contained HTML document — canvas + inline JS + its own parameter
-// sliders — rendered in a WebView (native) or iframe (web). No network, no
-// external libraries: everything must work offline on the LAN.
+// The simulations that come with the app: hand-written, checked physics on a
+// canvas, each with its own sliders. They run in a WebView (an iframe in a
+// browser) without network or libraries.
 
-const BASE_CSS = `
-  html,body{margin:0;padding:0;background:#131313;color:#E4E2E1;
-    font-family:-apple-system,Roboto,sans-serif;overflow-x:hidden}
-  canvas{display:block;width:100vw;height:62vh;background:#0E0E0E}
-  .panel{padding:14px 16px}
-  .row{display:flex;align-items:center;gap:10px;margin:10px 0}
-  .row label{flex:0 0 118px;font-size:12px;letter-spacing:.6px;color:#D0C6C8}
-  .row input[type=range]{flex:1;accent-color:#FF7F8E}
-  .row output{flex:0 0 64px;text-align:right;font-family:monospace;
-    font-size:12px;color:#FF7F8E}
-  h2{font-size:14px;margin:12px 16px 0;letter-spacing:1px;color:#FF7F8E}
-  p{font-size:12px;color:#D0C6C8;margin:6px 16px;line-height:1.5}
-  .vizbtn{background:#1F2020;color:#E4E2E1;border:1px solid #534347;
-    border-radius:10px;padding:6px 14px;font-size:14px;cursor:pointer}
-  .presetrow{display:flex;gap:8px;padding:8px 16px;flex-wrap:wrap}
-  .presetrow button{background:#1F2020;color:#FFAFC1;border:1px solid #534347;
-    border-radius:99px;padding:6px 12px;font-size:13px;font-family:monospace;cursor:pointer}
-  .readout{font-family:monospace;font-size:12px;color:#F3C77B;
-    padding:6px 16px;white-space:pre-wrap}
-`;
+// What a simulation is made of: { blurb, sliders, script, extraHtml }. The page
+// around it is built when it is shown, in the colours of the app.
+const page = (blurb, sliders, script, extraHtml = "") => ({ blurb, sliders, script, extraHtml });
 
-export function buildVizPage(title, blurb, sliders, script, extraHtml = "") {
-  const sliderHtml = sliders
+const text = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const css = ({ surface, onSurface, onSurfaceVariant, control, accentText, dark }) => `
+  :root{color-scheme:${dark ? "dark" : "light"}}
+  html,body{margin:0;background:${surface};color:${onSurface};font:16px/1.5 system-ui,Roboto,sans-serif;overflow-x:hidden}
+  canvas{display:block;width:100%;height:58vh;background:#0E0E0E}
+  main{box-sizing:border-box;padding:12px 20px 32px}
+  p{margin:12px 0 0;color:${onSurfaceVariant}}
+  .row{display:grid;grid-template-columns:1fr auto;column-gap:16px;margin-top:4px}
+  .row output{font-variant-numeric:tabular-nums}
+  .row input[type=range]{grid-column:1/-1;width:100%;height:48px;margin:0;accent-color:${accentText}}
+  input[type=range]{height:48px;accent-color:${accentText}}
+  button{min-width:48px;min-height:48px;padding:8px 18px;border:1.5px solid ${control};border-radius:24px;background:none;color:inherit;font:inherit;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:3px solid ${accentText};outline-offset:2px}
+  .presetrow{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .readout{font-family:monospace;font-size:14px;white-space:pre-wrap;margin:8px 0}
+  @media (min-aspect-ratio:5/4) and (min-width:560px){
+    body{display:grid;grid-template-columns:3fr 2fr;height:100vh}
+    canvas{height:100vh}
+    main{height:100vh;overflow-y:auto}
+  }`;
+
+/**
+ * One self-contained page: the canvas, its controls, what it shows. `still`: it
+ * starts paused (less motion), and moves only when a control does.
+ */
+export function buildVizPage({ blurb, sliders = [], script, extraHtml = "" }, palette, still = false) {
+  const rows = sliders
     .map(
-      (s) => `
-    <div class="row">
-      <label for="${s.id}">${s.label}</label>
-      <input type="range" id="${s.id}" min="${s.min}" max="${s.max}"
-             step="${s.step}" value="${s.value}">
-      <output id="${s.id}-out">${s.value}</output>
-    </div>`
+      (s) => `<div class="row"><label for="${text(s.id)}">${text(s.label)}</label><output id="${text(s.id)}-out" for="${text(s.id)}">${text(s.value)}</output>
+<input type="range" id="${text(s.id)}" min="${Number(s.min)}" max="${Number(s.max)}" step="${Number(s.step) || "any"}" value="${Number(s.value)}"></div>`
     )
     .join("");
-
-  return `<!DOCTYPE html><html><head>
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<style>${BASE_CSS}</style></head><body>
-<canvas id="c"></canvas>
-<h2>${title.toUpperCase()}</h2>
-<p>${blurb}</p>
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>${css(palette)}</style></head><body>
+<canvas id="c" role="img" aria-label="The simulation"></canvas>
+<main><button id="np-pause"></button>
 ${extraHtml}
-<div class="panel">${sliderHtml}</div>
+${rows}
+<p>${text(blurb)}</p></main>
 <script>
+// Pausing holds back the next frame; a control that moves lets one through.
+const nextFrame = window.requestAnimationFrame.bind(window);
+const own = document.getElementById('play'); // one that has a pause of its own
+let paused = ${Boolean(still)} && !own, held = [];
+window.requestAnimationFrame = (fn) => (paused ? (held.push(fn), 0) : nextFrame(fn));
+const letThrough = () => held.splice(0).forEach((fn) => nextFrame(fn));
+const pauseButton = document.getElementById('np-pause');
+const sayPause = () => { pauseButton.textContent = paused ? 'Play' : 'Pause'; };
+pauseButton.onclick = () => { paused = !paused; sayPause(); if (!paused) letThrough(); };
+sayPause();
+if (own) pauseButton.remove();
+addEventListener('input', () => { if (paused) letThrough(); });
+addEventListener('click', () => { if (paused) letThrough(); });
+
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-function fit(){ canvas.width = innerWidth * devicePixelRatio;
-  canvas.height = innerHeight * 0.62 * devicePixelRatio;
-  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); }
+function fit(){ canvas.width = canvas.clientWidth * devicePixelRatio;
+  canvas.height = canvas.clientHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); if (paused) letThrough(); }
 fit(); addEventListener('resize', fit);
 const P = {};
 document.querySelectorAll('input[type=range]').forEach(el => {
   P[el.id] = parseFloat(el.value);
   el.addEventListener('input', () => {
     P[el.id] = parseFloat(el.value);
-    document.getElementById(el.id + '-out').textContent = el.value;
+    const said = document.getElementById(el.id + '-out');
+    if (said) said.textContent = el.value;
   });
 });
 const W = () => canvas.width / devicePixelRatio;
 const H = () => canvas.height / devicePixelRatio;
 ${script}
+if (own && ${Boolean(still)}) own.click();
 </script></body></html>`;
 }
-
-const page = buildVizPage;
 
 export const VIZ_TEMPLATES = [
   {
     id: "hom",
     title: "Hong–Ou–Mandel interference",
     icon: "call-merge",
-    verified: true,
     blurb:
       "Two indistinguishable photons on a 50/50 beam-splitter: |1,1⟩ → (|2,0⟩−|0,2⟩)/√2 — they BUNCH, coincidences vanish. Sweep the delay and trace the dip.",
-    html: page(
-      "Hong–Ou–Mandel",
+    spec: page(
       "P_coinc(Δt) = ½·[1 − V·e^{−(Δt/τc)²}]. At Δt=0, V=1 every pair exits the SAME port (bunching) — the dip. Distinguishable photons (V→0) give the classical ½.",
       [
         { id: "dt", label: "Delay Δt", min: -4, max: 4, step: 0.05, value: 0 },
@@ -246,11 +260,9 @@ draw();`
     id: "doubleslit",
     title: "Single-photon double slit",
     icon: "blur-linear",
-    verified: true,
     blurb:
       "Photons arrive ONE at a time — each lands at a single point, yet the fringe pattern builds up. I(y) ∝ cos²(πd·y/λL)·sinc²(πa·y/λL).",
-    html: page(
-      "Single-photon double slit",
+    spec: page(
       "Each dot is one photon, sampled from |ψ₁+ψ₂|². The interference pattern emerges statistically — no photon 'splits'. Slit separation d sets fringe spacing; slit width a sets the envelope.",
       [
         { id: "d", label: "Separation d (µm)", min: 10, max: 100, step: 1, value: 40 },
@@ -364,11 +376,9 @@ draw();`
     id: "wells",
     title: "1D wells & tunnelling",
     icon: "vertical-align-bottom",
-    verified: true,
     blurb:
       "Infinite / finite square well, harmonic oscillator, and barrier tunnelling — real eigenvalues (transcendental roots for the finite well), exact T(E) for the barrier. ħ = m = 1.",
-    html: page(
-      "1D potentials",
+    spec: page(
       "Pick a potential. Levels are computed, not sketched: the finite well solves k·tan(kL/2)=κ / −k·cot(kL/2)=κ; the barrier readout is the exact transmission coefficient.",
       [
         { id: "n", label: "State n", min: 1, max: 6, step: 1, value: 1 },
@@ -596,18 +606,16 @@ function draw(){
 function fact(n){ let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; }
 draw();`,
       `<div id="modes" class="presetrow"></div>
-       <div id="readout" class="readout" aria-live="polite"></div>`
+       <div id="readout" class="readout"></div>`
     ),
   },
   {
     id: "machzehnder",
     title: "Mach–Zehnder interferometer",
     icon: "device-hub",
-    verified: true,
     blurb:
       "One photon, two paths: P(D1)=cos²(φ/2). Block either arm and interference DIES — each photon then reaches BS2 by one path and detectors go 50/50 (of the surviving half).",
-    html: page(
-      "Mach–Zehnder interferometer",
+    spec: page(
       "Single photons through BS1 → mirrors → phase φ on the upper arm → BS2. With both arms open the output oscillates with φ; blocking an arm destroys the superposition.",
       [
         { id: "phi", label: "Phase φ (deg)", min: 0, max: 360, step: 2, value: 0 },
@@ -769,18 +777,16 @@ function draw(){
 }
 draw();`,
       `<div id="blocks" class="presetrow"></div>
-       <div id="readout" class="readout" aria-live="polite"></div>`
+       <div id="readout" class="readout"></div>`
     ),
   },
   {
     id: "hydrogen",
     title: "Hydrogen densities",
     icon: "adjust",
-    verified: true,
     blurb:
       "Radial density r²|R_nl|² and angular density |Y_lm|² for any (n,l,m) up to n=5 — real Laguerre/Legendre recurrences, numerically normalized. Bohr radii units.",
-    html: page(
-      "Hydrogen atom densities",
+    spec: page(
       "Left: where the electron lives radially (note the n−l−1 nodes). Right: the angular shape |Y_lm(θ)|² (φ-symmetric). l is clamped below n, |m| ≤ l.",
       [
         { id: "n", label: "n", min: 1, max: 5, step: 1, value: 2 },
@@ -898,12 +904,10 @@ draw();`
     id: "hydrogen3d",
     title: "Hydrogen orbitals — 3D cloud",
     icon: "3d-rotation",
-    verified: true,
     blurb:
       "Drag to rotate a Monte-Carlo cloud of |ψ_nlm|² — 3000 electrons' worth of probability, sampled from the real density. See the dumbbells, donuts and shells in space.",
-    html: page(
-      "Hydrogen orbital in 3D",
-      "Points are sampled from |ψ_nlm|² = |R_nl|²·|Y_lm|² (φ uniform for the |m| density). Drag to orbit the view; it slow-spins on its own otherwise.",
+    spec: page(
+      "Points are sampled from |ψ_nlm|² = |R_nl|²·|Y_lm|² (φ uniform for the |m| density). Drag it, or use the buttons, to look from another side.",
       [
         { id: "n", label: "n", min: 1, max: 4, step: 1, value: 3 },
         { id: "l", label: "l", min: 0, max: 3, step: 1, value: 2 },
@@ -1037,7 +1041,10 @@ function draw(){
   ctx.fillText('(n,l,|m|) = (' + n + ',' + l + ',' + m + ')   drag to rotate', 14, 20);
   requestAnimationFrame(draw);
 }
-draw();`
+draw();
+for (const [id, dy, dp] of [['left', -0.35, 0], ['right', 0.35, 0], ['up', 0, -0.25], ['down', 0, 0.25]])
+  document.getElementById(id).onclick = () => { yaw += dy; pitch = Math.max(-1.4, Math.min(1.4, pitch + dp)); };`,
+      `<div class="presetrow"><button id="left">Turn left</button><button id="right">Turn right</button><button id="up">Tilt up</button><button id="down">Tilt down</button></div>`
     ),
   },
   {
@@ -1045,8 +1052,7 @@ draw();`
     title: "Damped pendulum",
     icon: "schedule",
     blurb: "θ̈ = −(g/L)·sinθ − γθ̇ — integrated live (RK-lite). Push it past small angles and watch anharmonicity.",
-    html: page(
-      "Damped pendulum",
+    spec: page(
       "Full nonlinear equation — not the small-angle approximation. γ is the damping coefficient.",
       [
         { id: "L", label: "Length L (m)", min: 0.2, max: 3, step: 0.1, value: 1 },
@@ -1082,8 +1088,7 @@ draw();`
     title: "Two-source interference",
     icon: "waves",
     blurb: "Two coherent point sources — the classic double-slit intensity pattern, animated in real time.",
-    html: page(
-      "Two-source interference",
+    spec: page(
       "Brightness ∝ |ψ₁+ψ₂|². Change the separation d and wavelength λ and watch the fringes move.",
       [
         { id: "d", label: "Separation d", min: 10, max: 160, step: 2, value: 60 },
@@ -1121,8 +1126,7 @@ draw();`
     title: "Standing waves",
     icon: "graphic-eq",
     blurb: "A string fixed at both ends: pick the harmonic n and watch nodes and antinodes form.",
-    html: page(
-      "Standing waves on a string",
+    spec: page(
       "y(x,t) = A·sin(nπx/L)·cos(ωt). The n-th harmonic has n−1 interior nodes.",
       [
         { id: "n", label: "Harmonic n", min: 1, max: 8, step: 1, value: 2 },
@@ -1162,8 +1166,7 @@ draw();`
     title: "Lissajous figures",
     icon: "all-inclusive",
     blurb: "x = sin(a·t+δ), y = sin(b·t) — frequency ratios draw closed curves; irrational ratios never close.",
-    html: page(
-      "Lissajous figures",
+    spec: page(
       "The oscilloscope classic. Try a:b = 3:2 with δ = 90°.",
       [
         { id: "a", label: "Freq a", min: 1, max: 9, step: 1, value: 3 },
@@ -1196,8 +1199,7 @@ draw();`
     icon: "public",
     blurb:
       "Qiskit-style single qubit |\u03c8\u27e9 = cos(\u03b8/2)|0\u27e9 + e^{i\u03c6}sin(\u03b8/2)|1\u27e9 \u2014 drag the state, scrub time, read \u27e8\u03c3\u27e9 live.",
-    html: page(
-      "Bloch sphere",
+    spec: page(
       "Drag directly on the sphere to move |\u03c8\u27e9. Presets jump to the six cardinal states; \u03c9 precesses about \u1e91 (Larmor).",
       [
         { id: "theta", label: "\u03b8 (deg)", min: 0, max: 180, step: 1, value: 60 },
@@ -1237,7 +1239,7 @@ PRESETS.forEach(([label, th, ph]) => {
   b.onclick = () => { setState(th, ph); t = 0; tScrub.value = 0; };
   presetRow.appendChild(b);
 });
-playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? '\u23f8' : '\u25b6'; };
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Hold still' : 'Let it turn'; };
 tScrub.addEventListener('input', () => { t = parseFloat(tScrub.value); });
 
 function setState(thDeg, phDeg){
@@ -1397,13 +1399,10 @@ function draw(){
   requestAnimationFrame(draw);
 }
 draw();`,
-      `<div class="row" style="padding:0 16px">
-        <button id="play" class="vizbtn" aria-label="Play or pause precession">\u23f8</button>
-        <button id="dragmode" class="vizbtn" aria-label="Toggle whether dragging moves the state or rotates the view">Drag: state</button>
-        <input type="range" id="tscrub" min="0" max="20" step="0.01" value="0" aria-label="Time scrub" style="flex:1;accent-color:#F3C77B">
-      </div>
+      `<div class="presetrow"><button id="play">Hold still</button><button id="dragmode">Drag: state</button></div>
       <div id="presets" class="presetrow"></div>
-      <div id="readout" class="readout" aria-live="polite"></div>`
+      <div id="readout" class="readout"></div>
+      <div class="row"><label for="tscrub">Time</label><output id="tscrub-out">0</output><input type="range" id="tscrub" min="0" max="20" step="0.01" value="0"></div>`
     ),
   },
 ];

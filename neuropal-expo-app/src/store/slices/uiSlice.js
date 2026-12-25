@@ -5,7 +5,6 @@ const initialState = {
   accent: "ruby",
   readerFont: "inter",
   readerLayout: "split",
-  density: "calm",
   fontSize: 20,
   lineSpacing: 1.7,
   // Issue 1 — EPUB page margin (px). Only the EPUB reader consumes it; the
@@ -19,11 +18,10 @@ const initialState = {
   // System TTS voice identifier (from Speech.getAvailableVoicesAsync).
   // null = platform default. Distinct from `voice` (the tone/pitch preset).
   voiceId: null,
-  // App-wide "Reduce motion" (Settings → Appearance), for either skin. On,
+  // "Reduce motion" (Settings), for either skin. On,
   // every motion level becomes Still, exactly like the phone's own
   // reduce-motion setting (ThemeProvider), so it works when that is off.
   reduceMotion: false,
-  tweaksOpen: false,
 };
 
 const uiSlice = createSlice({
@@ -31,10 +29,7 @@ const uiSlice = createSlice({
   initialState,
   reducers: {
     hydrateUi(state, action) {
-      Object.assign(state, {
-        ...action.payload,
-        tweaksOpen: false,
-      });
+      for (const key of Object.keys(initialState)) if (action.payload?.[key] !== undefined) state[key] = action.payload[key];
     },
     setTheme(state, action) {
       state.theme = action.payload;
@@ -47,9 +42,6 @@ const uiSlice = createSlice({
     },
     setReaderLayout(state, action) {
       state.readerLayout = action.payload;
-    },
-    setDensity(state, action) {
-      state.density = action.payload;
     },
     setFontSize(state, action) {
       state.fontSize = action.payload;
@@ -75,16 +67,12 @@ const uiSlice = createSlice({
     setReduceMotion(state, action) {
       state.reduceMotion = Boolean(action.payload);
     },
-    setTweaksOpen(state, action) {
-      state.tweaksOpen = action.payload;
-    },
   },
 });
 
 export const {
   hydrateUi,
   setAccent,
-  setDensity,
   setFontSize,
   setLineSpacing,
   setReaderFont,
@@ -92,7 +80,6 @@ export const {
   setReaderMargin,
   setReduceMotion,
   setTheme,
-  setTweaksOpen,
   setVoice,
   setVoiceId,
   setSpeakEquations,

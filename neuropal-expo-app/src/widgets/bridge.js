@@ -3,7 +3,7 @@
 
 import { middleOfState } from "../components/home/stateScale";
 import { recordCheckin, setNervousState } from "../store/slices/homeSlice";
-import { buildSnapshot, latestCheckin, snapshotKey } from "./model";
+import { buildSnapshot, snapshotKey } from "./model";
 import { refreshPalWidgets } from "./render";
 import { getLinkKey, readSnapshot, takeCheckins, writeSnapshot } from "./storage";
 
@@ -57,18 +57,17 @@ export function createWidgetBridge({ store, getPalette }) {
     return flushChain;
   }
 
-  // Apply check-ins tapped on the widget: the latest one becomes the state —
-  // unless the app has a newer check-in of its own, which wins (the widget
-  // tap then only joins the history, in time order).
+  // Check-ins tapped on the widget while the app was closed: all of them join
+  // the history, each at the time it was tapped. The newest becomes the state,
+  // unless the app has a newer check-in of its own.
   async function consumeCheckins() {
-    const latest = latestCheckin(await takeCheckins());
+    const taps = [...(await takeCheckins())].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const latest = taps.at(-1);
     if (!latest) return;
     const history = store.getState().home.checkins || [];
     const last = history.length ? Date.parse(history[history.length - 1].at) : NaN;
     const newer = !Number.isFinite(last) || Date.parse(latest.at) > last;
-    // The same as a tap on Home: into the check-in history (at the time it
-    // was tapped), the slider to that state's middle, then the usual action.
-    store.dispatch(recordCheckin({ state: latest.state, level: middleOfState(latest.state), at: latest.at }));
+    for (const tap of taps) store.dispatch(recordCheckin({ state: tap.state, level: middleOfState(tap.state), at: tap.at }));
     if (!newer) return;
     hint = latest;
     store.dispatch(setNervousState(latest.state));

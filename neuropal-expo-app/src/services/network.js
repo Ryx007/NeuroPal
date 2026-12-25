@@ -6,11 +6,14 @@ import {
   apiHost,
   baseUrl,
   getHeaders,
+  hostOf,
   isCurrentSession401,
   notifyUnauthorized,
   recheckApi,
   subscribeApi,
 } from "../store/ApiLink";
+
+import { CRISIS_REPLY, looksLikeOwnCrisis } from "./crisis";
 
 // Mock mode is OPT-IN ONLY via EXPO_PUBLIC_USE_MOCK=true — it exists so the
 // UI can be developed with no backend on the LAN. It is never a silent
@@ -32,11 +35,10 @@ subscribeApi(() => {
   apiClient.defaults.baseURL = baseUrl || undefined;
 });
 
-// Same JWT injection as ApiRequest.js — a no-op in LOCAL_MODE (the backend
-// attaches the fixed local user), but keeps this client correct if
-// LOCAL_MODE is ever turned off.
+// Each request carries the session of the server it goes to, whatever address
+// the app has moved on to meanwhile.
 apiClient.interceptors.request.use(async (config) => {
-  const headers = await getHeaders();
+  const headers = await getHeaders(config.baseURL);
   config.headers = { ...config.headers, ...headers };
   return config;
 });
@@ -55,50 +57,31 @@ apiClient.interceptors.response.use(
   async (error) => {
     const url = String(error?.config?.url || "");
     if (error?.response?.status === 401 && !error?.config?.[BACKGROUND] && !/(^|\/)auth\//.test(url)) {
-      if (await isCurrentSession401(error).catch(() => true)) notifyUnauthorized();
+      if (await isCurrentSession401(error).catch(() => true)) notifyUnauthorized(hostOf(error.config?.baseURL));
     }
     return Promise.reject(error);
   }
 );
 
 function assertConfigured() {
-  if (!apiConfigured) {
-    throw new Error(
-      "No backend configured. Set EXPO_PUBLIC_API_BASE_URL in neuropal-expo-app/.env " +
-        "(e.g. http://192.168.3.169:4000) and restart `expo start`."
-    );
-  }
+  if (!apiConfigured) throw new Error("No server address is set. Add one in Settings, under Advanced.");
 }
 
-// apiHost is '' both when genuinely unconfigured AND when the active
-// candidate is same-origin (relative, web-production) — those need
-// different words in an error message the owner reads.
-function describeHost() {
-  if (apiHost) return apiHost;
-  return apiConfigured ? "this server" : "(unset)";
-}
-
-// Turns an axios failure into a message the owner can act on. Three cases:
-// the server answered with an error, the server never answered, or the
-// request never left the device.
+// What went wrong and what to do, in one sentence.
 export function describeNetworkError(error) {
   if (error?.response) {
-    const serverMsg = error.response.data?.error;
-    return serverMsg
-      ? `Backend error ${error.response.status}: ${serverMsg}`
-      : `Backend error ${error.response.status}`;
+    const said = String(error.response.data?.error || "").trim();
+    if (said) return `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[.!?…]$/.test(said) ? "" : "."}`;
+    return `The server couldn’t do that (${error.response.status}). Try again in a moment.`;
   }
-  if (error?.code === "ECONNABORTED") {
-    return `The backend at ${describeHost()} did not answer in time — it may still be working; try again.`;
-  }
-  if (error?.request) {
-    // the request never got an answer — the active host may be the wrong one
-    // for where this device is right now; re-probe so the NEXT attempt can
-    // ride a fallback (coalesced + fire-and-forget inside ApiLink)
+  if (error?.code === "ECONNABORTED") return "The server took too long to answer. It may still be working; try again in a moment.";
+  if (error?.request || error?.code === "ERR_NETWORK") {
+    // No answer at all: this may be the wrong address for where the phone is
+    // now. The next try can use another one.
     recheckApi();
-    return `Cannot reach the server at ${describeHost()} — check your internet connection, or the address in Settings → Backend connection.`;
+    return "Can’t reach the server. Check your connection and try again.";
   }
-  return error?.message || "Unknown network error";
+  return error?.message || "Something went wrong. Try again.";
 }
 
 function buildMockAnswer(question, excerpt) {
@@ -136,6 +119,9 @@ export async function askReaderQuestion({
   excerpt,
   kind, // 'explain' routes to the passage-grounded endpoint
 }) {
+  // Someone writing about themselves gets the careful answer and the numbers to
+  // call (`crisis: true` → <CrisisAnswer/>); it is not sent anywhere.
+  if (looksLikeOwnCrisis(question)) return { answer: CRISIS_REPLY, citations: [], crisis: true };
   if (USE_MOCK) {
     return buildMockAnswer(question, excerpt);
   }
@@ -249,10 +235,12 @@ export async function uploadDocument(asset) {
 
   // Native (Android / iOS)
   const FileSystem = require("expo-file-system/legacy");
+  const base = baseUrl; // the session below belongs to this address
+  const session = await getHeaders(base);
   let result;
   try {
     result = await FileSystem.uploadAsync(
-      `${baseUrl}documents/upload`,
+      `${base}documents/upload`,
       asset.uri,
       {
         httpMethod: "POST",
@@ -260,7 +248,7 @@ export async function uploadDocument(asset) {
         fieldName: "file",
         mimeType: asset.mimeType || "application/octet-stream",
         parameters: title ? { title } : {},
-        headers: { Accept: "application/json", ...(await getHeaders()) },
+        headers: { Accept: "application/json", ...session },
       }
     );
   } catch (error) {
@@ -356,6 +344,7 @@ export async function deleteAnnotationApi(annotationId) {
 // GET /api/search/papers → { query, results:[{source,id,title,authors,year,
 // venue,abstract,pdfUrl,url,citationCount}], warnings:[] }
 export async function searchPapersApi(q, source = "all") {
+  if (looksLikeOwnCrisis(q)) return { query: q, results: [], warnings: [], crisis: true };
   assertConfigured();
   try {
     const { data } = await apiClient.get("search/papers", {
@@ -398,6 +387,7 @@ export async function importPaperApi(paper) {
 // the backend refuses to let the LLM re-derive physics we already have
 // correct templates for).
 export async function generateVizApi(prompt) {
+  if (looksLikeOwnCrisis(prompt)) return { crisis: true };
   assertConfigured();
   try {
     const { data } = await apiClient.post(
@@ -440,50 +430,6 @@ export async function deleteSimulationApi(id) {
   assertConfigured();
   try {
     await apiClient.delete(`simulations/${id}`);
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-// ---- Notes (P6 — typed + ink, synced through the Mini) ----------------------
-
-export async function listNotesApi(documentId) {
-  if (USE_MOCK) return [];
-  assertConfigured();
-  try {
-    const { data } = await apiClient.get("notes", {
-      params: documentId ? { documentId } : undefined,
-    });
-    return Array.isArray(data) ? data : [];
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-export async function createNoteApi(payload) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.post("notes", payload);
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-export async function updateNoteApi(id, payload) {
-  assertConfigured();
-  try {
-    const { data } = await apiClient.put(`notes/${id}`, payload);
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-}
-
-export async function deleteNoteApi(id) {
-  assertConfigured();
-  try {
-    await apiClient.delete(`notes/${id}`);
   } catch (error) {
     throw new Error(describeNetworkError(error));
   }
@@ -658,21 +604,6 @@ export async function syncDayApi(body) {
     if (error?.response?.status === 401) error.isCurrentSession = () => isCurrentSession401(error);
     throw error;
   }
-}
-
-// GET /api/me/day — the same answer, sending nothing.
-export async function fetchDayApi() {
-  assertConfigured();
-  const { data } = await apiClient.get("me/day", { timeout: 20000 });
-  return data;
-}
-
-// DELETE /api/me/day — erase the day on every device ({deleted, gen}). No
-// screen offers this yet (contract §3).
-export async function eraseDayApi() {
-  assertConfigured();
-  const { data } = await apiClient.delete("me/day", { timeout: 20000 });
-  return data;
 }
 
 // ---- Issue 1: EPUB dual-representation reader -------------------------------

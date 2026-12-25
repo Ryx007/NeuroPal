@@ -12,14 +12,14 @@ export const SNAPSHOT_KEY = "neuropal-widget-snapshot"; // written by the app
 export const CHECKINS_KEY = "neuropal-widget-checkins"; // appended by the widget, consumed by the app
 export const SNAPSHOT_VERSION = 1;
 
-// Pending widget check-ins kept if the app is not opened for a while. The app
-// only applies the latest one; the cap keeps the key small.
+// Pending widget check-ins kept if the app is not opened for a while; the cap
+// keeps the key small.
 export const MAX_PENDING_CHECKINS = 50;
 
-// "Ask Pal" opens the app on the assistant sheet.
+// "Ask Pal" opens the app on Pal.
 export const ASK_PAL_URL = "neuropal://pal";
 
-// "Overwhelmed" opens the app on the calming steps (the Emergency screen) and
+// "Overwhelmed" opens the app on the calming steps and
 // checks in as red there — the same as moving into red on Home. The other
 // two check-ins stay in the background.
 //

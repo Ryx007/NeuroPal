@@ -1,208 +1,157 @@
 "use client";
-// "Sit with me": body doubling. Pick 10, 25 or 45 minutes; Pal stays on
-// screen with a calm timer (minutes, not ticking seconds), asks once at
-// halfway ("Still with it? Either answer is fine."), and at the end offers to
-// note what you did. The shell watches the clock on every page.
+// "Sit with me": company while someone works. 10, 25 or 45 minutes; Pal stays
+// on the screen with the minutes that are left (no ticking seconds), asks
+// once at halfway, and at the end offers to note what was done. The shell
+// watches the clock on every page.
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { toggleTask, type DayTask } from "@/lib/neuropal/day";
 import { palSay, type PalLook, type PalMood } from "@/lib/neuropal/look";
 import { leftLabel, SIT_LENGTHS } from "@/lib/neuropal/palLogic";
-import { answerSitCheck, clearSit, endSit, saveSitNote, startSit, type PalSit, type PalSitNote } from "@/lib/neuropal/palState";
+import { answerSitCheck, clearSit, endSit, saveSitNote, startSit, useSit, type PalSit } from "@/lib/neuropal/palState";
 import { announce } from "../common/announce";
-import { CheckIcon, StopIcon } from "../common/icons";
 import { PalAvatar } from "../common/PalAvatar";
 import { useNow } from "../common/useNow";
 import styles from "./pal.module.css";
 
-const NOT_REALLY = "That’s okay. Stop here, or keep going?";
-
-export function SitPanel({ pal, sit, notes, tasks, mood }: { pal: PalLook; sit: PalSit | null; notes: PalSitNote[]; tasks: DayTask[]; mood: PalMood }) {
-  const phase = !sit ? "pick" : sit.endedAt ? "ended" : "running";
-  const headRef = useRef<HTMLHeadingElement>(null);
-  const lastPhase = useRef(phase);
-
-  // The pressed button goes away when the phase changes: focus moves to the
-  // new view's heading (only if focus was in this panel).
-  useEffect(() => {
-    if (lastPhase.current === phase) return;
-    lastPhase.current = phase;
-    const panel = headRef.current?.closest("[role=tabpanel]");
-    const active = document.activeElement;
-    if (panel && (!active || active === document.body || panel.contains(active))) headRef.current?.focus();
-  }, [phase]);
-
-  if (phase === "ended" && sit) return <SitEnded pal={pal} sit={sit} tasks={tasks} headRef={headRef} />;
-  if (phase === "running" && sit) return <SitRunning pal={pal} sit={sit} mood={mood} headRef={headRef} />;
-  return <SitPicker pal={pal} last={notes[0] ?? null} headRef={headRef} />;
-}
-
 type HeadRef = RefObject<HTMLHeadingElement | null>;
 
-function SitPicker({ pal, last, headRef }: { pal: PalLook; last: PalSitNote | null; headRef: HeadRef }) {
+export function SitPanel({ pal, tasks, mood }: { pal: PalLook; tasks: DayTask[]; mood: PalMood }) {
+  const { sit, notes } = useSit();
+  const phase = !sit ? "pick" : sit.endedAt ? "ended" : "running";
+  const head = useRef<HTMLHeadingElement>(null);
+  const was = useRef(phase);
+
+  // The pressed button goes away with its phase: the focus moves to the
+  // heading of what comes (only if it was in here).
+  useEffect(() => {
+    if (was.current === phase) return;
+    was.current = phase;
+    const panel = head.current?.closest("[role=tabpanel]");
+    const now = document.activeElement;
+    if (panel && (!now || now === document.body || panel.contains(now))) head.current?.focus();
+  }, [phase]);
+
+  if (sit?.endedAt) return <Ended pal={pal} sit={sit} tasks={tasks} head={head} />;
+  if (sit) return <Running pal={pal} sit={sit} mood={mood} head={head} />;
+  return <Pick pal={pal} last={notes[0]} head={head} />;
+}
+
+function Pick({ pal, last, head }: { pal: PalLook; last?: { minutes: number; note: string }; head: HeadRef }) {
   const id = useId();
   const [label, setLabel] = useState("");
   return (
-    <div className={styles.tool}>
-      <h2 ref={headRef} tabIndex={-1} className={`np-display ${styles.toolTitle}`}>
-        Sit with me
+    <>
+      <h2 ref={head} tabIndex={-1} className="np-heading">
+        {palSay(pal, "sit")}
       </h2>
-      <p className={styles.intro}>{palSay(pal, "sit")}</p>
-      <div>
+      <div className={styles.narrow}>
         <label htmlFor={`${id}-label`} className="np-field-label">
-          What are you working on? <span className={styles.optional}>(optional)</span>
+          What are you working on, if you like
         </label>
-        <input id={`${id}-label`} className="np-input" type="text" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} />
+        <input id={`${id}-label`} className="np-input" type="text" maxLength={120} autoComplete="off" value={label} onChange={(e) => setLabel(e.target.value)} />
       </div>
       <div className={styles.lengths} role="group" aria-label="How long">
         {SIT_LENGTHS.map((m) => (
           <button
             key={m}
             type="button"
-            className={styles.length}
+            className="np-btn np-btn--ghost"
             onClick={() => {
               startSit({ minutes: m, label });
-              announce(`${pal.name}: ${palSay(pal, "sitStart")}`);
+              announce(palSay(pal, "sitStart"));
             }}
           >
-            <span className={styles.lengthNum}>{m}</span>
-            <span className={styles.lengthUnit}>min</span>
-            <span className="np-sr-only">: sit with {pal.name} for {m} minutes</span>
+            {m} minutes
           </button>
         ))}
       </div>
-      <p className={styles.small}>Quiet company can make starting easier. You can stop any time.</p>
       {last ? (
-        <p className={styles.small}>
-          Last time: {last.minutes} min{last.note ? ` · ${last.note}` : ""}
+        <p className="np-muted">
+          Last time: {last.minutes} minutes{last.note ? `. ${last.note}` : ""}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }
 
-function SitRunning({ pal, sit, mood, headRef }: { pal: PalLook; sit: PalSit; mood: PalMood; headRef: HeadRef }) {
-  const now = useNow(1000);
+function Running({ pal, sit, mood, head }: { pal: PalLook; sit: PalSit; mood: PalMood; head: HeadRef }) {
+  const now = useNow(5000);
   const [notReally, setNotReally] = useState(false);
-  const total = Math.max(1, sit.endsAt - sit.startedAt);
-  const done = Math.max(0, Math.min(1, (now - sit.startedAt) / total));
-  const left = leftLabel(sit.endsAt, now);
-
+  const done = Math.round(100 * Math.min(1, Math.max(0, (now - sit.startedAt) / Math.max(1, sit.endsAt - sit.startedAt))));
   return (
-    <div className={`${styles.tool} ${styles.sitRunning}`}>
+    <div className={styles.running}>
       <PalAvatar pal={pal} size={136} mood={mood} />
-      <h2 ref={headRef} tabIndex={-1} className={`np-display ${styles.timer}`}>
-        {left}
-        <span className="np-sr-only">. {pal.name} is sitting with you.</span>
+      <h2 ref={head} tabIndex={-1} className="np-title">
+        {leftLabel(sit.endsAt, now)}
       </h2>
-      <p className={styles.sitLabel}>{sit.label ? `Working on: ${sit.label}` : "Just company. No task needed."}</p>
-      <progress className={styles.progress} max={100} value={Math.round(done * 100)} aria-label={`${Math.round(done * 100)} percent of this sit done`} />
+      {sit.label ? <p>{sit.label}</p> : null}
+      <progress className={styles.progress} max={100} value={done} aria-label="How much of the time has passed" />
       {sit.checkIn === "asked" ? (
-        <div className={`${styles.card} ${styles.cardAccent}`}>
-          <p className={styles.cardLine}>{notReally ? NOT_REALLY : palSay(pal, "sitCheck")}</p>
+        <>
+          <p role="status">{notReally ? "That’s okay. Stop here, or keep going?" : palSay(pal, "sitCheck")}</p>
           <div className={styles.actions}>
             {notReally ? (
-              <>
-                <button type="button" className="np-btn" onClick={() => endSit()}>
-                  Stop here
-                </button>
-                <button type="button" className="np-btn np-btn--ghost" onClick={() => answerSitCheck("no")}>
-                  Keep going
-                </button>
-              </>
+              <button type="button" className="np-btn np-btn--ghost" onClick={() => answerSitCheck("no")}>
+                Keep going
+              </button>
             ) : (
               <>
-                <button type="button" className="np-btn" onClick={() => answerSitCheck("yes")}>
-                  Still going
+                <button type="button" className="np-btn np-btn--ghost" onClick={() => answerSitCheck("yes")}>
+                  Still with it
                 </button>
-                <button
-                  type="button"
-                  className="np-btn np-btn--ghost"
-                  onClick={() => {
-                    setNotReally(true);
-                    announce(`${pal.name}: ${NOT_REALLY}`);
-                  }}
-                >
+                <button type="button" className="np-btn np-btn--ghost" onClick={() => setNotReally(true)}>
                   Not really
                 </button>
               </>
             )}
           </div>
-        </div>
-      ) : (
-        <p className={styles.intro}>{palSay(pal, "sitStart")}</p>
-      )}
-      <div className={styles.actions}>
-        <button type="button" className="np-btn" onClick={() => endSit()}>
-          <CheckIcon />
-          I’m done
-        </button>
-        <button type="button" className="np-btn np-btn--ghost" onClick={() => endSit()}>
-          <StopIcon />
-          Stop early
-        </button>
-      </div>
+        </>
+      ) : null}
+      <button type="button" className="np-btn" onClick={() => endSit()}>
+        Stop here
+      </button>
     </div>
   );
 }
 
-function SitEnded({ pal, sit, tasks, headRef }: { pal: PalLook; sit: PalSit; tasks: DayTask[]; headRef: HeadRef }) {
+function Ended({ pal, sit, tasks, head }: { pal: PalLook; sit: PalSit; tasks: DayTask[]; head: HeadRef }) {
   const id = useId();
   const [note, setNote] = useState("");
-  const [ticked, setTicked] = useState(false);
-  const task = sit.taskId ? (tasks.find((t) => t.id === sit.taskId) ?? null) : null;
-  const spent = Math.max(1, Math.round(((sit.endedAt || sit.endsAt) - sit.startedAt) / 60000));
-  const summary =
-    sit.endReason === "time"
-      ? `That was ${sit.minutes} ${sit.minutes === 1 ? "minute" : "minutes"}${sit.label ? ` on ${sit.label}` : ""}.`
-      : `You stopped after ${spent} ${spent === 1 ? "minute" : "minutes"}. That counts.`;
-
+  const task = tasks.find((t) => t.id === sit.taskId);
+  const minutes = sit.endReason === "time" ? sit.minutes : Math.max(1, Math.round(((sit.endedAt || sit.endsAt) - sit.startedAt) / 60000));
+  const spent = `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
   return (
-    <div className={styles.tool}>
-      <PalAvatar pal={pal} size={104} mood="okay" />
-      <h2 ref={headRef} tabIndex={-1} className={`np-display ${styles.toolTitle}`}>
-        {palSay(pal, "sitEnd")}
+    <form
+      className={styles.ended}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!note.trim()) return;
+        saveSitNote(note);
+        announce("Saved.");
+      }}
+    >
+      <h2 ref={head} tabIndex={-1} className="np-heading">
+        {sit.endReason === "time" ? `That was ${spent}${sit.label ? ` on ${sit.label}` : ""}.` : `You stopped after ${spent}. That counts.`}
       </h2>
-      <p className={styles.intro}>{summary}</p>
-      {task && !task.done && !ticked ? (
-        <div>
-          <button
-            type="button"
-            className="np-btn np-btn--ghost"
-            onClick={() => {
-              toggleTask(task.id);
-              setTicked(true);
-              announce("Ticked off today’s list.");
-            }}
-          >
-            <CheckIcon />
-            Tick off “{task.title}”
-          </button>
-        </div>
+      {task ? (
+        <button type="button" className="np-btn np-btn--ghost" aria-pressed={task.done} onClick={() => toggleTask(task.id)}>
+          {task.done ? `“${task.title}” is ticked off` : `Tick off “${task.title}”`}
+        </button>
       ) : null}
-      {ticked ? <p className={styles.ack}>Ticked off today’s list.</p> : null}
-      <div>
+      <div className={styles.narrow}>
         <label htmlFor={`${id}-note`} className="np-field-label">
-          What did you do? <span className={styles.optional}>(optional)</span>
+          {palSay(pal, "sitEnd")}
         </label>
-        <textarea id={`${id}-note`} className={`np-input ${styles.textarea}`} rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+        <textarea id={`${id}-note`} className="np-input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className={styles.actions}>
-        <button
-          type="button"
-          className="np-btn"
-          aria-disabled={!note.trim()}
-          onClick={() => {
-            if (!note.trim()) return;
-            saveSitNote(note);
-            announce("Saved.");
-          }}
-        >
-          Save note
+        <button type="submit" className="np-btn" aria-disabled={!note.trim() || undefined}>
+          Save the note
         </button>
-        <button type="button" className="np-btn np-btn--ghost" onClick={() => clearSit()}>
+        <button type="button" className="np-btn np-btn--quiet" onClick={() => clearSit()}>
           Not now
         </button>
       </div>
-    </div>
+    </form>
   );
 }

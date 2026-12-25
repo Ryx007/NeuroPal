@@ -1,29 +1,25 @@
 "use client";
-// "Talk": a short chat with Pal (POST /api/pal/chat), the last 10 messages
-// on screen. Every message goes through the crisis check FIRST: one that
-// sounds like a crisis is never sent; Pal answers here with a careful reply,
-// the calming steps and people to call. The server's own crisis reply
-// (crisis: true) is shown the same way. Replies are spoken by the announcer.
-import Link from "next/link";
+// "Talk": a plain conversation with Pal (POST /api/pal/chat). Every message
+// goes through the crisis check first: one that sounds like a crisis is
+// never sent; Pal answers here, with the calming steps and people to call.
+// The server's own crisis reply is shown the same way.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/lib/neuropal/client";
-import type { DayData } from "@/lib/neuropal/day";
+import { currentState, type DayData } from "@/lib/neuropal/day";
 import { palSay, type PalLook } from "@/lib/neuropal/look";
-import { clearPalChat, palChat } from "@/lib/neuropal/pal";
 import { currentAccount, personalOpen } from "@/lib/neuropal/owner";
+import { clearPalChat, palChat } from "@/lib/neuropal/pal";
 import { chatContext, CRISIS_REPLY, looksLikeCrisis, MESSAGE_MAX_CHARS } from "@/lib/neuropal/palLogic";
-import { CHAT_SHOWN, clearLocalChat, pushChat, useChat, type PalChatItem } from "@/lib/neuropal/palState";
+import { CHAT_SHOWN, clearLocalChat, pushChat, useChat } from "@/lib/neuropal/palState";
 import { announce } from "../common/announce";
-import { ROUTES } from "../common/appNav";
 import { HelpLines } from "../common/HelpLines";
+import { openCalm } from "../common/appNav";
 import { LeafIcon, SendIcon } from "../common/icons";
 import styles from "./pal.module.css";
 
-function fallbackLine(pal: PalLook, e: unknown): string {
-  if (e instanceof ApiError) {
-    if (e.status === 0 && !/took too long/.test(e.message)) return palSay(pal, "talkOffline");
-    if (e.status === 429) return e.message || "That’s a lot of chat for now. The other tools here still work.";
-  }
+function sorry(pal: PalLook, e: unknown): string {
+  if (e instanceof ApiError && e.offline) return palSay(pal, "talkOffline");
+  if (e instanceof ApiError && e.status === 429) return e.message || "That’s a lot of chat for now. The other tools still work.";
   return palSay(pal, "talkError");
 }
 
@@ -31,174 +27,140 @@ export function TalkPanel({ pal, day }: { pal: PalLook; day: DayData }) {
   const id = useId();
   const chat = useChat();
   const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [cleared, setCleared] = useState<string | null>(null);
-  const listRef = useRef<HTMLOListElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const alive = useRef(true);
-  const shown = chat.slice(-CHAT_SHOWN);
+  const [busy, setBusy] = useState(false);
+  const [clearing, setClearing] = useState<"ask" | string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const here = useRef(true);
 
   useEffect(() => {
-    alive.current = true;
+    here.current = true;
     return () => {
-      alive.current = false;
+      here.current = false;
     };
   }, []);
-
-  // Keep the newest message in view.
+  // The newest message in view.
   useEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [chat.length, sending]);
+    list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [chat.length, busy]);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
+    if (!text || busy) return;
     setDraft("");
-    setCleared(null);
-    // The reply belongs to whoever sent the message: if they sign out
-    // meanwhile, it is dropped (pushChat), never shown to the next account.
+    setClearing(null);
+    // The answer belongs to whoever asked: signed out meanwhile, it is
+    // dropped, never shown to the next person.
     const who = currentAccount();
     pushChat({ role: "user", text }, who);
-    // The safety net runs before anything leaves this browser.
     if (looksLikeCrisis(text)) {
       pushChat({ role: "pal", text: CRISIS_REPLY, crisis: true, local: true });
       announce(`${pal.name}: ${CRISIS_REPLY}`, { assertive: true });
       return;
     }
-    setSending(true);
+    setBusy(true);
     announce(`${pal.name} is thinking…`);
     let reply: string;
+    let crisis = false;
     try {
-      const context = chatContext({ state: day.state, now: new Date(), anchors: day.anchors, tasks: day.tasks, pal });
-      const r = await palChat(text, context);
-      if (!personalOpen(who)) return; // signed out meanwhile: not for whoever is here now
+      const now = new Date();
+      const r = await palChat(text, chatContext({ state: currentState(day, now), now, anchors: day.anchors, tasks: day.tasks, pal }));
       reply = r?.reply || palSay(pal, "talkError");
-      pushChat({ role: "pal", text: reply, crisis: Boolean(r?.crisis), local: !r?.reply }, who);
-      if (r?.crisis) {
-        if (alive.current) setSending(false);
-        announce(`${pal.name}: ${reply}`, { assertive: true });
-        return;
-      }
+      crisis = Boolean(r?.crisis);
+      if (!personalOpen(who)) return;
+      pushChat({ role: "pal", text: reply, crisis, local: !r?.reply }, who);
     } catch (err) {
       if (!personalOpen(who)) return;
-      reply = fallbackLine(pal, err);
+      reply = sorry(pal, err);
       pushChat({ role: "pal", text: reply, local: true }, who);
     }
-    if (!alive.current) return; // closed meanwhile: don't speak over whatever came next
-    setSending(false);
-    announce(`${pal.name}: ${reply}`);
-    inputRef.current?.focus();
+    if (!here.current) return; // closed meanwhile: don't speak over what came next
+    setBusy(false);
+    announce(`${pal.name}: ${reply}`, { assertive: crisis });
+    if (!crisis) input.current?.focus();
   };
 
-  const clearAll = async () => {
+  const clear = async () => {
     clearLocalChat();
-    setConfirmClear(false);
-    let line: string;
+    let line = "Cleared.";
     try {
       await clearPalChat();
-      line = "Cleared here and on your server.";
     } catch {
-      line = "Cleared in this browser. The server copy stays until it can be reached.";
+      line = "Cleared on this device. The server’s copy goes when it can be reached.";
     }
-    if (!alive.current) return;
-    setCleared(line);
-    inputRef.current?.focus();
+    if (!here.current) return;
+    setClearing(line);
+    input.current?.focus();
   };
 
+  const shown = chat.slice(-CHAT_SHOWN);
   return (
-    <div className={`${styles.tool} ${styles.talk}`}>
-      <h2 className={`np-display ${styles.toolTitle}`}>Talk</h2>
-      <p className={styles.intro}>{palSay(pal, "talk")}</p>
-
-      {day.state === "red" ? (
-        <div className={styles.redLine}>
-          <p>If this feels like too much, the calming steps are here.</p>
-          <Link href={ROUTES.calm} className="np-btn np-btn--small">
-            <LeafIcon />
-            Calming steps
-          </Link>
-        </div>
-      ) : null}
-
-      <ol ref={listRef} className={styles.messages} aria-label={`Chat with ${pal.name}`} tabIndex={shown.length ? 0 : undefined}>
-        {shown.map((m) => (
-          <Message key={m.id} m={m} pal={pal} />
-        ))}
-        {!shown.length ? <li className={styles.emptyChat}>No messages yet.</li> : null}
-      </ol>
-      {sending ? <p className={styles.thinking}>{pal.name} is thinking…</p> : null}
-
+    <div className={styles.talk}>
+      {shown.length ? (
+        <ol ref={list} className={styles.messages} aria-label={`Chat with ${pal.name}`}>
+          {shown.map((m) => (
+            <li key={m.id} data-mine={m.role === "user" || undefined}>
+              {/* (server text is shown as text, never as HTML) */}
+              <p>
+                <span className="np-sr-only">{m.role === "user" ? "You" : pal.name}: </span>
+                {m.text}
+              </p>
+              {m.crisis ? (
+                <div className={styles.crisis}>
+                  <button type="button" className={styles.calm} onClick={openCalm}>
+                    <LeafIcon />
+                    Open the calming steps
+                  </button>
+                  <HelpLines level={2} />
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>{palSay(pal, "talk")}</p>
+      )}
+      {busy ? <p className="np-muted">{pal.name} is thinking…</p> : null}
       <form className={styles.composer} onSubmit={send}>
-        <label htmlFor={`${id}-msg`} className="np-sr-only">
-          Message to {pal.name}
-        </label>
         <input
-          ref={inputRef}
-          id={`${id}-msg`}
+          ref={input}
+          id={`${id}-message`}
           className="np-input"
           type="text"
           autoComplete="off"
+          aria-label={`Message to ${pal.name}`}
+          placeholder={`Write to ${pal.name}`}
           maxLength={MESSAGE_MAX_CHARS}
-          placeholder={`Message ${pal.name}`}
           value={draft}
-          onChange={(e) => setDraft(e.target.value.slice(0, MESSAGE_MAX_CHARS))}
+          onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit" className={`np-btn ${styles.sendButton}`} aria-disabled={!draft.trim() || sending}>
+        <button type="submit" className="np-btn" aria-label="Send" aria-disabled={!draft.trim() || busy || undefined}>
           <SendIcon />
-          <span className="np-sr-only">Send</span>
         </button>
       </form>
-
-      <p className={styles.small}>
-        Talk sends your message and today’s plan to your NeuroPal server’s AI. If a message sounds like a crisis, {pal.name} answers
-        here and doesn’t send it. This check can miss things.
+      <p className="np-help">
+        Your message and today’s plan go to your server’s AI. One that sounds like a crisis stays here, and {pal.name} answers it himself. That check can miss things.
       </p>
-      <div className={styles.statusRow} role="status">
-        {cleared ?? ""}
-      </div>
+      {clearing && clearing !== "ask" ? <p role="status">{clearing}</p> : null}
       {chat.length ? (
-        confirmClear ? (
-          <div className={styles.confirm}>
-            <p>Clear the whole chat?</p>
-            <button type="button" className="np-btn np-btn--small" onClick={clearAll}>
-              Yes, clear it
+        <div className={styles.actions}>
+          {clearing === "ask" ? (
+            <>
+              <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => void clear()}>
+                Clear all of it
+              </button>
+              <button type="button" className="np-btn np-btn--quiet np-btn--small" onClick={() => setClearing(null)}>
+                Keep it
+              </button>
+            </>
+          ) : (
+            <button type="button" className="np-btn np-btn--quiet np-btn--small" onClick={() => setClearing("ask")}>
+              Clear the chat
             </button>
-            <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={() => setConfirmClear(false)}>
-              Keep it
-            </button>
-          </div>
-        ) : (
-          <button type="button" className={styles.textButton} onClick={() => setConfirmClear(true)}>
-            Clear chat
-            <span className="np-sr-only"> with {pal.name}</span>
-          </button>
-        )
-      ) : null}
-    </div>
-  );
-}
-
-function Message({ m, pal }: { m: PalChatItem; pal: PalLook }) {
-  const mine = m.role === "user";
-  return (
-    <li className={`${styles.message} ${mine ? styles.mine : styles.theirs}`}>
-      <div className={styles.bubble}>
-        <p className={styles.msgWho}>{mine ? "You" : pal.name}</p>
-        {/* Server text is shown as text, never as HTML. */}
-        <p className={styles.messageText}>{m.text}</p>
-      </div>
-      {m.crisis ? (
-        <div className={styles.crisis}>
-          <Link href={ROUTES.calm} className="np-btn">
-            <LeafIcon />
-            Open the calming steps
-          </Link>
-          <HelpLines level={3} />
+          )}
         </div>
       ) : null}
-    </li>
+    </div>
   );
 }

@@ -76,7 +76,6 @@ const quoted = (s: string) => `“${shorten(s)}”`;
 // ---- "What now?" ------------------------------------------------------------------
 
 export type SuggestionAction =
-  | { type: "calm" }
   | { type: "open"; tool: "dump" | "breakdown" }
   | { type: "ack" }
   | { type: "sit"; minutes: number; label: string; taskId?: string; anchorId?: string }
@@ -130,12 +129,7 @@ export function suggestionsFor({ state, now, anchors, tasks, reading, pal }: Sug
   });
 
   if (state === "red") {
-    add({
-      id: "calm",
-      title: "Take a 2-minute reset",
-      why: "You said you’re overwhelmed. Body first; everything else can wait.",
-      action: { type: "calm" },
-    });
+    // (the calming steps stand right above, with the check-in)
     add(water);
     add({ id: "sit-quiet", title: "Sit with me for 10 minutes", why: "No task. Just quiet company.", action: { type: "sit", minutes: 10, label: "" } });
     return out;

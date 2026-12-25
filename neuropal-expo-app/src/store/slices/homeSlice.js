@@ -122,10 +122,6 @@ const homeSlice = createSlice({
     setNervousState(state, action) {
       state.nervousState = action.payload;
     },
-    clearNervousState(state) {
-      state.nervousState = undefined;
-      state.nervousLevel = undefined;
-    },
     // One check-in from the Home slider or a state button: the state, its
     // exact level, and a history entry, updated together so they never
     // disagree. Home still dispatches setNervousState right after, so every
@@ -375,17 +371,12 @@ const homeSlice = createSlice({
     setDayOwner(state, action) {
       state.sync.owner = typeof action.payload === "string" && action.payload ? action.payload : null;
     },
-    // The day last synced as another account: clear it (and its gen) before
-    // anything is sent as this one (payload: the new account's id). Pal's
-    // brain dump clears on the same action (palSlice).
-    resetDay: {
-      reducer(state, action) {
-        const { today } = stampsFrom(action.meta);
-        const owner = typeof action.payload === "string" && action.payload ? action.payload : null;
-        const snap = current(state);
-        return { ...snap, ...freshHome(today, { ...defaultSyncMeta(), enabled: snap.sync.enabled, owner }) };
-      },
-      prepare: timed,
+    // The same person on another server: the day goes along and starts there as
+    // a first sync (its generations are the other server's).
+    joinDay(state, action) {
+      state.sync.owner = action.payload;
+      state.sync.gen = 0;
+      state.sync.lastSyncAt = null;
     },
     // The server's merged day (payload: the sync answer). Sections are
     // replaced unless identical (so screens and the anchor schedule don't
@@ -424,7 +415,6 @@ const homeSlice = createSlice({
 });
 
 export const {
-  clearNervousState,
   hydrateHome,
   setNervousState,
   recordCheckin,
@@ -444,12 +434,12 @@ export const {
   refreshDay,
   setDaySyncEnabled,
   setDayOwner,
-  resetDay,
+  joinDay,
   adoptDay,
 } = homeSlice.actions;
 
-// What AppProviders writes to storage ("np.home.v2"; hydrateHome reads it
-// back, old saves included).
+// What stays on the phone ("np.home.v2"; hydrateHome reads it back, old saves
+// included).
 export function persistedHome(home) {
   return {
     nervousState: home.nervousState,

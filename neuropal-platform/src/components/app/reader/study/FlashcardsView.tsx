@@ -9,7 +9,7 @@ import { ChoiceChips } from "@/components/app/common/bits";
 import { CheckIcon } from "@/components/app/common/icons";
 import { Markdown } from "@/lib/neuropal/reader/markdown";
 import { CARD_COUNTS, saveDeckProgress, useDeck } from "@/lib/neuropal/study";
-import { CardsIcon, ShuffleIcon } from "./icons";
+import { ShuffleIcon } from "./icons";
 import { Failure, Made, Working } from "./parts";
 import { cancel, run, setFlipped, setMemoryDeck, setOptions, type DocStudy } from "./state";
 import styles from "./study.module.css";
@@ -79,13 +79,10 @@ export function FlashcardsView({ docId, docTitle, study, unavailable }: Props) {
   if (!deck) {
     return (
       <>
-        <p className={styles.lead}>
-          Cards to flip: recall the answer, then choose “Again” to see the card later or “Got it” to put it away. The deck stays on this device.
-        </p>
+        <p>Recall the answer, then “Again” brings the card back later and “Got it” puts it away.</p>
         {options}
         <div className={styles.actions}>
-          <button type="button" className="np-btn np-btn--small" onClick={make} aria-disabled={busy || unavailable ? true : undefined}>
-            <CardsIcon />
+          <button type="button" className="np-btn" onClick={make} aria-disabled={busy || unavailable ? true : undefined}>
             {makeLabel}
           </button>
         </div>
@@ -130,7 +127,7 @@ export function FlashcardsView({ docId, docTitle, study, unavailable }: Props) {
         <Made label={`${total} cards`} at={deck.generatedAt} extra={stored ? "on this device" : "not kept on this device"} />
         <div className={styles.deckProgress}>
           <p className={styles.deckCount}>
-            {deck.recalled} recalled · {deck.queue.length} to go
+            {deck.recalled} recalled, {deck.queue.length} to go
           </p>
           <div className={styles.meter} aria-hidden="true">
             <span style={{ width: `${pct}%` }} />
@@ -141,12 +138,12 @@ export function FlashcardsView({ docId, docTitle, study, unavailable }: Props) {
           <>
             <div className={styles.card} data-flipped={flipped || undefined}>
               <div ref={frontRef} tabIndex={-1} className={styles.face}>
-                <p className={styles.faceLabel}>Question</p>
+                <p className="np-label">Question</p>
                 <Markdown text={card.front} className={`${styles.md} ${styles.faceText}`} mathClassName={styles.mathInline} />
               </div>
               {flipped ? (
                 <div ref={backRef} tabIndex={-1} className={`${styles.face} ${styles.back}`}>
-                  <p className={styles.faceLabel}>Answer</p>
+                  <p className="np-label">Answer</p>
                   <Markdown text={card.back} className={`${styles.md} ${styles.faceText}`} mathClassName={styles.mathInline} />
                 </div>
               ) : null}
@@ -156,12 +153,12 @@ export function FlashcardsView({ docId, docTitle, study, unavailable }: Props) {
                 <>
                   <button type="button" className="np-btn np-btn--ghost" onClick={() => grade(false)}>
                     Again
-                    <span className="np-sr-only"> — show this card again later</span>
+                    <span className="np-sr-only">: show this card again later</span>
                   </button>
                   <button type="button" className="np-btn" onClick={() => grade(true)}>
                     <CheckIcon />
                     Got it
-                    <span className="np-sr-only"> — put this card away</span>
+                    <span className="np-sr-only">: put this card away</span>
                   </button>
                 </>
               ) : (
@@ -174,11 +171,10 @@ export function FlashcardsView({ docId, docTitle, study, unavailable }: Props) {
         ) : (
           <>
             <div ref={doneRef} tabIndex={-1} className={styles.done}>
-              <p className={styles.doneTitle}>Deck complete — all {total} recalled.</p>
-              <p className={styles.lead}>Shuffle to go through them again, or make a new deck below.</p>
+              <p className={styles.doneTitle}>All {total} recalled.</p>
             </div>
             <div className={styles.actions}>
-              <button type="button" className="np-btn np-btn--small" onClick={shuffle}>
+              <button type="button" className="np-btn" onClick={shuffle}>
                 <ShuffleIcon />
                 Shuffle and start again
               </button>
@@ -188,14 +184,12 @@ export function FlashcardsView({ docId, docTitle, study, unavailable }: Props) {
       </div>
 
       <section className={styles.newDeck} aria-labelledby={`${id}-new`}>
-        <h3 id={`${id}-new`} className={styles.subhead}>
-          A new deck
+        <h3 id={`${id}-new`} className="np-label">
+          A new deck replaces this one
         </h3>
-        <p className={styles.note}>Replaces this one. You can keep going with this deck while the new one is made.</p>
         {options}
         <div className={styles.actions}>
           <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={make} aria-disabled={busy || unavailable ? true : undefined}>
-            <CardsIcon />
             {makeLabel}
           </button>
         </div>
