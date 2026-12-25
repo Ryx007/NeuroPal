@@ -38,6 +38,7 @@ Future<AppServices> boot(
     prefs: await SharedPreferences.getInstance(),
     engine: engine,
     httpClient: client ?? offlineBackend(),
+    sessions: signedIn(),
   );
   await tester.pumpWidget(NeuroPalApp(services: services));
   await tester.pumpAndSettle();
@@ -154,10 +155,8 @@ void main() {
     await tester.tap(find.byIcon(Icons.pause_rounded).first);
     await tester.pump();
     expect(controller.playing, isFalse);
-    final saved = jsonDecode(
-      services.prefs.getString('np.demo.progress.demo-cpi-basics')!,
-    ) as Map;
-    expect(saved['lastWordIndex'], 4);
+    final saved = await services.shelf!.place('demo-cpi-basics');
+    expect(saved!.position, 4);
 
     // Skip forward moves the cursor to the next paragraph.
     await tester.tap(find.byIcon(Icons.fast_forward_rounded));
@@ -178,7 +177,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'What is dead time?');
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Ask needs the backend'), findsOneWidget);
+    expect(find.textContaining('demo library is only on this phone'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
 
@@ -193,7 +192,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Backend connection'), findsOneWidget);
+    expect(find.text('Server'), findsOneWidget);
 
     // (Three server rows push the skin picker below the fold.)
     await tester.scrollUntilVisible(

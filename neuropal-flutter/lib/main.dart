@@ -7,9 +7,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'data/file_vault.dart';
 import 'data/session_store.dart';
 import 'reader/speech_engine.dart';
 import 'services.dart';
@@ -25,6 +27,7 @@ Future<void> main() async {
     prefs: prefs,
     engine: FlutterTtsEngine(),
     sessions: sessions,
+    files: DiskVault(getApplicationSupportDirectory()),
   );
   runApp(NeuroPalApp(services: services));
 }

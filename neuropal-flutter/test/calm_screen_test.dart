@@ -10,12 +10,17 @@ import 'package:neuropal/app.dart';
 import 'package:neuropal/auth/sign_in_screen.dart';
 import 'package:neuropal/calm/calm_screen.dart';
 import 'package:neuropal/home/home_screen.dart';
+import 'package:neuropal/data/session_store.dart';
 import 'package:neuropal/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fakes.dart';
 
-Future<AppServices> boot(WidgetTester tester, {required http.Client client}) async {
+Future<AppServices> boot(
+  WidgetTester tester, {
+  required http.Client client,
+  SessionStore? sessions,
+}) async {
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
@@ -27,6 +32,7 @@ Future<AppServices> boot(WidgetTester tester, {required http.Client client}) asy
     prefs: await SharedPreferences.getInstance(),
     engine: FakeSpeechEngine(),
     httpClient: client,
+    sessions: sessions,
   );
   await tester.pumpWidget(NeuroPalApp(services: services));
   await tester.pumpAndSettle();
@@ -110,7 +116,7 @@ void main() {
         null,
       ),
     );
-    await boot(tester, client: offlineBackend());
+    await boot(tester, client: offlineBackend(), sessions: signedIn());
     expect(find.byType(HomeScreen), findsOneWidget);
     await tester.tap(find.byIcon(Icons.menu_rounded));
     await tester.pumpAndSettle();

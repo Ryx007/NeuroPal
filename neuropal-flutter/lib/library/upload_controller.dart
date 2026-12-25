@@ -150,7 +150,8 @@ class UploadController extends ChangeNotifier {
     this.stall = const Duration(seconds: 60),
   });
 
-  final ApiDocumentSource source;
+  /// The library files go to now.
+  final ApiDocumentSource Function() source;
 
   /// True while the demo library is on: nothing can be uploaded to it.
   final bool Function() isDemo;
@@ -318,7 +319,7 @@ class UploadController extends ChangeNotifier {
     _notify();
     var lastPercent = -1;
     try {
-      final doc = await source.uploadDocument(
+      final doc = await source().uploadDocument(
         filename: name,
         length: file.size!,
         bytes: file.open(),

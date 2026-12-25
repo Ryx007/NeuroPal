@@ -287,7 +287,7 @@ void main() {
       final d = await Day.open();
       d.store.claim('acct-a');
       d.store.addDump('a private thought');
-      d.store.resetFor('acct-b');
+      d.store.switchTo('acct-b');
       expect(d.store.dump, isEmpty);
       expect(d.store.syncBody()['dump'], isEmpty);
       expect(d.prefs.getString(DayStore.storageKey), isNot(contains('private thought')));
@@ -933,13 +933,13 @@ void main() {
       expect(d.reopen().owner, 'acct-a');
     });
 
-    test('another account clears the day and its gen first', () async {
+    test('another account starts its own day, without this one’s gen', () async {
       final d = await Day.open();
       d.store.claim('acct-a');
       d.store.recordCheckin(NervousState.red, 0.9);
       d.store.addAnchor(anchorInput);
       d.store.applyServer({'gen': 7});
-      d.store.resetFor('acct-b');
+      d.store.switchTo('acct-b');
       expect(d.store.owner, 'acct-b');
       expect(d.store.gen, isNull);
       expect(d.store.checkins, isEmpty);
@@ -948,6 +948,37 @@ void main() {
       expect(d.store.tasks.map((t) => t.id), ['mvd-1', 'mvd-2', 'mvd-3']);
       expect(d.store.syncBody().containsKey('gen'), isFalse);
       expect(d.prefs.getString(DayStore.storageKey), isNot(contains('Morning meds')));
+    });
+
+    test('an account’s day waits on this phone, with what never synced', () async {
+      final d = await Day.open();
+      d.store.claim('acct-a');
+      d.store.applyServer({'gen': 7});
+      d.store.recordCheckin(NervousState.yellow, 0.4);
+      d.store.addDump('a thought I had on the train');
+      d.store.switchTo('acct-b');
+      d.store.addDump('of B');
+      expect(d.reopen().dump.single.text, 'of B');
+
+      d.store.switchTo('acct-a');
+      expect(d.store.owner, 'acct-a');
+      expect(d.store.gen, 7);
+      expect(d.store.state, NervousState.yellow);
+      expect(d.store.dump.single.text, 'a thought I had on the train');
+      expect(d.reopen().dump.single.text, 'a thought I had on the train');
+
+      d.store.switchTo('acct-b');
+      expect(d.store.dump.single.text, 'of B');
+    });
+
+    test('a deleted account leaves nothing', () async {
+      final d = await Day.open();
+      d.store.claim('acct-a');
+      d.store.addDump('a private thought');
+      d.store.forget('acct-a');
+      expect(d.store.dump, isEmpty);
+      expect(d.store.owner, isNull);
+      expect(d.prefs.getString(DayStore.storageKey), isNot(contains('private')));
     });
   });
 }

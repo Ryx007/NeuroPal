@@ -42,6 +42,7 @@ Future<AppServices> boot(
     prefs: await SharedPreferences.getInstance(),
     engine: FakeSpeechEngine(),
     httpClient: client ?? offlineBackend(),
+    sessions: signedIn(),
     clock: () => clock,
   );
   await tester.pumpWidget(NeuroPalApp(services: services));

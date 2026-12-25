@@ -139,6 +139,15 @@ TokenPalette resolveSignalPalette(Object? input) {
     math.min(contrastRatio(accText, container), contrastRatio(accText, surface)),
   );
 
+  final quiet = quietColours(
+    container: bs('surfaceContainer'),
+    surface: bs('surface'),
+    onSurface: bs('onSurface'),
+    accentFill: s.acc,
+    accentText: rgbToHex(accText),
+    dark: base['dark'] as bool,
+  );
+
   return TokenPalette(
     surface: bs('surface'),
     surfaceLowest: bs('surfaceLowest'),
@@ -165,6 +174,11 @@ TokenPalette resolveSignalPalette(Object? input) {
     accentInk: rgbToHex(ink),
     accentDeep: rgbToHex(deep),
     accentText: rgbToHex(accText),
+    selected: quiet.selected,
+    selectedInk: quiet.selectedInk,
+    selectedLine: quiet.selectedLine,
+    calm: quiet.calm,
+    calmInk: quiet.calmInk,
     line: bs('line'),
     control: bs('control'),
     shadowColor: bs('shadow'),

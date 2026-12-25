@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../data/backend.dart';
 import '../data/document_source.dart';
 import '../data/models.dart';
+import '../pal/crisis.dart';
 
 class AskExchange {
   AskExchange(this.question);
@@ -31,6 +32,8 @@ class AskController extends ChangeNotifier {
   bool isBusy(String documentId) =>
       (_threads[documentId] ?? const <AskExchange>[]).any((e) => e.pending);
 
+  /// A question about the person (not about a paper) never leaves the phone:
+  /// Pal's careful reply answers it.
   Future<void> ask(
     DocumentSource source,
     String documentId,
@@ -40,6 +43,11 @@ class AskController extends ChangeNotifier {
     if (q.isEmpty || isBusy(documentId)) return;
     final exchange = AskExchange(q);
     (_threads[documentId] ??= []).add(exchange);
+    if (looksLikeOwnCrisis(q)) {
+      exchange.answer = const AskAnswer(answer: kCrisisReply, crisis: true);
+      _notify();
+      return;
+    }
     _notify();
     await _run(source, documentId, exchange);
   }

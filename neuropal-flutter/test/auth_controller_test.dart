@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -48,7 +49,7 @@ void main() {
 
     test('LOCAL_MODE with /me not answering: still no sign-in; asked again when the server is back', () async {
       var restarting = true;
-      final reachable = {tailscaleHost};
+      final reachable = {cloudHost};
       final (backend, auth) = await setUpAuth(
         fakeBackend(
           reachableHosts: reachable,
@@ -66,7 +67,7 @@ void main() {
       restarting = false;
       reachable.clear();
       await backend.probe(); // gone for a moment...
-      reachable.add(tailscaleHost);
+      reachable.add(cloudHost);
       await backend.probe(); // ...and back
       await pumpEventQueue();
       expect(auth.user!.id, 'local');
@@ -153,6 +154,61 @@ void main() {
       expect(meCalls, 1, reason: 'asked again when the server comes back, not in a loop');
       expect(auth.status, AuthStatus.open);
       expect(auth.userUnknown, isTrue);
+    });
+
+    test('a server whose sign-in routes don’t answer isn’t asked without end', () {
+      fakeAsync((async) {
+        var asked = 0;
+        final client = MockClient((request) async {
+          if (request.url.path == '/healthz') {
+            return http.Response('{"status":"ok"}', 200);
+          }
+          asked += 1;
+          throw http.ClientException('Connection reset by peer', request.url);
+        });
+        late AuthController auth;
+        unawaited(setUpAuth(client).then((r) => auth = r.$2));
+        async.elapse(const Duration(minutes: 1));
+        expect(asked, inInclusiveRange(2, 5));
+        expect(auth.confirmed, isFalse);
+        auth.dispose();
+      });
+    });
+
+    test('who was signed in is known without a connection', () async {
+      final server = FakeAccountsServer();
+      final sessions = SessionStore.memory({cloudBase: server.issue('ryx@example.com')});
+      final (backend, _) = await setUpAuth(server.client(), sessions: sessions);
+      final offline = Backend(prefs: backend.prefs, client: offlineBackend(), sessions: sessions);
+      final auth = AuthController(backend: offline, sessions: sessions);
+      expect(auth.status, AuthStatus.signedIn);
+      expect(auth.user!.email, 'ryx@example.com');
+      await auth.signOut();
+      final later = AuthController(backend: offline, sessions: sessions);
+      expect(later.user, isNull);
+      expect(later.needsSignIn, isTrue);
+    });
+
+    test('deleting the account signs out; a wrong password says so', () async {
+      var body = '';
+      final server = FakeAccountsServer(
+        routes: {
+          'POST /api/auth/delete-account': (r) {
+            body = r.body;
+            return body.contains('correct horse')
+                ? jsonResponse({'deleted': true})
+                : jsonResponse({'error': 'wrong password'}, 403);
+          },
+        },
+      );
+      final sessions = SessionStore.memory({cloudBase: server.issue('ryx@example.com')});
+      final (_, auth) = await setUpAuth(server.client(), sessions: sessions);
+      final wrong = await auth.deleteAccount('nope');
+      expect(wrong!.field, AuthField.password);
+      expect(auth.needsSignIn, isFalse);
+      expect(await auth.deleteAccount('correct horse'), isNull);
+      expect(auth.needsSignIn, isTrue);
+      expect(auth.lastEmail, isNull);
     });
 
     test('server trouble on /me keeps the session, and asks again when the server is back', () async {
@@ -314,7 +370,7 @@ void main() {
       final server = FakeAccountsServer();
       final sessions = SessionStore.memory({
         cloudBase: server.issue('ryx@example.com'),
-        tailscaleBase: 'mac-token',
+        homeBase: 'mac-token',
       });
       final (_, auth) = await setUpAuth(server.client(), sessions: sessions);
       expect(auth.status, AuthStatus.signedIn);
@@ -323,7 +379,7 @@ void main() {
       expect(auth.needsSignIn, isTrue);
       expect(auth.notice, isNull); // the user's own choice: nothing to explain
       expect(sessions.tokenFor(cloudBase), isNull);
-      expect(sessions.tokenFor(tailscaleBase), 'mac-token');
+      expect(sessions.tokenFor(homeBase), 'mac-token');
     });
 
     test('signing out while /me is under way stays signed out', () async {
@@ -355,7 +411,7 @@ void main() {
         email: 'ryx@example.com',
         password: 'correct horse',
       );
-      expect(failure!.message, startsWith('Can’t reach the NeuroPal backend'));
+      expect(failure!.message, startsWith('Can’t reach api.ryx007.work'));
     });
   });
 }

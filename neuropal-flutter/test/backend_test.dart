@@ -1,18 +1,20 @@
 // Backend address selection, error envelopes, the session header and the
 // document API.
 
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:neuropal/data/backend.dart';
 import 'package:neuropal/data/document_source.dart';
+import 'package:neuropal/data/server_address.dart';
 import 'package:neuropal/data/session_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fakes.dart';
-
-const tailscale = tailscaleHost;
-const lan = '192.168.3.169';
 
 Future<Backend> makeBackend(
   http.Client client, {
@@ -28,51 +30,107 @@ Future<Backend> makeBackend(
 }
 
 void main() {
-  group('choosing the address', () {
-    test('the cloud server comes first, then Tailscale, then home Wi-Fi', () {
-      expect(kDefaultBackends.map((c) => c.base), [
-        'https://api.ryx007.work',
-        'http://ryx-mac-mini.tail73ed8.ts.net:4000',
-        'http://192.168.3.169:4000',
-      ]);
+  group('the address', () {
+    test('what a person types becomes one base, or a reason', () {
+      String? base(String typed) => parseServerAddress(typed).base;
+      expect(base(' https://api.example.org/ '), 'https://api.example.org');
+      expect(base('api.example.org'), 'https://api.example.org');
+      expect(base('https://api.example.org/api/'), 'https://api.example.org');
+      expect(base('https://example.org:8443/np'), 'https://example.org:8443/np');
+      expect(base('192.168.1.20:4000'), 'http://192.168.1.20:4000');
+      expect(base('mac-mini.local:4000'), 'http://mac-mini.local:4000');
+      expect(base('box.tail1.ts.net'), 'http://box.tail1.ts.net');
+      expect(base('100.64.0.1'), 'http://100.64.0.1');
+      for (final typed in [
+        '', 'ftp://example.org', 'https://', 'not an address', //
+        // never a sign-in across the internet in the clear
+        'http://api.example.org', 'http://8.8.8.8', 'http://172.32.0.1',
+        'http://100.128.0.1', 'http://example.org:4000',
+      ]) {
+        expect(base(typed), isNull, reason: typed);
+        expect(parseServerAddress(typed).problem, isNotEmpty, reason: typed);
+      }
     });
 
-    test('first reachable candidate in preference order wins', () async {
-      final backend = await makeBackend(fakeBackend(reachableHosts: {lan}));
-      await backend.probe();
-      expect(backend.state, BackendState.online);
-      expect(backend.active!.label, 'Home Wi-Fi');
-      final cloudResult = backend.results.first;
-      expect(cloudResult.candidate.label, 'Cloud');
-      expect(cloudResult.reachable, isFalse);
-      expect(cloudResult.error, 'connection refused');
+    test('a build knows one server, over https', () {
+      expect(kDefaultServer, startsWith('https://'));
     });
 
-    test('never fastest-wins: a slower cloud answer still wins', () async {
+    test('a server that doesn’t answer is never swapped for one that does', () async {
+      final asked = <String>[];
       final client = MockClient((request) async {
-        if (request.url.host == cloudHost) {
-          await Future<void>.delayed(const Duration(milliseconds: 80));
-        }
-        return http.Response('{"status":"ok"}', 200);
-      });
-      final backend = await makeBackend(client);
-      await backend.probe();
-      expect(backend.active!.label, 'Cloud');
-    });
-
-    test('cloud down: a slower Tailscale answer beats the LAN', () async {
-      final client = MockClient((request) async {
+        asked.add(request.url.host);
         if (request.url.host == cloudHost) {
           throw http.ClientException('Connection refused', request.url);
         }
-        if (request.url.host == tailscale) {
-          await Future<void>.delayed(const Duration(milliseconds: 80));
-        }
         return http.Response('{"status":"ok"}', 200);
       });
       final backend = await makeBackend(client);
       await backend.probe();
-      expect(backend.active!.label, 'Tailscale');
+      await expectLater(
+        backend.postJson('/api/pal/chat', {'message': 'hello'}),
+        throwsA(isA<ApiException>()),
+      );
+      await pumpEventQueue();
+      expect(backend.state, BackendState.offline);
+      expect(asked.toSet(), {cloudHost});
+      expect(backend.offlineMessage(), 'Can’t reach api.ryx007.work (connection refused).');
+    });
+
+    test('a typed address is used, kept, and can be given up', () async {
+      final backend = await makeBackend(
+        fakeBackend(reachableHosts: {homeHost, cloudHost}),
+      );
+      expect(await backend.setServer('mac-mini.local:4000/'), isNull);
+      expect(backend.server, homeBase);
+      expect(backend.isOnline, isTrue);
+      final again = Backend(prefs: backend.prefs, client: offlineBackend());
+      expect(again.server, homeBase);
+      expect(await backend.setServer('ftp://what'), isNotNull);
+      expect(backend.server, homeBase);
+      expect(await backend.setServer(null), isNull);
+      expect(backend.server, cloudBase);
+      expect(backend.customServer, isNull);
+    });
+
+    test('an address typed while the last one is being asked is asked too', () async {
+      final slow = Completer<void>();
+      final client = MockClient((request) async {
+        if (request.url.host == cloudHost) {
+          await slow.future;
+          throw http.ClientException('Connection refused', request.url);
+        }
+        return http.Response('{"status":"ok"}', 200);
+      });
+      final backend = await makeBackend(client);
+      final first = backend.probe();
+      final saved = backend.setServer(homeBase);
+      await pumpEventQueue();
+      slow.complete();
+      await Future.wait([first, saved]);
+      expect(backend.server, homeBase);
+      expect(backend.isOnline, isTrue);
+    });
+
+    test('offline: it looks again by itself while the app is in front', () {
+      fakeAsync((async) {
+        var up = false;
+        late Backend backend;
+        unawaited(
+          makeBackend(
+            MockClient((request) async {
+              if (!up) throw http.ClientException('Connection refused');
+              return http.Response('{"status":"ok"}', 200);
+            }),
+          ).then((b) => (backend = b).watch(true)),
+        );
+        async.flushMicrotasks();
+        expect(backend.state, BackendState.offline);
+        up = true;
+        async.elapse(const Duration(seconds: 6));
+        expect(backend.state, BackendState.online);
+        backend.dispose();
+      });
     });
 
     test('a name that can’t be found gets the right hint', () {
@@ -82,35 +140,9 @@ void main() {
         'name not found (is the phone online?)',
       );
       expect(
-        Backend.describeNetworkError(lookup, host: tailscale),
+        Backend.describeNetworkError(lookup, host: 'box.tail1.ts.net'),
         'name not found (is Tailscale on?)',
       );
-    });
-
-    test('a custom address from Settings is tried first', () async {
-      final backend = await makeBackend(
-        fakeBackend(reachableHosts: {'10.0.0.7', tailscale}),
-      );
-      expect(await backend.setCustomAddress('10.0.0.7:4000/'), isNull);
-      expect(backend.customAddress, 'http://10.0.0.7:4000');
-      expect(backend.active!.label, 'Custom');
-      expect(backend.prefs.getString('np.backend.override'), 'http://10.0.0.7:4000');
-    });
-
-    test('rejects an unusable custom address', () async {
-      final backend = await makeBackend(fakeBackend());
-      expect(await backend.setCustomAddress('ftp://what'), isNotNull);
-      expect(backend.customAddress, isNull);
-    });
-
-    test('nothing reachable → offline, with every reason in words', () async {
-      final backend = await makeBackend(offlineBackend());
-      await backend.probe();
-      expect(backend.state, BackendState.offline);
-      expect(backend.active, isNull);
-      expect(backend.offlineMessage(), contains('Cloud: connection refused'));
-      expect(backend.offlineMessage(), contains('Tailscale: connection refused'));
-      expect(backend.offlineMessage(), contains('Home Wi-Fi: connection refused'));
     });
   });
 
@@ -119,18 +151,18 @@ void main() {
       final requests = <http.Request>[];
       final sessions = SessionStore.memory({
         cloudBase: 'cloud-token',
-        tailscaleBase: 'mac-token',
+        homeBase: 'mac-token',
       });
       final backend = await makeBackend(
         fakeBackend(
-          reachableHosts: {cloudHost, tailscale},
+          reachableHosts: {cloudHost, homeHost},
           requests: requests,
           routes: {'GET /api/documents': (_) => jsonResponse([])},
         ),
         sessions: sessions,
       );
       await backend.getJson('/api/documents');
-      await backend.getJson('/api/documents', server: tailscaleBase);
+      await backend.getJson('/api/documents', server: homeBase);
 
       final sent = {
         for (final r in requests)
@@ -139,7 +171,7 @@ void main() {
       };
       expect(sent, {
         cloudHost: 'Bearer cloud-token',
-        tailscale: 'Bearer mac-token',
+        homeHost: 'Bearer mac-token',
       });
       // The health probe never carries a token.
       expect(
@@ -290,7 +322,7 @@ void main() {
           },
         ),
       );
-      final source = ApiDocumentSource(backend);
+      final source = ApiDocumentSource(backend, cloudBase);
 
       final docs = await source.listDocuments();
       expect(docs.single.id, 'd1');
@@ -298,20 +330,18 @@ void main() {
       expect(docs.single.ingestProgress, 0.4);
       expect(docs.single.readingProgress, 0.25);
 
-      final text = await source.getText('d1');
-      expect(text.text, 'Intro\n\nBody text.');
-      expect(text.toc.single.startParagraph, 0);
+      final text = jsonDecode(utf8.decode(await source.getText('d1'))) as Map;
+      expect(text['text'], 'Intro\n\nBody text.');
 
       final progress = await source.getProgress('d1');
-      expect(progress.lastWordIndex, 42);
+      expect((progress! as Map)['lastWordIndex'], 42);
 
-      await source.saveProgress('d1', progress: 0.5, lastWordIndex: 99);
+      await source.saveProgress('d1', {'progress': 0.5, 'lastWordIndex': 99});
       expect(patched, '{"progress":0.5,"lastWordIndex":99}');
 
       final answer = await source.ask('d1', 'Is it?');
       expect(answer.answer, startsWith('**Yes.**'));
       expect(answer.citations.single.page, 3);
-      expect(answer.provider, 'gemini');
     });
   });
 }
