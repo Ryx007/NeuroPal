@@ -252,6 +252,11 @@ class Shelf {
   Future<void> saveCover(String key, List<int> bytes) =>
       _vault.write(_at('covers/$key'), bytes);
 
+  /// Flashcards made from a document, and how far one is in them.
+  Future<Object?> deck(String id) => _json('decks/$id.json');
+  Future<void> saveDeck(String id, Object? deck) =>
+      _put('decks/$id.json', deck);
+
   // ---- documents ---------------------------------------------------------------------
 
   Future<SavedDocument?> document(String id) async => _plainId.hasMatch(id)
@@ -329,7 +334,11 @@ class Shelf {
   Future<void> forget(String id) async {
     if (!_plainId.hasMatch(id)) return;
     await drop(id);
-    for (final path in ['places/$id.json', 'marks/$id.json']) {
+    for (final path in [
+      'places/$id.json',
+      'marks/$id.json',
+      'decks/$id.json',
+    ]) {
       await _vault.delete(_at(path));
     }
     await _flag('p-$id', false);
@@ -341,6 +350,7 @@ class Shelf {
   Future<void> leave() async {
     await clearDocuments();
     await _vault.delete(_at('library.json'));
+    await _vault.delete(_at('decks'));
     final waiting = await unsent();
     for (final (dir, ids) in [
       ('places', waiting.places),

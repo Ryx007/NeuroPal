@@ -5,8 +5,6 @@
 // the app comes back to the front). Pal's own words (Sit with me's halfway
 // question and its end) are read out from here, whatever screen is open.
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -24,17 +22,26 @@ import 'library/library_controller.dart';
 import 'library/library_screen.dart';
 import 'pal/pal_controller.dart';
 import 'pal/pal_news.dart';
-import 'reader/reader_controller.dart';
+import 'reader/reader_host.dart';
 import 'reader/reader_screen.dart';
+import 'reader/reading_page.dart';
 import 'services.dart';
 import 'settings/settings_screen.dart';
+import 'study/study_controller.dart';
 import 'theme/appearance_controller.dart';
 import 'theme/np_style.dart';
 
 class NeuroPalApp extends StatefulWidget {
-  const NeuroPalApp({super.key, required this.services});
+  const NeuroPalApp({
+    super.key,
+    required this.services,
+    this.readingPage = webReadingPage,
+  });
 
   final AppServices services;
+
+  /// Draws the reader's page. (Tests have no web view.)
+  final ReadingPageBuilder readingPage;
 
   @override
   State<NeuroPalApp> createState() => _NeuroPalAppState();
@@ -42,8 +49,11 @@ class NeuroPalApp extends StatefulWidget {
 
 class _NeuroPalAppState extends State<NeuroPalApp> {
   late final LibraryController _library = LibraryController(widget.services);
-  late final ReaderController _reader = ReaderController(widget.services);
+  late final ReaderHost _reader = ReaderHost(widget.services);
   final AskController _ask = AskController();
+  late final StudyController _study = StudyController(
+    clock: widget.services.clock,
+  );
   late final AppLifecycleListener _lifecycle;
   late int _session;
   late bool _out;
@@ -73,6 +83,7 @@ class _NeuroPalAppState extends State<NeuroPalApp> {
       if (!mounted) return;
       sync.start();
       services.lookSync.start();
+      _reader.start();
     });
   }
 
@@ -85,9 +96,11 @@ class _NeuroPalAppState extends State<NeuroPalApp> {
     _session = auth.session;
     final ended = !_out;
     _out = auth.needsSignIn;
-    unawaited(_reader.close());
+    _reader.close();
     _library.clear();
     _ask.clear();
+    _study.clear();
+    widget.services.covers.clear();
     // (what was said before anybody signed in belongs to this phone)
     if (ended) widget.services.pal.forgetSession(endSit: _out);
   }
@@ -102,6 +115,7 @@ class _NeuroPalAppState extends State<NeuroPalApp> {
     _library.dispose();
     _reader.dispose();
     _ask.dispose();
+    _study.dispose();
     super.dispose();
   }
 
@@ -118,8 +132,10 @@ class _NeuroPalAppState extends State<NeuroPalApp> {
           value: services.appearance,
         ),
         ChangeNotifierProvider<LibraryController>.value(value: _library),
-        ChangeNotifierProvider<ReaderController>.value(value: _reader),
+        ChangeNotifierProvider<ReaderHost>.value(value: _reader),
+        Provider<ReadingPageBuilder>.value(value: widget.readingPage),
         ChangeNotifierProvider<AskController>.value(value: _ask),
+        ChangeNotifierProvider<StudyController>.value(value: _study),
         ChangeNotifierProvider<DayStore>.value(value: services.day),
         ChangeNotifierProvider<DaySync>.value(value: services.daySync),
         ChangeNotifierProvider<PalController>.value(value: services.pal),

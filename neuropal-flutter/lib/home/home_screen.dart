@@ -27,7 +27,7 @@ import '../pal/pal_controller.dart';
 import '../pal/pal_logic.dart';
 import '../pal/pal_models.dart';
 import '../pal/pal_sheet.dart';
-import '../reader/reader_controller.dart';
+import '../reader/reader_host.dart';
 import '../theme/appearance_controller.dart';
 import '../theme/home_layout.dart';
 import '../theme/np_style.dart';
@@ -102,9 +102,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openDocument(DocumentSummary doc) async {
-    final reader = context.read<ReaderController>();
     final library = context.read<LibraryController>();
-    unawaited(reader.open(doc));
+    context.read<ReaderHost>().open(doc);
     await Navigator.of(context).pushNamed(AppRoutes.reader);
     // Back from the reader: show the progress just saved.
     unawaited(library.refresh(quiet: true));
@@ -117,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final appearance = context.watch<AppearanceController>().appearance;
     final library = context.watch<LibraryController>();
     final name = context.select<AuthController, String?>((a) => a.user?.name);
-    final playing = context.select<ReaderController, bool>((r) => r.playing);
+    final playing = context.select<ReaderHost, bool>((r) => r.listening);
     final sitting = context.select<PalController, PalSit?>((p) => p.sit);
     final now = store.now();
     final pal = appearance.pal;

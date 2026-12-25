@@ -1,152 +1,191 @@
-// TtsPlayer: chunk chaining, exact word sync from engine ranges, the timer
-// estimator fallback, and protection against stale engine events.
+// The voice's player: one utterance after the other, the word from the
+// engine's ranges or from the clock, and events that come too late.
 
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:neuropal/reader/tts_chunks.dart';
 import 'package:neuropal/reader/tts_player.dart';
+import 'package:neuropal/reader/wpm.dart';
 
 import 'helpers/fakes.dart';
+import 'helpers/reading.dart';
 
 void main() {
   late FakeSpeechEngine engine;
   late TtsPlayer player;
   late DateTime now;
   late List<int> words;
-  var finished = 0;
-  String? error;
+  late List<PlayEnd> ends;
+  late List<String> errors;
 
-  // Enough words for several ≤ 3000-character chunks.
-  final book = List.generate(1500, (i) => 'word$i');
+  // Sentences of ten words: several utterances of at most 3000 characters.
+  final book = streamOf([
+    for (var i = 0; i < 1500; i++) i % 10 == 9 ? 'word$i.' : 'word$i',
+  ]);
+  const at = (voice: null, lang: 'en', wpm: 180, pitch: 1.0);
+
+  TtsPlayer make([VoicePace? pace]) => TtsPlayer(
+    engine,
+    pace: pace,
+    platform: TargetPlatform.android,
+    clock: () => now,
+  )
+    ..onWord = words.add
+    ..onEnd = ends.add
+    ..onError = errors.add;
 
   setUp(() {
     engine = FakeSpeechEngine();
     now = DateTime(2026, 10, 23, 12);
     words = [];
-    player = TtsPlayer(engine, clock: () => now)
-      ..onWord = words.add
-      ..onFinished = () {
-        finished++;
-      }
-      ..onError = (m) {
-        error = m;
-      };
-    finished = 0;
-    error = null;
+    ends = [];
+    errors = [];
+    player = make();
   });
-
   tearDown(() => player.dispose());
 
-  test('speaks the first chunk and re-syncs to its first word', () async {
-    await player.play(book, 10, wpm: 225);
-    expect(engine.spoken.length, 1);
-    expect(engine.last.startsWith('word10 word11'), isTrue);
-    expect(engine.last.length, lessThanOrEqualTo(kTtsChunkChars));
-    expect(words, [10]);
+  test('starts at the word it is given, whole sentences at a time', () async {
+    await player.play(book, 15, at);
+    expect(engine.spoken, hasLength(1));
+    expect(engine.last, startsWith('word15 word16'));
+    expect(engine.last, endsWith('.'));
+    expect(words, [15]);
     expect(player.isPlaying, isTrue);
   });
 
-  test('chains chunks on completion and finishes after the last', () async {
-    await player.play(book, 0, wpm: 225);
-    final chunkCount = buildTtsChunks(book, 0).length;
-    expect(chunkCount, greaterThan(1));
-    for (var i = 0; i < chunkCount; i++) {
+  test('goes through the whole text and says when it is over', () async {
+    await player.play(book, 0, at);
+    for (var i = 0; i < 20 && ends.isEmpty; i++) {
       engine
         ..fireStart()
         ..fireComplete();
     }
-    expect(engine.spoken.length, chunkCount);
-    expect(finished, 1);
+    expect(engine.spoken.join(' ').split(' '), book.words);
+    expect(ends, [PlayEnd.end]);
     expect(player.isPlaying, isFalse);
   });
 
-  test('range events give the exact word (and retire the estimator)', () async {
-    await player.play(['alpha', 'beta', 'gamma'], 0, wpm: 225);
+  test('a range is the word, and the clock is silent from then on', () async {
+    await player.play(streamOf(['alpha', 'beta', 'gamma.']), 0, at);
     engine
       ..fireStart()
-      ..fireRange(6, 10); // "beta"
+      ..fireRange(6, 10);
     expect(words.last, 1);
-    expect(player.rangesSeen, isTrue);
     now = now.add(const Duration(seconds: 30));
-    player.tick(); // estimator must stay silent now
+    player.estimate();
     expect(words.last, 1);
-    engine.fireRange(11, 16); // "gamma"
+    engine.fireRange(11, 16);
     expect(words.last, 2);
   });
 
-  test('range events from an older utterance are ignored', () async {
-    await player.play(['alpha', 'beta', 'gamma'], 0, wpm: 225);
+  test('what an earlier utterance still says is ignored', () async {
+    await player.play(streamOf(['alpha', 'beta', 'gamma.']), 0, at);
     engine
       ..fireStart()
-      ..fireRange(6, 10, text: 'some previous chunk text');
+      ..fireRange(6, 10, text: 'something from before');
     expect(words, [0]);
-  });
-
-  test('a completion right after speak (no start yet) is stale', () async {
-    await player.play(book, 0, wpm: 225);
-    engine.fireComplete(); // belongs to the utterance we just replaced
-    expect(engine.spoken.length, 1, reason: 'must not skip a chunk');
+    // Its completion, too: this one hasn't begun.
+    await player.play(book, 0, at);
+    engine.fireComplete();
+    expect(engine.spoken, hasLength(2));
     engine
       ..fireStart()
       ..fireComplete();
-    expect(engine.spoken.length, 2);
+    expect(engine.spoken, hasLength(3));
   });
 
-  test('without a start event, completion counts after the grace period', () async {
-    await player.play(book, 0, wpm: 225);
-    now = now.add(const Duration(seconds: 2));
-    engine.fireComplete();
-    expect(engine.spoken.length, 2);
-  });
-
-  test('estimator: advances with time by characters, holds at chunk end', () async {
-    final short = ['one', 'two', 'three', 'four'];
-    await player.play(short, 0, wpm: 120);
+  test('without ranges the clock moves on, and waits at the last word', () async {
+    await player.play(streamOf(['one', 'two', 'three', 'four.']), 0, at);
     engine.fireStart();
-    // 120 wpm ≈ 2 words/s. After ~1.1 s we should be on the 3rd word.
-    now = now.add(const Duration(milliseconds: 1100));
-    player.tick();
+    now = now.add(const Duration(milliseconds: 750));
+    player.estimate();
     expect(words.last, inInclusiveRange(1, 2));
-    // Long after: never beyond the chunk's last word until "done".
     now = now.add(const Duration(minutes: 5));
-    player.tick();
+    player.estimate();
     expect(words.last, 3);
-    expect(finished, 0);
+    expect(ends, isEmpty);
   });
 
-  test('estimator learns the real pace from a finished chunk', () async {
-    await player.play(book, 0, wpm: 225);
-    final chunks = buildTtsChunks(book, 0);
-    engine.fireStart();
-    // The engine took twice as long as 225 wpm predicts.
-    final predictedMs = chunks[0].wordCount / 225 * 60000;
-    now = now.add(Duration(milliseconds: (predictedMs * 2).round()));
-    engine.fireComplete(); // → chunk 2
-    engine.fireStart();
-    final second = chunks[1];
-    now = now.add(Duration(milliseconds: (predictedMs).round()));
-    player.tick();
-    // Half of the chunk's duration at the LEARNED pace ≈ its middle word.
-    final middle = second.firstWordIndex + second.wordCount ~/ 2;
-    expect(words.last, closeTo(middle, second.wordCount * 0.1));
+  test('the set speed is what is heard: the voice’s own pace is learned', () async {
+    // This voice speaks 240 words a minute at its natural speed.
+    final pace = VoicePace();
+    player.dispose();
+    player = make(pace);
+    const natural = 240;
+    await player.play(book, 0, at);
+    for (var i = 0; i < 6; i++) {
+      final n = engine.last.split(' ').length;
+      final speed = VoicePace.multiplierOf(engine.rate!, TargetPlatform.android);
+      engine.fireStart();
+      now = now.add(
+        Duration(milliseconds: (n / (natural * speed) * 60000).round()),
+      );
+      engine.fireComplete();
+    }
+    final heard =
+        natural * VoicePace.multiplierOf(engine.rate!, TargetPlatform.android);
+    expect(heard, closeTo(180, 8));
   });
 
-  test('stop silences the engine and ignores later events', () async {
-    await player.play(book, 0, wpm: 225);
-    await player.stop();
-    expect(engine.stops, greaterThan(0));
-    expect(player.isPlaying, isFalse);
+  test('a limit set meanwhile ends it between two words', () async {
+    await player.play(book, 0, at);
     engine
       ..fireStart()
-      ..fireComplete()
-      ..fireRange(0, 4);
-    expect(engine.spoken.length, 1);
-    expect(finished, 0);
+      ..fireRange(0, 5);
+    player.limit = 10;
+    engine.reach(9);
+    expect(ends, isEmpty);
+    engine.reach(10);
+    expect(ends, [PlayEnd.limit]);
+    expect(words.last, 9);
+    expect(player.isPlaying, isFalse);
   });
 
-  test('an engine error stops playback and is reported', () async {
-    await player.play(book, 0, wpm: 225);
-    engine.fireError('synthesis failed');
+  test('stopping is silence, whatever still arrives', () async {
+    await player.play(book, 0, at);
+    await player.stop();
+    engine
+      ..fireStart()
+      ..fireRange(0, 4)
+      ..fireComplete();
+    expect(engine.spoken, hasLength(1));
     expect(player.isPlaying, isFalse);
-    expect(error, contains('synthesis failed'));
+    expect(ends, isEmpty);
+  });
+
+  test('a phone without a voice for the language says which', () async {
+    engine.speaks = {'en'};
+    await player.play(book, 0, (voice: null, lang: 'it', wpm: 180, pitch: 1));
+    expect(engine.spoken, isEmpty);
+    expect(errors.single, contains('Italian'));
+  });
+
+  test('a voice that never starts, or breaks off, is said', () {
+    fakeAsync((time) {
+      player.play(book, 0, at);
+      time.elapse(const Duration(seconds: 9));
+      expect(errors.single, contains('didn’t start'));
+      expect(player.isPlaying, isFalse);
+
+      player.play(book, 0, at);
+      time.flushMicrotasks();
+      engine
+        ..fireStart()
+        ..fireError('synthesis failed');
+      expect(errors.last, contains('The voice stopped'));
+      expect(player.isPlaying, isFalse);
+    });
+  });
+
+  test('silent words are passed over', () async {
+    final s = streamOf(['Look', '[image]', 'here.']);
+    await player.play(
+      s.withSpeech(['Look', '', 'here.']),
+      0,
+      at,
+    );
+    expect(engine.last, 'Look here.');
+    engine.reach(1);
+    expect(words, [0, 2]);
   });
 }

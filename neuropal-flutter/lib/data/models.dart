@@ -278,6 +278,19 @@ class AskAnswer {
   final bool crisis;
 }
 
+/// One line of an earlier conversation about a document.
+typedef ChatLine = ({bool question, AskAnswer answer});
+
+typedef Flashcard = ({String front, String back});
+
+/// Cards with two sides that say something; the server makes 40 at most.
+List<Flashcard> flashcardsFrom(Object? json) => [
+  for (final c in _rows(json))
+    if ((_str(c['front'])?.trim() ?? '').isNotEmpty &&
+        (_str(c['back'])?.trim() ?? '').isNotEmpty)
+      (front: _str(c['front'])!.trim(), back: _str(c['back'])!.trim()),
+].take(40).toList();
+
 /// `POST /api/documents/:id/recap`: what came before a place.
 class Recap {
   const Recap({required this.where, required this.points, required this.terms});
