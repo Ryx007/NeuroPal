@@ -1363,18 +1363,32 @@
     return Promise.race([Promise.all(all), new Promise((ok) => setTimeout(ok, 2000))]);
   }
 
+  // Firefox on a busy machine: right after parsing nothing has a box yet, so every
+  // word would look hidden (and be skipped by the voice), and all fit on one page.
+  function laidOut() {
+    return new Promise((done) => {
+      const look = (n) => {
+        if (document.body.getClientRects().length || n > 200) done();
+        else setTimeout(look, 10, n + 1);
+      };
+      look(0);
+    });
+  }
+
   function start() {
     if (TEXT) build(CFG.blocks || [], CFG.heading || "");
     document.body.setAttribute("tabindex", "-1");
     tokenize();
     for (const el of [end, pad, boxes, band, handleA, handleB]) document.body.appendChild(el);
-    if (TEXT) send({ type: "loaded" });
+    if (TEXT) laidOut().then(() => send({ type: "loaded" }));
     else {
-      stylesheets().then(() => {
-        tagAlignment();
-        quiet();
-        send({ type: "loaded" });
-      });
+      stylesheets()
+        .then(laidOut)
+        .then(() => {
+          tagAlignment();
+          quiet();
+          send({ type: "loaded" });
+        });
     }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
