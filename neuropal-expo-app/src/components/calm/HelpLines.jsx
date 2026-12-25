@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 
 import { CRISIS_REPLY, HELP_LINES } from "../../services/crisis";
 import { usePalette } from "../../theme/ThemeProvider";
-import { Button, Icon, T, withAlpha } from "../primitives";
+import { Button, Icon, Press, T, withAlpha } from "../primitives";
 import { openCalm } from "./calm";
 
 // People to call. No connection needed: the phone's own dialler opens with the
@@ -16,7 +16,7 @@ export function HelpLines() {
     <View style={{ gap: 12 }}>
       <T as="body">If you’re in danger, or you might act on thoughts of hurting yourself, call now or go to someone you trust.</T>
       {HELP_LINES.map((line) => (
-        <Pressable
+        <Press
           key={line.tel}
           onPress={() => Linking.openURL(`tel:${line.tel}`).catch(() => setCantCall(line))}
           accessibilityRole="button"
@@ -41,7 +41,7 @@ export function HelpLines() {
             <T as="strong">{line.name}</T>
             <T as="note">{line.note}</T>
           </View>
-        </Pressable>
+        </Press>
       ))}
       {cantCall ? (
         <T as="body" accessibilityLiveRegion="assertive">

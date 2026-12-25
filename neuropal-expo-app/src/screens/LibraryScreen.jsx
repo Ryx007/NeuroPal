@@ -12,7 +12,7 @@ import { FILTERS, isFinished, ORDER, setView, SORTS, useRefresh, useSaved, useVi
 import { PaperSearch } from "../components/library/PaperSearch";
 import { SourceEditor } from "../components/library/SourceEditor";
 import { addFiles, KINDS_IN_WORDS, restoreUploads, retryUpload, stopUpload, useUploads } from "../components/library/uploads";
-import { Button, Choices, Empty, Field, Icon, IconButton, Panel, Progress, Row, Rows, T, withAlpha } from "../components/primitives";
+import { Button, Choices, Empty, Field, Icon, IconButton, Panel, Press, Progress, Row, Rows, T, withAlpha } from "../components/primitives";
 import { Sheet } from "../components/Sheet";
 import Toast from "../components/toast";
 import { searchQuery, searchWord } from "../reader-core/index";
@@ -174,7 +174,7 @@ export function LibraryScreen() {
             trailing={query ? <IconButton icon="close" size={20} label="Clear the search" onPress={() => setQuery("")} /> : <View style={{ width: 48, alignItems: "center" }}>{<Icon name="search" />}</View>}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 4, marginHorizontal: -12 }}>
-            <Pressable
+            <Press
               onPress={() => setSheet("show")}
               accessibilityRole="button"
               accessibilityLabel={`Showing ${shownAs.toLowerCase()}, by ${SORTS.find((s) => s.value === sort).label.toLowerCase()}`}
@@ -183,7 +183,7 @@ export function LibraryScreen() {
             >
               <T as="label" style={{ flexShrink: 1 }}>{`${shownAs}, by ${SORTS.find((s) => s.value === sort).label.toLowerCase()}`}</T>
               <Icon name="expand-more" size={20} />
-            </Pressable>
+            </Press>
             <View style={{ flexGrow: 1 }} />
             <IconButton icon={covers ? "view-list" : "grid-view"} label={covers ? "Show as a list" : "Show as covers"} onPress={() => setView({ covers: !covers })} />
             <Button kind="plain" label={chosen ? "Done" : "Select"} onPress={() => setChosen(chosen ? null : {})} style={{ marginLeft: 8, marginRight: 8 }} />

@@ -1,9 +1,9 @@
 import { memo } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { docFacts } from "../../reader/words";
 import { usePalette } from "../../theme/ThemeProvider";
-import { Button, Icon, IconButton, Progress, T, withAlpha } from "../primitives";
+import { Button, Icon, IconButton, Press, Progress, T, withAlpha } from "../primitives";
 import { DocCover } from "./DocCover";
 
 // One document, as a cover or as a row. A tap opens it, press and hold (or ⋯)
@@ -32,7 +32,7 @@ export const CoverItem = memo(function CoverItem({ doc, wpm, width, chosen, save
   const { facts, choosing, press } = useParts({ doc, wpm, chosen, onOpen, onMenu, onChoose });
   return (
     <View style={{ width }}>
-      <Pressable {...press} style={({ pressed }) => ({ borderRadius: 10, opacity: pressed ? 0.85 : 1 })}>
+      <Press {...press} style={({ pressed }) => ({ borderRadius: 10, opacity: pressed ? 0.85 : 1 })}>
         <View style={{ opacity: facts.preparing || facts.failed ? 0.45 : 1 }}>
           <DocCover doc={doc} width={width} />
         </View>
@@ -46,7 +46,7 @@ export const CoverItem = memo(function CoverItem({ doc, wpm, width, chosen, save
             {facts.author}
           </T>
         ) : null}
-      </Pressable>
+      </Press>
       <View style={{ flexDirection: "row", alignItems: "center", marginRight: -12 }}>
         {facts.finished ? <Icon name="check" size={18} style={{ marginRight: 4 }} /> : null}
         <T as="note" numberOfLines={facts.failed ? 4 : 1} style={{ flex: 1, color: palette.onSurface }}>
@@ -65,7 +65,7 @@ export const RowItem = memo(function RowItem({ doc, wpm, chosen, saved, onOpen, 
   const { facts, choosing, press } = useParts({ doc, wpm, chosen, onOpen, onMenu, onChoose });
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <Pressable
+      <Press
         {...press}
         style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, minHeight: 84, paddingVertical: 8, paddingHorizontal: 12, marginLeft: -12, borderRadius: 12, backgroundColor: chosen ? palette.selected : pressed ? withAlpha(palette.onSurface, 0.07) : "transparent" })}
       >
@@ -90,7 +90,7 @@ export const RowItem = memo(function RowItem({ doc, wpm, chosen, saved, onOpen, 
             {saved === "pinned" ? <Icon name="offline-pin" size={18} /> : null}
           </View>
         </View>
-      </Pressable>
+      </Press>
       {facts.failed && !choosing ? <IconButton icon="refresh" label={`Try again: ${doc.title}`} onPress={() => onRetry(doc)} /> : null}
       {choosing ? null : <IconButton icon="more-vert" size={20} label={`More: ${doc.title}`} onPress={() => onMenu(doc)} style={{ marginRight: -12 }} />}
     </View>

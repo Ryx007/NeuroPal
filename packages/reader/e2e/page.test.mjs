@@ -198,6 +198,44 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("a table wider than the page is made to fit; nothing lies over the next page", async () => {
+      const page = await fresh();
+      const table = (id, n, cell) => `<table id="${id}">${`<tr>${Array.from({ length: n }, (_, i) => `<td>${cell(i)}</td>`).join("")}</tr>`.repeat(3)}</table>`;
+      const body = [
+        table("few", 3, (i) => `cell ${i}`),
+        table("numbers", 6, (i) => `0.${i}2345`),
+        `<table id="long">${`<tr><td>${sentence(9)}</td><td>${sentence(6)}</td></tr>`.repeat(30)}</table>`,
+        table("words", 7, () => `<span style="white-space:nowrap">interferometer spectroscopy</span>`),
+        table("formulas", 3, () => `<math xmlns="http://www.w3.org/1998/Math/MathML"><mtext>nothing here breaks</mtext></math>`),
+        table("pictures", 4, () => `<img src="wide.svg" width="600" height="100" alt=""/>`),
+        `<p>${paragraph()}</p>`,
+      ].join("");
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      await page.waitForTimeout(500);
+      const f = await inside(page, 0);
+      const measure = () =>
+        f.evaluate(() =>
+          Object.fromEntries(
+            [...document.querySelectorAll("table")].map((t) => {
+              const width = Math.max(...[...t.getClientRects()].map((r) => r.width)); // of the piece on one page
+              return [t.id, { fits: width <= t.parentElement.clientWidth + 1, breaks: t.hasAttribute("data-np-tight"), size: parseFloat(getComputedStyle(t).fontSize) / parseFloat(getComputedStyle(document.querySelector("p")).fontSize) }];
+            }),
+          ),
+        );
+      const got = await measure();
+      assert.deepEqual(Object.keys(got).filter((id) => !got[id].fits), []);
+      for (const id of ["few", "long"]) assert.deepEqual([got[id].size, got[id].breaks], [1, false], `${id} fits as it is, also over several pages`);
+      assert.ok(got.numbers.size < 1 && got.numbers.size >= 0.7, `numbers: ${got.numbers.size}`);
+      assert.equal(got.words.breaks, true);
+      const { pages } = await lastPage(page);
+      assert.ok(Math.abs((await f.evaluate(() => document.scrollingElement.scrollWidth)) - pages * 390) < 30, "no page beyond the words");
+      // Larger type: made to fit anew.
+      await say(page, { type: "style", settings: { size: 30 } });
+      await page.waitForTimeout(400);
+      assert.ok(Object.values(await measure()).every((t) => t.fits));
+      await page.context().close();
+    });
+
     test("alignment: the reader's choice replaces the book's, except where a line is centred", async () => {
       const page = await fresh({ touch: false });
       const body = `<p id="j">${paragraph()}</p><p id="c" class="c">A centred line</p><h1 id="h">Title</h1>`;

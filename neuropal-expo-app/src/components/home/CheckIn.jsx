@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useDispatch } from "react-redux";
 
 import { announce } from "../../services/announce";
@@ -7,7 +7,7 @@ import { recordCheckin, setNervousState } from "../../store/slices/homeSlice";
 import { usePalette } from "../../theme/ThemeProvider";
 import { when } from "../../utils/time";
 import { openCalm } from "../calm/calm";
-import { Button, T, spacePress, withAlpha } from "../primitives";
+import { Button, Press, spacePress, T, withAlpha } from "../primitives";
 import { StateGlyph } from "./StateGlyph";
 import { StateSlider } from "./StateSlider";
 import { STATE_REGIONS, middleOfState, stateTint } from "./stateScale";
@@ -32,7 +32,7 @@ export function StateWords({ value, onPick }) {
         const on = r.id === value;
         const ink = on ? palette.selectedInk : palette.onSurface;
         return (
-          <Pressable
+          <Press
             key={r.id}
             onPress={() => onPick(r.id)}
             onKeyDown={spacePress(() => onPick(r.id))}
@@ -56,7 +56,7 @@ export function StateWords({ value, onPick }) {
           >
             <StateGlyph shape={r.shape} color={stateTint(palette, r.id)} />
             <Text style={{ color: ink, fontFamily: palette.fonts.bodySemi, fontSize: 15, lineHeight: 21 }}>{r.word}</Text>
-          </Pressable>
+          </Press>
         );
       })}
     </View>

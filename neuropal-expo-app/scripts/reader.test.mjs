@@ -57,6 +57,7 @@ const S = await import("../src/reader/session.js");
 const O = await import("../src/reader/offline.js");
 const { sendUnsent, startReading } = await import("../src/reader/start.js");
 const { keepNow } = await import("../src/reader/keep.js");
+const Study = await import("../src/reader/study.js");
 const { shown } = await import("../src/components/toast");
 await link.apiReady;
 await settle();
@@ -125,7 +126,7 @@ beforeEach(async () => {
       if (r.method === "PATCH" && r.body.at && (!was || r.body.at >= was.positionAt)) db.place[id] = { ...was, ...r.body, positionAt: r.body.at, lastOpenedAt: r.body.at };
       return { data: structuredClone(db.place[id] ?? { progress: null, lastWordIndex: null, lastPage: null, positionAt: null, lastOpenedAt: null }) };
     }
-    if (what === "query") return { data: { answer: "Because.", citations: [{ page: 3, excerpt: "w0x0 w0x1", chunkId: "x" }] } };
+    if (what === "query" || what === "summarize") return { data: { answer: "Because.", citations: [{ page: 3, excerpt: "w0x0 w0x1", chunkId: "x" }] } };
     return { status: 500, data: {} };
   };
   appStore.dispatch(A.hydrateUser({ id: "ryx", email: "ryx@example.com" }));
@@ -564,6 +565,16 @@ test("an answer belongs to the document it was asked about (EXA-12)", async () =
   await answer;
   const [m] = appStore.getState().reader.messages;
   assert.deepEqual([m.documentId, m.answer, m.sources[0].page], ["text", "Because.", 3]);
+});
+
+test("a summary belongs to the document it was made from, whatever is open when it comes (EXB-22)", async () => {
+  await openAs("text");
+  const making = Study.make("text", "summary", "A paper");
+  assert.equal(Study.studyOf("text").summary.busy, true);
+  await openAs("book");
+  await making;
+  assert.deepEqual([Study.studyOf("text").summary.result.text, Study.studyOf("book").summary], ["Because.", {}]);
+  assert.equal(shown.at(-1).text1, "Your summary is ready");
 });
 
 test("after a sign-out no copy is left, but what the server hasn't got", async () => {

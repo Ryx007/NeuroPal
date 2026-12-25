@@ -23,6 +23,16 @@ export function Icon({ name, size = 24, color, style }) {
   return <MaterialIcons name={name} size={size} color={color || palette.onSurfaceVariant} style={style} importantForAccessibility="no" aria-hidden />;
 }
 
+/**
+ * A Pressable that shows being pressed: `style` is a function, ({ pressed }) => style.
+ * Pressable's own style can't be one here. On Android the NativeWind wrapper around
+ * every element copies its style, and the copy of a function is empty.
+ */
+export const Press = forwardRef(function Press({ style, ...props }, ref) {
+  const [pressed, setPressed] = useState(false);
+  return <Pressable ref={ref} {...props} onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)} style={style({ pressed })} />;
+});
+
 // ---- words -------------------------------------------------------------------
 
 const TEXT = {
@@ -119,7 +129,7 @@ export const Button = forwardRef(function Button({ label, icon, kind = "main", t
 export const IconButton = forwardRef(function IconButton({ icon, label, onPress, color, size = 24, disabled = false, selected, fill, style, children }, ref) {
   const palette = usePalette();
   return (
-    <Pressable
+    <Press
       ref={ref}
       onPress={onPress}
       disabled={disabled}
@@ -140,7 +150,7 @@ export const IconButton = forwardRef(function IconButton({ icon, label, onPress,
       ]}
     >
       {children || <Icon name={icon} size={size} color={color || (selected ? palette.selectedInk : palette.onSurface)} />}
-    </Pressable>
+    </Press>
   );
 });
 
@@ -246,7 +256,7 @@ export function Row({ icon, left, title, note, value, right, onPress, selected =
     );
   }
   const button = (
-    <Pressable
+    <Press
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -261,7 +271,7 @@ export function Row({ icon, left, title, note, value, right, onPress, selected =
       ]}
     >
       {inside}
-    </Pressable>
+    </Press>
   );
   // A second button stands beside the row's own, not inside it.
   return right ? (
@@ -333,7 +343,7 @@ export function Choices({ label, value, options, onChange, hideLabel = false, st
         {options.map((o) => {
           const on = o.value === value;
           return (
-            <Pressable
+            <Press
               key={String(o.value)}
               onPress={() => onChange(o.value)}
               onKeyDown={spacePress(() => onChange(o.value))}
@@ -357,7 +367,7 @@ export function Choices({ label, value, options, onChange, hideLabel = false, st
             >
               {on ? <Icon name="check" size={18} color={palette.selectedInk} /> : o.icon ? <Icon name={o.icon} size={18} /> : null}
               <Text style={{ flexShrink: 1, color: on ? palette.selectedInk : palette.onSurface, fontFamily: on ? palette.fonts.bodySemi : palette.fonts.bodyMedium, fontSize: 15, lineHeight: 21 }}>{o.label}</Text>
-            </Pressable>
+            </Press>
           );
         })}
       </View>

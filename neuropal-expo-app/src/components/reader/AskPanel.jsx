@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 
 import { forgetAnswers } from "../../store/slices/readerSlice";
 import { usePalette, useTheme } from "../../theme/ThemeProvider";
 import { CrisisAnswer } from "../calm/HelpLines";
 import { MarkdownBlocks } from "../notes/markdownPreview";
-import { Button, Field, IconButton, T, withAlpha } from "../primitives";
+import { Button, Field, IconButton, Press, T, withAlpha } from "../primitives";
 import { useReader, useReading, useUnavailable } from "./useReader";
 
 // Questions about this document, answered from its own text with the passages
@@ -136,7 +136,7 @@ export function Sources({ sources, onCite }) {
       {list.map((s, i) => {
         const label = [typeof s.page === "number" ? `p. ${s.page}` : s.sectionHeading ? "" : `Source ${i + 1}`, s.sectionHeading].filter(Boolean).join(", ");
         return (
-          <Pressable
+          <Press
             key={i}
             onPress={() => onCite(s)}
             accessibilityRole="link"
@@ -146,7 +146,7 @@ export function Sources({ sources, onCite }) {
             <T as="note" numberOfLines={2} style={{ color: palette.onSurface }}>
               {label}
             </T>
-          </Pressable>
+          </Press>
         );
       })}
     </View>
