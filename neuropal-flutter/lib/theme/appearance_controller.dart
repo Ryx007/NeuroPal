@@ -1,5 +1,5 @@
-// Owns the user's appearance object (skin, Classic theme × accent, Signal
-// settings) and the palette resolved from it.
+// Owns the person's appearance object (skin, the settings of each, Pal, Home)
+// and the palette resolved from it.
 //
 // The whole normalised object is saved on the device after every change;
 // look_sync.dart keeps it in step with the account.
@@ -13,9 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'appearance.dart';
 import 'classic_palette.dart';
 import 'np_style.dart';
+import 'pal.dart';
 import 'signal_palette.dart';
 import 'token_palette.dart';
-import 'tokens.g.dart';
 
 class AppearanceController extends ChangeNotifier {
   AppearanceController({required SharedPreferences prefs}) : _prefs = prefs {
@@ -51,36 +51,21 @@ class AppearanceController extends ChangeNotifier {
   /// The Signal preset the current settings match, if any.
   String? get signalPreset => matchPreset(_appearance.signal);
 
-  void setSkin(String skin) =>
-      _update(_appearance.copyWith(skin: skin == 'signal' ? 'signal' : 'classic'));
-
-  void setClassicTheme(String theme) => _update(
+  /// Changes what is named; everything else stays as it is.
+  void change({
+    String? skin,
+    Map<String, Object?> signal = const {},
+    Map<String, Object?> classic = const {},
+    Map<String, Object?> pal = const {},
+  }) => adopt(
     _appearance.copyWith(
-      skin: 'classic',
-      classic: normalizeClassic({
-        'theme': theme,
-        'accent': _appearance.classic.accent,
-      }),
+      skin: skin,
+      signal: normalizeSignal({..._appearance.signal.toJson(), ...signal}),
+      classic: normalizeClassic({..._appearance.classic.toJson(), ...classic}),
+      pal: normalizePal({..._appearance.pal.toJson(), ...pal}),
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
     ),
   );
-
-  void setClassicAccent(String accent) => _update(
-    _appearance.copyWith(
-      skin: 'classic',
-      classic: normalizeClassic({
-        'theme': _appearance.classic.theme,
-        'accent': accent,
-      }),
-    ),
-  );
-
-  void applySignalPreset(String name) {
-    final preset = kSignalPresets[name];
-    if (preset == null) return;
-    _update(
-      _appearance.copyWith(skin: 'signal', signal: normalizeSignal(preset)),
-    );
-  }
 
   void _apply(Appearance next) {
     _appearance = next;
@@ -88,10 +73,6 @@ class AppearanceController extends ChangeNotifier {
     _style = null;
     _stillStyle = null;
   }
-
-  void _update(Appearance next) => adopt(
-    next.copyWith(updatedAt: DateTime.now().toUtc().toIso8601String()),
-  );
 
   /// Takes a whole look as it is, its time included (another device's).
   void adopt(Appearance next) {

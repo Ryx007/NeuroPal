@@ -12,7 +12,7 @@ import 'package:neuropal/ask/ask_controller.dart';
 import 'package:neuropal/data/backend.dart';
 import 'package:neuropal/data/demo_source.dart';
 import 'package:neuropal/data/models.dart';
-import 'package:neuropal/pal/pal_bits.dart';
+import 'package:neuropal/pal/crisis_answer.dart';
 
 import 'helpers/fakes.dart';
 import 'helpers/library.dart';
@@ -117,7 +117,7 @@ void main() {
         expect(find.textContaining('a chart', findRichText: true), findsWidgets);
         expect(find.textContaining('α²', findRichText: true), findsWidgets);
         expect(find.text('And then?'), findsOneWidget);
-        expect(find.byType(PalCrisisReply), findsNothing);
+        expect(find.byType(CrisisAnswer), findsNothing);
         await d.tap(find.text('Page 3'));
         expect(d.r.position.value, 431);
         expect(d.page.last('go')['flash'], [431, 435]);

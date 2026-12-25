@@ -102,6 +102,10 @@ class NpRow extends StatelessWidget {
               child: Text(
                 value!,
                 textAlign: TextAlign.end,
+                // One long word (an address) is cut, not broken.
+                softWrap: value!.contains(' '),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
                 style: s.second,
               ),
             ),

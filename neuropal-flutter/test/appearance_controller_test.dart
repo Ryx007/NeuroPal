@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neuropal/theme/appearance.dart';
 import 'package:neuropal/theme/appearance_controller.dart';
+import 'package:neuropal/theme/tokens.g.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<SharedPreferences> prefsWith(Map<String, Object> values) async {
@@ -26,7 +27,7 @@ void main() {
   test('changes are saved as the full normalised object', () async {
     final prefs = await prefsWith({});
     final c = AppearanceController(prefs: prefs);
-    c.applySignalPreset('Night lab');
+    c.change(skin: 'signal', signal: kSignalPresets['Night lab']!);
 
     final saved = jsonDecode(prefs.getString('np.appearance')!) as Map;
     expect(saved['v'], 1);
@@ -45,8 +46,8 @@ void main() {
 
   test('classic theme and accent', () async {
     final c = AppearanceController(prefs: await prefsWith({}));
-    c.setClassicTheme('sepia');
-    c.setClassicAccent('green');
+    c.change(classic: {'theme': 'sepia'});
+    c.change(classic: {'accent': 'green'});
     expect(c.appearance.classic.toJson(), {'theme': 'sepia', 'accent': 'green'});
     expect(c.palette.accentFill, '#4A6B2A');
   });
@@ -60,7 +61,7 @@ void main() {
 
   test('reduce-motion forces a still style', () async {
     final c = AppearanceController(prefs: await prefsWith({}));
-    c.applySignalPreset('UV'); // motion: Wild
+    c.change(skin: 'signal', signal: kSignalPresets['UV']!); // motion: Wild
     expect(c.style(reduceMotion: false).still, isFalse);
     expect(c.style(reduceMotion: true).still, isTrue);
   });

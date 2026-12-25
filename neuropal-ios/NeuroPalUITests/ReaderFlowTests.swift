@@ -48,7 +48,12 @@ final class ReaderFlowTests: XCTestCase {
             if e.elementType == .staticText, e.frame.height > 60, app.frame.contains(e.frame) { found.append(e.frame) }
             e.children.forEach(look)
         }
-        look(try app.webViews.firstMatch.snapshot())
+        // The page tells what is on it a moment after it shows it.
+        let end = Date().addingTimeInterval(12)
+        repeat {
+            look(try app.webViews.firstMatch.snapshot())
+            if found.isEmpty { Thread.sleep(forTimeInterval: 0.5) }
+        } while found.isEmpty && Date() < end
         let paragraph = try XCTUnwrap(last ? found.last : found.first, "no paragraph on this page")
         return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: paragraph.minX + paragraph.width * 0.3, dy: paragraph.minY + 12))
     }

@@ -38,10 +38,17 @@ for (const name of BROWSERS) {
       const page = await fresh();
       await read(page, [textChapter(20), textChapter(3)]);
       const f = await inside(page, 0);
+      const [x, y] = await f.evaluate(() => {
+        const r = document.createRange();
+        r.setStart(document.querySelector("p").firstChild, 16);
+        r.setEnd(document.querySelector("p").firstChild, 24);
+        const b = r.getClientRects()[0];
+        return [b.left + b.width / 2, b.top + b.height / 2];
+      });
       const twice = async () => {
-        await finger(f, [[W / 2, 300]]);
+        await finger(f, [[x, y]]);
         await page.waitForTimeout(90);
-        await finger(f, [[W / 2 + 4, 303]]);
+        await finger(f, [[x + 4, y + 3]]);
         await page.waitForTimeout(400);
       };
       await twice();
@@ -52,11 +59,11 @@ for (const name of BROWSERS) {
       await say(page, { type: "speak", chapter: 0, word: 0, playing: true, follow: false });
       await twice();
       assert.deepEqual((await eventsOf(page, "tap")).slice(2).map((e) => [e.word, Boolean(e.double)]), [[word, true]]);
-      await finger(f, [[W / 2, 300]]);
+      await finger(f, [[x, y]]);
       await page.waitForTimeout(420);
       assert.deepEqual((await eventsOf(page, "tap")).slice(3).map((e) => [e.word, Boolean(e.double)]), [[word, false]], "one tap stays one tap");
       await say(page, { type: "hush" });
-      await finger(f, [[W / 2, 300]]);
+      await finger(f, [[x, y]]);
       await page.waitForTimeout(60);
       assert.equal((await eventsOf(page, "tap")).length, 5, "and without the voice nothing waits");
       await page.context().close();
@@ -72,6 +79,20 @@ for (const name of BROWSERS) {
       assert.equal((await eventsOf(page, "tap")).length, 0);
       await click("mouse");
       await page.waitForTimeout(60);
+      assert.equal((await eventsOf(page, "tap")).length, 1);
+      await page.context().close();
+    });
+
+    test("on a busy page the click of a tap comes late: still one tap", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(5), textChapter(6)]);
+      await (await inside(page, 0)).evaluate(() => {
+        document.addEventListener("pointerup", () => {
+          for (const t = performance.now(); performance.now() - t < 700; );
+        });
+      });
+      await page.touchscreen.tap(195, 320);
+      await page.waitForTimeout(300);
       assert.equal((await eventsOf(page, "tap")).length, 1);
       await page.context().close();
     });
@@ -166,6 +187,7 @@ for (const name of BROWSERS) {
       const spot = (sel) => f.evaluate((s) => ((b) => [b.left + b.width / 2, b.top + b.height / 2])(document.querySelector(s).getBoundingClientRect()), sel);
       const at = await spot("#g");
       await finger(f, [at], { hold: 520 });
+      await page.waitForTimeout(80);
       let s = (await eventsOf(page, "select")).filter((e) => e.done).at(-1);
       assert.deepEqual([s.start, s.end, s.text], [2, 2, "gamma"]);
       assert.equal((await eventsOf(page, "haptic")).length, 1);
@@ -175,6 +197,7 @@ for (const name of BROWSERS) {
       // The right handle, to the end of the line below.
       const h = await f.evaluate(() => ((b) => [b.left + b.width / 2 + 8, b.bottom - 10])(document.querySelector(".np-handle-end").getBoundingClientRect()));
       await finger(f, line(h, [h[0] + 20, h[1] + 40], 6));
+      await page.waitForTimeout(80);
       s = (await eventsOf(page, "select")).filter((e) => e.done).at(-1);
       assert.equal(s.start, 2);
       assert.ok(s.end > 3, `${s.end}`);
@@ -182,6 +205,24 @@ for (const name of BROWSERS) {
       await finger(f, [[W / 2, 600]]);
       assert.equal((await eventsOf(page, "select")).at(-1).none, true);
       assert.equal((await eventsOf(page, "tap")).length, 0, "letting go of a selection isn't a tap");
+      await page.context().close();
+    });
+
+    test("selected words that move with a new layout: the app hears where they are now", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20)]);
+      const f = await inside(page, 0);
+      await finger(f, [[W / 2, 300]], { hold: 520 });
+      await page.waitForTimeout(80);
+      const before = (await eventsOf(page, "select")).at(-1);
+      assert.equal(before.done, true);
+      await say(page, { type: "style", settings: { size: 30 } });
+      await page.waitForTimeout(400);
+      const after = (await eventsOf(page, "select")).at(-1);
+      assert.deepEqual([after.start, after.end, after.text, after.done], [before.start, before.end, before.text, true]);
+      assert.notDeepEqual(after.box, before.box);
+      const at = await f.evaluate(() => document.querySelector(".np-handle-start").getBoundingClientRect().left);
+      assert.ok(Math.abs(after.box.left - at) < 30, "beside its handles");
       await page.context().close();
     });
 

@@ -1,36 +1,25 @@
-// Sign in to the NeuroPal server, or create an account on it.
-//
-// Shown INSTEAD of the app while the server needs a sign-in and there is no
-// valid session (auth_controller.dart). It never appears for a single-user
-// (LOCAL_MODE) server, and never just because the network is down.
-//
-// Accessibility: every field has a visible label (also its screen-reader
-// name) and an autofill hint; a problem is written under the field it is
-// about and announced (Android reads the field's error live region; iOS
-// gets an announcement); the server's answer appears in a banner screen
-// readers read out; every control is at least 48 dp.
+// Sign in to the server, or make an account where it takes new ones. Shown
+// instead of the app while the server wants a sign-in and there is none;
+// never for a server without accounts, and never only because the network is
+// down. What went wrong stands under the field it is about.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../app_routes.dart';
 import '../data/backend.dart';
 import '../data/server_address.dart';
 import '../data/settings_controller.dart';
-import '../settings/backend_section.dart';
+import '../settings/server_editor.dart';
+import '../shell/places.dart';
 import '../theme/np_style.dart';
-import '../widgets/np_background.dart';
-import '../widgets/np_banner.dart';
+import '../widgets/announce.dart';
+import '../widgets/hush.dart';
 import '../widgets/np_buttons.dart';
-import '../widgets/np_panel.dart';
-import '../widgets/np_pressable.dart';
-import '../widgets/np_scaffold.dart';
+import '../widgets/np_fields.dart';
 import '../widgets/np_sheet.dart';
-import '../widgets/np_text.dart';
 import 'auth_controller.dart';
 
 final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+$');
@@ -43,33 +32,31 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  final _name = TextEditingController();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  final _invite = TextEditingController();
+  late final Map<AuthField, TextEditingController> _text = {
+    for (final f in AuthField.values) f: TextEditingController(),
+  };
   late final Map<AuthField, FocusNode> _focus = {
     for (final f in AuthField.values) f: FocusNode(),
   };
 
   bool _create = false;
-  bool _showPassword = false;
   bool _busy = false;
-  Map<AuthField, String> _errors = const {};
+  Map<AuthField, String> _problems = const {};
 
   /// The server's answer when it isn't about one field.
-  AuthFailure? _failure;
+  String? _failure;
 
   @override
   void initState() {
     super.initState();
     // After a session ended: the same account, most likely.
     final email = context.read<AuthController>().lastEmail;
-    if (email != null) _email.text = email;
+    if (email != null) _text[AuthField.email]!.text = email;
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _email, _password, _invite]) {
+    for (final c in _text.values) {
       c.dispose();
     }
     for (final f in _focus.values) {
@@ -78,27 +65,32 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
-  Map<AuthField, String> _validate({required bool create, required bool invite}) {
-    final errors = <AuthField, String>{};
-    final email = _email.text.trim();
-    if (email.isEmpty) {
-      errors[AuthField.email] = 'Enter your email address.';
-    } else if (!_emailPattern.hasMatch(email)) {
-      errors[AuthField.email] = 'That doesn’t look like an email address.';
-    }
-    final password = _password.text;
-    if (password.isEmpty) {
-      errors[AuthField.password] =
-          create ? 'Choose a password.' : 'Enter your password.';
-    } else if (create && password.length < 8) {
-      errors[AuthField.password] = 'Use at least 8 characters.';
-    } else if (password.length > 200) {
-      errors[AuthField.password] = 'Use at most 200 characters.';
-    }
-    if (create && invite && _invite.text.trim().isEmpty) {
-      errors[AuthField.inviteCode] = 'Enter the invite code.';
-    }
-    return errors;
+  String _typed(AuthField f) => _text[f]!.text;
+
+  Map<AuthField, String> _check({required bool create, required bool invite}) {
+    final email = _typed(AuthField.email).trim();
+    final password = _typed(AuthField.password);
+    return {
+      if (email.isEmpty)
+        AuthField.email: 'Type your email address.'
+      else if (!_emailPattern.hasMatch(email))
+        AuthField.email: 'That doesn’t look like an email address.',
+      if (password.isEmpty)
+        AuthField.password: create
+            ? 'Choose a password.'
+            : 'Type your password.'
+      else if (create && password.length < 8)
+        AuthField.password: 'Use at least 8 characters.'
+      else if (password.length > 200)
+        AuthField.password: 'Use at most 200 characters.',
+      if (create && invite && _typed(AuthField.inviteCode).trim().isEmpty)
+        AuthField.inviteCode: 'Type the invite code you were given.',
+    };
+  }
+
+  void _say(AuthField field, String problem) {
+    _focus[field]!.requestFocus();
+    announce(problem);
   }
 
   Future<void> _submit() async {
@@ -106,90 +98,68 @@ class _SignInScreenState extends State<SignInScreen> {
     final auth = context.read<AuthController>();
     final config = auth.config;
     final create = _create && (config?.canRegister ?? true);
-    final shown = {
-      AuthField.email,
-      AuthField.password,
-      if (create) AuthField.name,
-      if (create && (config == null || config.needsInvite)) AuthField.inviteCode,
-    };
-    final errors = _validate(
+    final problems = _check(
       create: create,
       invite: config?.needsInvite ?? false,
     );
     setState(() {
-      _errors = errors;
+      _problems = problems;
       _failure = null;
     });
-    if (errors.isNotEmpty) {
-      // Field order, so the first problem on screen gets the focus.
-      final first = AuthField.values.firstWhere(errors.containsKey);
-      _focus[first]!.requestFocus();
-      _announce(errors[first]!);
+    if (problems.isNotEmpty) {
+      // From the top, so the first problem on the screen gets the focus.
+      final first = AuthField.values.firstWhere(problems.containsKey);
+      _say(first, problems[first]!);
       return;
     }
 
     setState(() => _busy = true);
     final failure = create
         ? await auth.register(
-            email: _email.text,
-            password: _password.text,
-            name: _name.text,
-            inviteCode: _invite.text,
+            email: _typed(AuthField.email),
+            password: _typed(AuthField.password),
+            name: _typed(AuthField.name),
+            inviteCode: _typed(AuthField.inviteCode),
           )
-        : await auth.signIn(email: _email.text, password: _password.text);
+        : await auth.signIn(
+            email: _typed(AuthField.email),
+            password: _typed(AuthField.password),
+          );
     if (!mounted) return;
     if (failure == null) {
-      // Signed in: the app takes over from this screen (unless the server
-      // changed meanwhile and wants its own sign-in). Offer to save the
-      // password in the phone's password manager.
+      // The app takes over from this screen; the phone may offer to save the
+      // password.
       TextInput.finishAutofillContext();
       setState(() => _busy = false);
       return;
     }
-    // About a field on screen → under that field; anything else → banner.
-    final field = shown.contains(failure.field) ? failure.field : null;
+    final field = switch (failure.field) {
+      AuthField.name || AuthField.inviteCode when !create => null,
+      final f => f,
+    };
+    final wait = failure.retryAfter;
+    final words = wait == null
+        ? failure.message
+        : '${failure.message} You can try again at '
+              '${TimeOfDay.fromDateTime(DateTime.now().add(wait)).format(context)}.';
     setState(() {
       _busy = false;
-      if (field != null) {
-        _errors = {field: failure.message};
+      if (field == null) {
+        _failure = words;
       } else {
-        _failure = failure;
+        _problems = {field: words};
       }
     });
-    if (field != null) {
-      _focus[field]!.requestFocus();
-      _announce(failure.message);
-    }
-    // Refused sign-up: the server's rules may have changed (e.g. closed).
-    if (create && failure.field != AuthField.email) unawaited(auth.check());
+    if (field != null) _say(field, words);
+    // Refused sign-up: the server's rules may have changed.
+    if (create && field != AuthField.email) unawaited(auth.check());
   }
 
-  /// Field errors are a live region on Android already (Flutter's own
-  /// input decorator); iOS needs them announced.
-  void _announce(String message) {
-    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          message,
-          Directionality.of(context),
-        ),
-      );
-    }
-  }
-
-  void _toggleMode() {
-    setState(() {
-      _create = !_create;
-      _errors = const {};
-      _failure = null;
-    });
-  }
-
-  void _clearError(AuthField field) {
-    if (!_errors.containsKey(field)) return;
-    setState(() => _errors = Map.of(_errors)..remove(field));
-  }
+  void _turn() => setState(() {
+    _create = !_create;
+    _problems = const {};
+    _failure = null;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -198,383 +168,233 @@ class _SignInScreenState extends State<SignInScreen> {
     final config = auth.config;
     final canCreate = config?.canRegister ?? true;
     final create = _create && canCreate;
-    // Unknown rules (an older server): offer the code field, optional.
-    final showInvite = create && (config == null || config.needsInvite);
+    // An older server says nothing about codes: the field shows, optional.
+    final withCode = create && (config == null || config.needsInvite);
 
-    final bandIsDark =
-        ThemeData.estimateBrightnessForColor(s.statusBand) == Brightness.dark;
-    final top = MediaQuery.paddingOf(context).top;
-
-    final String lead;
-    if (!create) {
-      lead =
-          'Your library, reading progress and look are kept on your '
-          'NeuroPal server. Sign in to pick up where you left off.';
-    } else if (config?.needsInvite ?? false) {
-      lead =
-          'New accounts on this server need an invite code from the '
-          'person who runs it.';
-    } else {
-      lead = 'Choose the email and password you’ll sign in with.';
-    }
+    NpTextField field(
+      AuthField f,
+      String label, {
+      AuthField? next,
+      String? hint,
+      TextInputType? keyboard,
+      Iterable<String>? autofill,
+      TextCapitalization capitalization = TextCapitalization.none,
+    }) => NpTextField(
+      key: ValueKey(f),
+      label: label,
+      controller: _text[f]!,
+      focusNode: _focus[f],
+      hint: hint,
+      keyboard: keyboard,
+      autofill: autofill,
+      capitalization: capitalization,
+      corrects: f == AuthField.name,
+      problem: _problems[f],
+      action: next == null ? TextInputAction.done : TextInputAction.next,
+      onChanged: (_) => _forget(f),
+      onSubmitted: (_) =>
+          next == null ? unawaited(_submit()) : _focus[next]!.requestFocus(),
+    );
 
     final form = <Widget>[
-      if (_failure != null) ...[
-        _FailureBanner(failure: _failure!, creating: create),
-        const SizedBox(height: 14),
-      ],
-      if (create) ...[
-        _field(
-          field: AuthField.name,
-          controller: _name,
-          label: 'Name (optional)',
+      if (create)
+        field(
+          AuthField.name,
+          'Name',
+          hint: 'What Pal calls you',
+          next: AuthField.email,
           autofill: const [AutofillHints.name],
           capitalization: TextCapitalization.words,
-          next: AuthField.email,
         ),
-        const SizedBox(height: 14),
-      ],
-      _field(
-        field: AuthField.email,
-        controller: _email,
-        label: 'Email',
-        hint: 'you@example.com',
+      field(
+        AuthField.email,
+        'Email',
+        next: AuthField.password,
         keyboard: TextInputType.emailAddress,
         autofill: const [AutofillHints.email, AutofillHints.username],
-        next: AuthField.password,
       ),
-      const SizedBox(height: 14),
-      _field(
-        field: AuthField.password,
-        controller: _password,
-        label: 'Password',
-        helper: create ? 'At least 8 characters.' : null,
-        obscure: !_showPassword,
-        autofill: [
-          create ? AutofillHints.newPassword : AutofillHints.password,
-        ],
-        next: showInvite ? AuthField.inviteCode : null,
-        suffix: _PasswordToggle(
-          visible: _showPassword,
-          onPressed: () => setState(() => _showPassword = !_showPassword),
+      NpPasswordField(
+        key: const ValueKey(AuthField.password),
+        controller: _text[AuthField.password]!,
+        focusNode: _focus[AuthField.password],
+        isNew: create,
+        helper: create ? 'At least 8 characters' : null,
+        problem: _problems[AuthField.password],
+        action: withCode ? TextInputAction.next : TextInputAction.done,
+        onChanged: (_) => _forget(AuthField.password),
+        onSubmitted: (_) => withCode
+            ? _focus[AuthField.inviteCode]!.requestFocus()
+            : unawaited(_submit()),
+      ),
+      if (withCode)
+        field(
+          AuthField.inviteCode,
+          config == null ? 'Invite code, if you were given one' : 'Invite code',
         ),
-      ),
-      if (showInvite) ...[
-        const SizedBox(height: 14),
-        _field(
-          field: AuthField.inviteCode,
-          controller: _invite,
-          label: config == null
-              ? 'Invite code (if the server asks for one)'
-              : 'Invite code',
+      if (_failure != null)
+        Semantics(
+          liveRegion: true,
+          child: Text(_failure!, style: s.bodyText.copyWith(color: s.error)),
         ),
-      ],
-      const SizedBox(height: 18),
-      NpButton(
-        label: _busy
-            ? (create ? 'Creating your account…' : 'Signing in…')
-            : (create ? 'Create account' : 'Sign in'),
-        icon: _busy ? null : Icons.arrow_forward_rounded,
-        expand: true,
-        onPressed: _busy ? null : _submit,
-      ),
     ];
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (bandIsDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-          .copyWith(statusBarColor: Colors.transparent),
-      child: Scaffold(
-        backgroundColor: s.surface,
-        body: Stack(
+    return FrontPage(
+      child: AutofillGroup(
+        // Only a sign-in that worked offers to save the password.
+        onDisposeAction: AutofillContextAction.cancel,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Positioned.fill(child: NpBackground()),
-            Column(
+            Text('NeuroPal', style: s.second),
+            Semantics(
+              header: true,
+              child: Text(
+                create ? 'Create an account' : 'Sign in',
+                style: s.pageTitle,
+              ),
+            ),
+            if (auth.notice != null && !create)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(auth.notice!, style: s.bodyText),
+              ),
+            const SizedBox(height: 24),
+            for (final f in form) ...[f, const SizedBox(height: 20)],
+            NpButton(
+              label: _busy
+                  ? (create ? 'Creating your account…' : 'Signing in…')
+                  : (create ? 'Create account' : 'Sign in'),
+              expand: true,
+              onPressed: _busy ? null : _submit,
+            ),
+            const SizedBox(height: 4),
+            if (canCreate)
+              NpButton(
+                label: create ? 'I have an account' : 'Create an account',
+                kind: NpButtonKind.plain,
+                onPressed: _busy ? null : _turn,
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'This server takes no new accounts.',
+                  textAlign: TextAlign.center,
+                  style: s.second,
+                ),
+              ),
+            const SizedBox(height: 20),
+            const _ServerLine(),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Transform.translate(
+                offset: const Offset(-8, 0),
+                child: NpButton(
+                  label: 'Look around without a server',
+                  kind: NpButtonKind.plain,
+                  onPressed: () =>
+                      context.read<SettingsController>().setDemoMode(true),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _forget(AuthField f) {
+    if (!_problems.containsKey(f)) return;
+    setState(() => _problems = {..._problems}..remove(f));
+  }
+}
+
+/// Before the app: one narrow column, and the calming steps, which need no
+/// account and no network.
+class FrontPage extends StatelessWidget {
+  const FrontPage({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = NpStyle.of(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (s.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent),
+      child: Hush(
+        child: Scaffold(
+          backgroundColor: s.surface,
+          body: SafeArea(
+            child: Column(
               children: [
-                Container(height: top, color: s.statusBand),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
+                    child: NpButton(
+                      label: 'Calm',
+                      icon: Icons.spa_rounded,
+                      kind: NpButtonKind.plain,
+                      calm: true,
+                      semanticLabel: 'Calm, open the calming steps',
+                      onPressed: () => openCalm(context),
+                    ),
+                  ),
+                ),
                 Expanded(
-                  child: SafeArea(
-                    top: false,
-                    child: Center(
-                      child: SingleChildScrollView(
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 460),
-                          child: AutofillGroup(
-                            // Only a successful sign-in offers to save the
-                            // password (see _submit), never leaving early.
-                            onDisposeAction: AutofillContextAction.cancel,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const NpBrand(),
-                                const SizedBox(height: 26),
-                                NpLabel(create ? 'New account' : 'Account'),
-                                const SizedBox(height: 6),
-                                Semantics(
-                                  header: true,
-                                  child: Text(
-                                    create ? 'Create an account' : 'Sign in',
-                                    style: s.isSignal
-                                        ? s.fonts.display(40, s.text)
-                                        : s.fonts.display(32, s.text),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  lead,
-                                  style: s.fonts.body(15, s.textMuted),
-                                ),
-                                const SizedBox(height: 18),
-                                if (auth.notice != null && !create) ...[
-                                  NpBanner(
-                                    icon: Icons.lock_clock_outlined,
-                                    title: auth.notice!,
-                                  ),
-                                  const SizedBox(height: 14),
-                                ],
-                                NpPanel(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    16,
-                                    16,
-                                    18,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: form,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                if (canCreate)
-                                  Center(
-                                    child: NpButton(
-                                      label: create
-                                          ? 'I already have an account'
-                                          : 'Create an account',
-                                      kind: NpButtonKind.ghost,
-                                      minHeight: 48,
-                                      onPressed: _busy ? null : _toggleMode,
-                                    ),
-                                  )
-                                else
-                                  Text(
-                                    'This server isn’t taking new accounts.',
-                                    textAlign: TextAlign.center,
-                                    style: s.fonts.body(14, s.textMuted),
-                                  ),
-                                const SizedBox(height: 12),
-                                // The calming steps need no account and no
-                                // network: always one tap away, even here.
-                                Center(
-                                  child: NpButton(
-                                    label: 'Need help right now? Calming steps',
-                                    icon: Icons.spa_outlined,
-                                    kind: NpButtonKind.ghost,
-                                    minHeight: 48,
-                                    onPressed: () => Navigator.of(
-                                      context,
-                                    ).pushNamed(AppRoutes.calm),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                const _ServerPanel(),
-                              ],
-                            ),
-                          ),
-                        ),
+                  child: Center(
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 400),
+                        child: child,
                       ),
                     ),
                   ),
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _field({
-    required AuthField field,
-    required TextEditingController controller,
-    required String label,
-    String? hint,
-    String? helper,
-    TextInputType? keyboard,
-    Iterable<String>? autofill,
-    TextCapitalization capitalization = TextCapitalization.none,
-    bool obscure = false,
-    Widget? suffix,
-    AuthField? next,
-  }) {
-    final s = NpStyle.of(context);
-    return TextField(
-      controller: controller,
-      focusNode: _focus[field],
-      keyboardType: keyboard,
-      autofillHints: autofill,
-      textCapitalization: capitalization,
-      obscureText: obscure,
-      autocorrect: false,
-      enableSuggestions: field == AuthField.name,
-      textInputAction: next == null ? TextInputAction.done : TextInputAction.next,
-      style: s.fonts.body(16, s.text),
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        helperText: helper,
-        helperStyle: s.fonts.body(13, s.textMuted),
-        helperMaxLines: 3,
-        errorText: _errors[field],
-        errorStyle: s.fonts.body(13.5, s.error, weight: FontWeight.w600),
-        errorMaxLines: 3,
-        suffixIcon: suffix,
-      ),
-      onChanged: (_) => _clearError(field),
-      onSubmitted: (_) {
-        if (next == null) {
-          unawaited(_submit());
-        } else {
-          _focus[next]!.requestFocus();
-        }
-      },
-    );
-  }
-}
-
-/// Show / hide the password. The app's pressable (label, focus ring,
-/// 48 dp) without NpIconButton's Signal fill, which would cover the
-/// field's border.
-class _PasswordToggle extends StatelessWidget {
-  const _PasswordToggle({required this.visible, required this.onPressed});
-
-  final bool visible;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    final label = visible ? 'Hide password' : 'Show password';
-    return NpPressable(
-      onTap: onPressed,
-      semanticLabel: label,
-      tooltip: label,
-      focusRadius: 24,
-      minSize: const Size(48, 48),
-      builder: (context, pressed, focused) => Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: pressed ? s.accentGlow : Colors.transparent,
-        ),
-        child: Icon(
-          visible ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-          size: 22,
-          color: s.isSignal ? s.text : s.accentText,
+          ),
         ),
       ),
     );
   }
 }
 
-/// The server's answer to a failed attempt, read out by screen readers.
-class _FailureBanner extends StatelessWidget {
-  const _FailureBanner({required this.failure, required this.creating});
-
-  final AuthFailure failure;
-  final bool creating;
-
-  @override
-  Widget build(BuildContext context) {
-    final wait = failure.retryAfter;
-    var message = failure.message;
-    if (wait != null) {
-      final at = TimeOfDay.fromDateTime(DateTime.now().add(wait));
-      message = '$message You can try again at ${at.format(context)}.';
-    }
-    return NpBanner(
-      title: creating ? 'Couldn’t create the account' : 'Couldn’t sign in',
-      message: message,
-    );
-  }
-}
-
-/// Which server this is and whether it answers — plus the ways out: another
-/// address (the Settings connection panel, in a sheet) or the demo library.
-class _ServerPanel extends StatelessWidget {
-  const _ServerPanel();
+class _ServerLine extends StatelessWidget {
+  const _ServerLine();
 
   @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
     final backend = context.watch<Backend>();
-    final String line;
-    switch (backend.state) {
-      case BackendState.checking:
-        line = 'Checking the connection…';
-      case BackendState.online:
-        line = serverName(backend.server);
-      case BackendState.offline:
-        line = 'No server answers right now';
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final name = serverName(backend.server);
+    return Row(
       children: [
-        Semantics(
-          container: true,
-          label: 'Server: $line',
-          excludeSemantics: true,
-          child: Row(
-            children: [
-              Led(on: backend.isOnline),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const NpLabel('Server'),
-                    const SizedBox(height: 2),
-                    Text(line, style: s.fonts.mono(13, s.textMuted)),
-                  ],
-                ),
-              ),
-            ],
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(switch (backend.state) {
+              BackendState.checking => 'Looking for $name…',
+              BackendState.online => 'Server: $name',
+              BackendState.offline => '$name can’t be reached.',
+            }, style: s.second),
           ),
         ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            NpButton(
-              label: 'Change server',
-              icon: Icons.dns_outlined,
-              kind: NpButtonKind.ghost,
-              minHeight: 48,
-              onPressed: () => showNpSheet<void>(
-                context,
-                title: 'Backend connection',
-                builder: (_) => const SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(18, 4, 18, 20),
-                  child: ServerEditor(),
-                ),
-              ),
+        NpButton(
+          label: 'Change',
+          kind: NpButtonKind.plain,
+          semanticLabel: 'Change the server',
+          onPressed: () => showNpSheet<void>(
+            context,
+            title: 'Server',
+            builder: (sheet) => SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: ServerEditor(onSaved: () => Navigator.of(sheet).pop()),
             ),
-            NpButton(
-              label: 'Try the demo library',
-              icon: Icons.science_outlined,
-              kind: NpButtonKind.ghost,
-              minHeight: 48,
-              semanticLabel: 'Try the demo library (offline, no account)',
-              onPressed: () =>
-                  context.read<SettingsController>().setDemoMode(true),
-            ),
-          ],
+          ),
         ),
       ],
     );

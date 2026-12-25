@@ -707,6 +707,13 @@ export class PageView {
       p = null;
     };
     const letGo = () => this.stage.classList.remove("np-hold");
+    // (no click, nothing to wait for: see frame.js)
+    const end = (e) => {
+      if (!e.cancelable) return;
+      e.preventDefault();
+      letGo();
+    };
+    this.glass.addEventListener("touchend", end, { passive: false });
     this.glass.addEventListener("pointerup", up);
     this.glass.addEventListener("pointercancel", up);
     this.glass.addEventListener("click", letGo);

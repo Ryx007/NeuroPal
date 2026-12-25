@@ -44,7 +44,9 @@ import UIKit
 ///           -NPAccountSheet password|delete with the account page: that sheet open
 ///   Widgets -NPWidgetsEnd 1                 the lower half of -NPScreen widgets
 ///   Reader  -NPReadAloud 1                  start reading aloud on open
-///           -NPReaderSheet chapters|options, -NPReaderMode pages, -NPLibrarySearch "<text>"
+///           -NPReaderShow <what>            a panel, or a state of the page (NPReader/Shared/ReaderLaunch.swift)
+///           -NPReaderSettings <json>        display options
+///   Library -NPLibraryView list|grid, -NPLibrarySelect 1, -NPSearch "<text>"
 struct LaunchOptions {
     var mock = false
     var signedOut = false

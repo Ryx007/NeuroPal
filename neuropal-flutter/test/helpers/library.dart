@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:neuropal/data/file_vault.dart';
 import 'package:neuropal/data/models.dart';
+import 'package:neuropal/data/session_store.dart';
 import 'package:neuropal/reader/reader_session.dart';
 import 'package:neuropal/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,7 +53,9 @@ String _section(String body) =>
 final List<String> bookSections = [
   _section('<p>${sentences(8, 'one')}</p>'),
   _section('<p><img src="plate.png" alt="A plate"/></p>'),
-  _section('<p>Two begins<sup><a href="#n1">7</a></sup> here. ${sentences(8, 'two')}</p>'),
+  _section(
+    '<p>Two begins<sup><a href="#n1">7</a></sup> here. ${sentences(8, 'two')}</p>',
+  ),
   _section('<p>${sentences(8, 'three')}</p>'),
 ];
 
@@ -161,21 +164,29 @@ class FakeLibrary {
   final FakeSpeechEngine engine = FakeSpeechEngine();
   final MemoryVault vault = MemoryVault();
 
-  http.Client get client {
-    final inner = fakeBackend(routes: routes);
-    return _Switch(this, inner);
-  }
+  /// Every request that reached the server.
+  final List<http.Request> requests = [];
+
+  /// Another server than this one (one with accounts, one that takes files).
+  http.Client? server;
+  SessionStore sessions = signedIn();
+
+  /// What the phone remembers when the app starts the first time.
+  Map<String, Object> prefs = const {};
+
+  http.Client get client =>
+      _Switch(this, server ?? fakeBackend(routes: routes, requests: requests));
 
   bool _known = false;
 
   /// The app on this phone; asked for again, after a restart.
   Future<AppServices> services() async {
-    if (!_known) SharedPreferences.setMockInitialValues({});
+    if (!_known) SharedPreferences.setMockInitialValues(prefs);
     _known = true;
     final services = AppServices(
       prefs: await SharedPreferences.getInstance(),
       engine: engine,
-      sessions: signedIn(),
+      sessions: sessions,
       files: vault,
       httpClient: client,
       clock: () => now,
@@ -184,9 +195,8 @@ class FakeLibrary {
     return services;
   }
 
-  DocumentSummary doc(String id) => DocumentSummary.fromJson(
-    rows.firstWhere((r) => r['_id'] == id).cast(),
-  );
+  DocumentSummary doc(String id) =>
+      DocumentSummary.fromJson(rows.firstWhere((r) => r['_id'] == id).cast());
 }
 
 class _Switch extends http.BaseClient {
@@ -195,8 +205,7 @@ class _Switch extends http.BaseClient {
   final http.Client inner;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      library.online
+  Future<http.StreamedResponse> send(http.BaseRequest request) => library.online
       ? inner.send(request)
       : throw http.ClientException('No connection', request.url);
 }

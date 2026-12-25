@@ -6,8 +6,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../app_routes.dart';
+import '../../library/document_facts.dart' show documentKind;
 import '../../pal/crisis.dart';
+import '../../shell/places.dart';
 import '../../settings/voice_settings.dart';
 import '../../theme/np_style.dart';
 import '../../widgets/np_buttons.dart';
@@ -180,9 +181,8 @@ class _SearchPanelState extends State<SearchPanel> {
                         actions: [
                           NpButton(
                             label: 'Calm, and people to call',
-                            onPressed: () => Navigator.of(
-                              context,
-                            ).pushNamed(AppRoutes.calm),
+                            calm: true,
+                            onPressed: () => openCalm(context),
                           ),
                         ],
                       )
@@ -393,6 +393,15 @@ class VoicePanel extends StatelessWidget {
           },
         ),
       ),
+      // (With a screen reader two taps are its own: Read from here is in the
+      // selection's menu.)
+      if (!MediaQuery.accessibleNavigationOf(context)) ...[
+        const SizedBox(height: 12),
+        Text(
+          'Tap a word twice to hear it from there.',
+          style: NpStyle.of(context).second,
+        ),
+      ],
       const SizedBox(height: 20),
       VoiceSettings(
         services: session.services,
@@ -587,22 +596,6 @@ class _RecapPanelState extends State<RecapPanel> {
 }
 
 // ---- about ------------------------------------------------------------------------------------------
-
-/// What a kind of file is called.
-const Map<String, String> kDocumentKinds = {
-  'pdf': 'PDF',
-  'epub': 'EPUB',
-  'docx': 'Word',
-  'pptx': 'Slides',
-  'md': 'Markdown',
-  'txt': 'Text',
-  'djvu': 'DjVu',
-  'arxiv': 'arXiv',
-  'web': 'Web page',
-  'note': 'Note',
-};
-
-String documentKind(String type) => kDocumentKinds[type] ?? type.toUpperCase();
 
 class AboutPanel extends StatelessWidget {
   const AboutPanel({super.key, required this.session});

@@ -148,13 +148,6 @@ class RecapNow {
   final String? note;
 }
 
-/// A message at the bottom, with a way back when there is one.
-class ReaderToast {
-  const ReaderToast(this.text, [this.undo]);
-  final String text;
-  final VoidCallback? undo;
-}
-
 /// How the page is dressed: the skin's palette and what the system asks for.
 @immutable
 class PageDress {

@@ -18,6 +18,7 @@ class NpButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.kind = NpButtonKind.primary,
+    this.calm = false,
     this.semanticLabel,
     this.expand = false,
     this.minHeight,
@@ -27,6 +28,9 @@ class NpButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final IconData? icon;
   final NpButtonKind kind;
+
+  /// The way to the calming steps: always in their own colour.
+  final bool calm;
   final String? semanticLabel;
 
   /// Fill the available width.
@@ -43,7 +47,9 @@ class NpButton extends StatelessWidget {
     final radius = s.isSignal ? s.radiusMedium : s.radiusControl;
     final plain = kind == NpButtonKind.plain;
     final fg = primary
-        ? s.accentInk
+        ? (calm ? s.calmInk : s.accentInk)
+        : calm
+        ? s.calm
         : plain
         ? s.accentText
         : s.text;
@@ -77,15 +83,17 @@ class NpButton extends StatelessWidget {
         );
 
         final decoration = BoxDecoration(
-          color: primary ? s.accentFill : Colors.transparent,
+          color: primary
+              ? (calm ? s.calm : s.accentFill)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(radius),
           border: primary
-              ? (s.isSignal && s.borderWidth > 0
+              ? (s.isSignal && s.borderWidth > 0 && !calm
                     ? Border.all(color: s.shadow, width: s.borderWidth)
                     : null)
               : plain
               ? null
-              : Border.all(color: s.control, width: 1.5),
+              : Border.all(color: calm ? s.calm : s.control, width: 1.5),
         );
 
         Widget button = ConstrainedBox(
@@ -95,7 +103,7 @@ class NpButton extends StatelessWidget {
 
         // Signal: a hard shadow in the deep accent; pressing sinks the
         // button into it (unless nothing may move).
-        if (primary && s.isSignal && s.shadowOffset > 0) {
+        if (primary && !calm && s.isSignal && s.shadowOffset > 0) {
           final sunk = pressed && !s.still;
           button = CustomPaint(
             painter: sunk

@@ -1,144 +1,175 @@
-// Settings: where the backend is, the demo library switch, the look
-// (Classic theme × accent, or a Signal preset), day sync, Pal's bubble and
-// the account. Appearance changes apply instantly and are saved as the
-// shared appearance object.
-//
-// The bigger sections live in their own files:
-//   backend_section.dart     — backend address + live connection status
-//   appearance_section.dart  — skin, Classic theme × accent, Signal presets
-//   day_sync_section.dart    — "Keep my day in sync" + its status line
-//   pal_section.dart         — Pal's floating bubble (show it again)
-//   account_section.dart     — who is signed in + Sign out
-
-import 'dart:math' as math;
+// Settings: topics with what is set now at the right. On a phone each opens
+// its page; from 700 its panel shows beside the list.
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../app_routes.dart';
+import '../auth/auth_controller.dart';
+import '../data/server_address.dart';
 import '../data/settings_controller.dart';
-import '../pal/pal_bubble.dart';
+import '../day/day_sync.dart';
+import '../services.dart';
+import '../shell/app_shell.dart' show kRailFrom, kSidebarFrom;
+import '../shell/page.dart';
+import '../shell/places.dart';
+import '../theme/appearance_controller.dart';
 import '../theme/np_style.dart';
-import '../widgets/np_buttons.dart';
-import '../widgets/np_scaffold.dart';
-import '../widgets/now_playing_bar.dart';
-import 'account_section.dart';
-import 'appearance_section.dart';
-import 'backend_section.dart';
-import 'day_sync_section.dart';
-import 'pal_section.dart';
-import 'settings_section.dart';
+import '../widgets/np_controls.dart';
+import 'account_topic.dart';
+import 'advanced_topic.dart';
+import 'look_topic.dart';
+import 'pal_topic.dart';
+import 'voice_settings.dart';
 
-class SettingsScreen extends StatelessWidget {
+enum SettingsTopic {
+  look('Look', Icons.palette_outlined),
+  pal('Your Pal', Icons.face_outlined),
+  reading('Reading voice', Icons.record_voice_over_outlined),
+  day('Sync your day', Icons.sync_rounded),
+  account('Account', Icons.person_outline_rounded),
+  advanced('Advanced', Icons.dns_outlined);
+
+  const SettingsTopic(this.title, this.icon);
+  final String title;
+  final IconData icon;
+
+  Widget body() => switch (this) {
+    look => const LookTopic(),
+    pal => const PalTopic(),
+    reading => const _Reading(),
+    day => const _DaySync(),
+    account => const AccountTopic(),
+    advanced => const AdvancedTopic(),
+  };
+}
+
+/// One topic as a page (from Pal's pencil, too).
+void openSettings(BuildContext context, SettingsTopic topic) =>
+    context.read<Shell>().open(
+      Place.settings,
+      (_) => NpPage(
+        title: topic.title,
+        children: [const SizedBox(height: 8), topic.body()],
+      ),
+    );
+
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
   @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  SettingsTopic _chosen = SettingsTopic.look;
+
+  @override
   Widget build(BuildContext context) {
-    return NpScaffold(
-      route: AppRoutes.settings,
-      header: const NpHeader(title: NpHeaderTitle('Settings')),
-      bottom: const NowPlayingBar(from: AppRoutes.settings),
-      body: ListView(
-        // Room under the last section for Pal's bubble.
-        padding: EdgeInsets.fromLTRB(
-          16,
-          18,
-          16,
-          math.max(32, palBubbleClearance(context, AppRoutes.settings)),
-        ),
-        children: const [
-          BackendSection(),
-          SizedBox(height: 14),
-          _DemoSection(),
-          SizedBox(height: 14),
-          AppearanceSection(),
-          SizedBox(height: 14),
-          DaySyncSection(),
-          SizedBox(height: 14),
-          PalSection(),
-          SizedBox(height: 14),
-          AccountSection(),
-          SizedBox(height: 14),
-          _AboutSection(),
+    final width = MediaQuery.sizeOf(context).width;
+    final beside = width >= kRailFrom;
+    final a = context.watch<AppearanceController>().appearance;
+    final wpm = context.select<SettingsController, int>((v) => v.wpm);
+    final syncing = context.select<DaySync, bool>((v) => v.enabled);
+    final auth = context.watch<AuthController>();
+    String value(SettingsTopic t) => switch (t) {
+      SettingsTopic.look =>
+        a.isSignal
+            ? 'Signal, ${a.signal.base}'
+            : 'Classic, ${themeName(a.classic.theme)}',
+      SettingsTopic.pal => a.pal.name,
+      SettingsTopic.reading => '$wpm words/min',
+      SettingsTopic.day => syncing ? 'On' : 'Only here',
+      SettingsTopic.account => auth.status == AuthStatus.signedIn
+          ? auth.user?.email ?? 'Signed in'
+          : 'No account',
+      SettingsTopic.advanced => serverName(auth.server),
+    };
+
+    final list = NpPage(
+      title: 'Settings',
+      children: [
+        for (final t in SettingsTopic.values)
+          NpRow(
+            icon: t.icon,
+            title: t.title,
+            value: beside ? null : value(t),
+            chevron: !beside,
+            selected: beside ? t == _chosen : null,
+            padding: beside
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                : const EdgeInsets.symmetric(vertical: 10),
+            onTap: () => beside
+                ? setState(() => _chosen = t)
+                : openSettings(context, t),
+          ),
+      ],
+    );
+    if (!beside) return list;
+    // Each side scrolls on its own, so a topic always starts at its top.
+    return ColoredBox(
+      color: NpStyle.of(context).surface,
+      child: Row(
+        children: [
+          SizedBox(width: width < kSidebarFrom ? 304 : 384, child: list),
+          Expanded(
+            child: NpPage(
+              key: ValueKey(_chosen),
+              title: _chosen.title,
+              small: true,
+              width: 640,
+              children: [const SizedBox(height: 8), _chosen.body()],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-// ---- demo ----------------------------------------------------------------------
-
-class _DemoSection extends StatelessWidget {
-  const _DemoSection();
+class _Reading extends StatelessWidget {
+  const _Reading();
 
   @override
   Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    final settings = context.watch<SettingsController>();
-    return SettingsSection(
-      title: 'Demo library',
+    final services = context.read<AppServices>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MergeSemantics(
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Demo library (offline)',
-                      style: s.fonts.body(15, s.text, weight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Two bundled physics samples instead of your backend. '
-                      'Off by default: real mode never fakes data.',
-                      style: s.fonts.body(13.5, s.textMuted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Switch(
-                value: settings.demoMode,
-                onChanged: settings.setDemoMode,
-              ),
-            ],
-          ),
-        ),
+        SpeedSettings(settings: services.settings),
+        const SizedBox(height: 24),
+        VoiceSettings(services: services, lang: 'en'),
       ],
     );
   }
 }
 
-// ---- about ------------------------------------------------------------------
-
-class _AboutSection extends StatelessWidget {
-  const _AboutSection();
+class _DaySync extends StatelessWidget {
+  const _DaySync();
 
   @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
-    return SettingsSection(
-      title: 'About',
+    final sync = context.watch<DaySync>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'NeuroPal for Flutter: Home, the reader with Ask, the calming steps '
-          'and Pal, your assistant. Voices are your device’s own; no audio '
-          'leaves the phone.',
-          style: s.fonts.body(14, s.textMuted),
+        NpSwitchRow(
+          label: 'Keep my day in sync',
+          subtitle: 'Check-ins, anchors, minimum day and the brain dump, '
+              'through your own server.',
+          value: sync.enabled,
+          onChanged: sync.setEnabled,
         ),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: NpButton(
-            label: 'Open-source licences',
-            kind: NpButtonKind.ghost,
-            onPressed: () => showLicensePage(
-              context: context,
-              applicationName: 'NeuroPal F',
-            ),
+        const SizedBox(height: 12),
+        // Not read out by itself: it changes every few minutes.
+        Text(
+          daySyncStatusText(
+            sync.phase,
+            syncedAt: sync.syncedAt,
+            now: sync.store.now(),
+            signal: s.isSignal,
           ),
+          style: s.second,
         ),
       ],
     );

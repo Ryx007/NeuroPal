@@ -1,18 +1,17 @@
 // Pal, the assistant: what the tools keep between visits, saved on the
 // phone after every change (shared_preferences), so nothing is lost when
 // Android stops the app.
-//   * bubble    hidden or not (Settings and the sheet both switch it);
-//   * chat      Talk's last 30 messages (the sheet shows 10; the server
-//               keeps its own copy until "Clear chat");
+//   * chat      Talk's last 30 messages (the page shows 10; the server
+//               keeps its own copy until the chat is cleared);
 //   * sit       the running "Sit with me" and the notes written after one.
 // The brain dump is part of the day (DAY-SYNC §1): it lives in DayStore
 // (lib/day/), syncs with it and follows the day's owner.
 //
-// Sit with me runs on an absolute clock (epoch ms), so it survives closing
-// the sheet and restarting the app: a watcher ticks once a second while a
+// Sit with me runs on an absolute clock (epoch ms), so it survives another
+// page and restarting the app: a watcher ticks once a second while a
 // session runs, asks the halfway question, ends it on time, and quietly
 // forgets an unanswered "Want to note what you did?" after 30 minutes.
-// What Pal says by itself is published as [news] for the app to read out.
+// What Pal says by itself is read out, whatever page is open.
 //
 // Signing out ends what belongs to that session: the chat, the sit and its
 // notes are forgotten (the web app does the same).
@@ -27,6 +26,7 @@ import '../data/backend.dart';
 import '../day/day_models.dart';
 import '../day/day_store.dart';
 import '../theme/pal.dart';
+import '../widgets/announce.dart';
 import 'crisis.dart';
 import 'pal_api.dart';
 import 'pal_models.dart';
@@ -34,15 +34,6 @@ import 'pal_models.dart';
 /// Makes the sit watcher's timer (tests pass one that never fires and
 /// call [PalController.tick] themselves).
 typedef PalTimerFactory = Timer Function(Duration period, void Function(Timer) onTick);
-
-/// A line Pal says by itself; [id] goes up with each one.
-@immutable
-class PalNews {
-  const PalNews(this.id, this.text);
-
-  final int id;
-  final String text;
-}
 
 /// What a tick of the sit watcher did.
 enum SitTick { asked, ended, forgotten }
@@ -58,11 +49,10 @@ class PalController extends ChangeNotifier {
     _load();
     // A session that ran on while the app was closed: catch up quietly
     // (ended on time, or past halfway), then keep watching.
-    _tick(announce: false);
+    _tick(aloud: false);
     _watch();
   }
 
-  static const bubbleKey = 'np.pal.bubbleHidden';
   static const chatKey = 'np.pal.chat';
   static const sitKey = 'np.pal.sit';
 
@@ -79,15 +69,12 @@ class PalController extends ChangeNotifier {
   final PalSettings Function() look;
   final PalTimerFactory _timer;
 
-  bool _bubbleHidden = false;
   List<PalChatItem> _chat = const [];
   bool _sending = false;
   PalSit? _sit;
   List<PalSitNote> _notes = const [];
   Timer? _watcher;
   bool _watchingFast = false;
-  PalNews? _news;
-  int _newsId = 0;
 
   /// Bumped when the session ends: a reply that comes back afterwards
   /// belongs to nobody here and is dropped.
@@ -96,20 +83,9 @@ class PalController extends ChangeNotifier {
 
   int get _nowMs => day.now().millisecondsSinceEpoch;
 
-  // ---- the bubble ------------------------------------------------------------
-
-  bool get bubbleHidden => _bubbleHidden;
-
-  void setBubbleHidden(bool hidden) {
-    if (hidden == _bubbleHidden) return;
-    _bubbleHidden = hidden;
-    unawaited(prefs.setBool(bubbleKey, hidden));
-    _notify();
-  }
-
   // ---- Talk ------------------------------------------------------------------
 
-  /// The stored messages, oldest first (the sheet shows the last 10).
+  /// The stored messages, oldest first (the page shows the last 10).
   List<PalChatItem> get chat => _chat;
 
   /// Waiting for Pal's reply.
@@ -178,9 +154,6 @@ class PalController extends ChangeNotifier {
 
   /// Notes written after a sit, newest first.
   List<PalSitNote> get sitNotes => _notes;
-
-  /// What Pal last said by itself (the halfway question, the end).
-  PalNews? get news => _news;
 
   /// Now, by the app's clock (the screens' timers use it).
   int nowMs() => _nowMs;
@@ -256,9 +229,9 @@ class PalController extends ChangeNotifier {
 
   /// One tick of the watcher: the halfway question (only with more than a
   /// minute left), the natural end, and forgetting an old end prompt.
-  SitTick? tick() => _tick(announce: true);
+  SitTick? tick() => _tick(aloud: true);
 
-  SitTick? _tick({required bool announce}) {
+  SitTick? _tick({required bool aloud}) {
     final s = _sit;
     if (s == null) return null;
     final now = _nowMs;
@@ -277,7 +250,7 @@ class PalController extends ChangeNotifier {
       _sit = s.copyWith(endedAt: s.endsAt, endReason: SitEnd.time);
       _saveSit();
       _watch();
-      if (announce) _say('${pal.name}: ${palSay(pal, 'sitEnd')}');
+      if (aloud) announce('${pal.name}: ${palSay(pal, 'sitEnd')}');
       _notify();
       return SitTick.ended;
     }
@@ -285,7 +258,7 @@ class PalController extends ChangeNotifier {
     if (s.checkIn == null && now >= half && s.endsAt - now > 60000) {
       _sit = s.copyWith(checkIn: SitCheck.asked);
       _saveSit();
-      if (announce) _say('${pal.name}: ${palSay(pal, 'sitCheck')}');
+      if (aloud) announce('${pal.name}: ${palSay(pal, 'sitCheck')}');
       _notify();
       return SitTick.asked;
     }
@@ -308,7 +281,7 @@ class PalController extends ChangeNotifier {
     _watcher = _timer(fast ? const Duration(seconds: 1) : const Duration(seconds: 30), (_) {
       if (_disposed) return;
       tick();
-      // The minute labels (the bubble, Home's tile) follow the clock.
+      // The minute labels (Home's line, Pal's page) follow the clock.
       if (_sit != null && !_sit!.ended) _notifyClock();
     });
   }
@@ -317,11 +290,6 @@ class PalController extends ChangeNotifier {
   final ValueNotifier<int> clock = ValueNotifier<int>(0);
 
   void _notifyClock() => clock.value = _nowMs;
-
-  void _say(String text) {
-    _newsId += 1;
-    _news = PalNews(_newsId, text);
-  }
 
   // ---- the session ---------------------------------------------------------------
 
@@ -372,7 +340,6 @@ class PalController extends ChangeNotifier {
   }
 
   void _load() {
-    _bubbleHidden = prefs.getBool(bubbleKey) ?? false;
     final chat = _read(chatKey);
     if (chat is List) {
       final list = [for (final j in chat) ?PalChatItem.fromJson(j)];

@@ -43,6 +43,45 @@ for (const name of BROWSERS) {
     teardown(() => browser.close());
     const fresh = (o) => open(browser, `${net.appUrl}/`, o);
 
+    test("a heading never stands alone at the foot of a page", async () => {
+      const book = Array.from({ length: 50 }, (_, i) => `<h2>${sentence(2 + (i % 7))}</h2>${i % 5 === 4 ? `<h3>${sentence(3)}</h3>` : ""}${Array.from({ length: 1 + (i % 3) }, () => `<p>${paragraph()}</p>`).join("")}`).join("");
+      for (const chapter of [epubChapter(net.apiUrl, book), textChapter(200)]) {
+        const page = await fresh();
+        await read(page, [chapter]);
+        const alone = await (await inside(page, 0)).evaluate(() => {
+          const lines = (el) => {
+            const r = document.createRange();
+            r.selectNodeContents(el);
+            return [...r.getClientRects()].filter((b) => b.width > 1);
+          };
+          // What follows is on another page when it starts further up.
+          return [...document.querySelectorAll("h2, h3")].filter((h) => h.nextElementSibling && lines(h.nextElementSibling)[0].top < lines(h).at(-1).top).map((h) => h.textContent);
+        });
+        assert.deepEqual(alone, [], chapter.kind);
+        await page.context().close();
+      }
+    });
+
+    test("no word lies loose beside a block: WebKit on iOS wouldn't colour it", async () => {
+      const page = await fresh();
+      const body = "<h2>Two <em>kinds</em> of pairs</h2><p>Plain <b>words</b> here.</p><ul><li>Outer item<ul><li>Inner one</li><li><p>Inner two</p> and more</li></ul></li></ul><table><tr><td>Cell<div>box</div></td></tr></table>";
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      const [tokens] = await eventsOf(page, "tokens");
+      assert.equal(tokens.words.join(" "), "Two kinds of pairs Plain words here. Outer item Inner one Inner two and more Cell box");
+      const loose = await (await inside(page, 0)).evaluate(() => {
+        const out = [];
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const el = n.parentElement;
+          const block = (e) => getComputedStyle(e).display !== "inline";
+          if (n.nodeValue.trim() && !el.closest("[data-np-ui]") && ([...el.children].some(block) || /^H\d$/i.test(el.tagName))) out.push(n.nodeValue);
+        }
+        return out;
+      });
+      assert.deepEqual(loose, []);
+      await page.context().close();
+    });
+
     test("the reading type is there from the first layout, whatever changes meanwhile", async () => {
       const page = await fresh();
       const css = readFileSync(new URL("../assets/font-dyslexic.css", import.meta.url), "utf8");

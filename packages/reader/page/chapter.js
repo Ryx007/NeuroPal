@@ -253,6 +253,13 @@ body { ${spacing} ${hyphens} ${font} }
 body p, body div, body li, body td, body th, body blockquote, body span, body dd, body dt, body em, body strong, body i, body b { color: ${fg} !important; ${font} }
 body p, body div, body li, body blockquote, body dd, body dt { line-height: ${lh} !important; }
 body h1, body h2, body h3, body h4, body h5, body h6 { color: ${fg} !important; ${font} line-height: 1.25 !important; break-after: avoid; -webkit-column-break-after: avoid; break-inside: avoid; -webkit-hyphens: manual; hyphens: manual; }
+/* A heading stays with its text. Only Chrome keeps to "break-after: avoid":
+   elsewhere a heading asks for the room of the next lines and gives it back.
+   (Its own words are in a span then, see holdText in frame.js.) */
+body :is(h1, h2, h3, h4, h5, h6)::after { content: "" !important; display: block !important; visibility: hidden !important; float: none !important; position: static !important;
+  padding: 0 !important; border: 0 !important; height: var(--np-after) !important; margin: 0 0 calc(-1 * var(--np-after)) !important; }
+body { --np-after: ${3 * lh + 1}rem; }
+body :is(h1, h2, h3, h4, h5, h6):has(+ :is(h1, h2, h3, h4, h5, h6)) { --np-after: ${5 * lh + 3}rem; }
 body a, body a * { color: ${link} !important; }
 ${
   kind === "text"

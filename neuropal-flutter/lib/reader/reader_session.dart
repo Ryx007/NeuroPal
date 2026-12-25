@@ -22,6 +22,7 @@ import '../data/models.dart';
 import '../data/shelf.dart';
 import '../platform/widget_bridge.dart';
 import '../services.dart';
+import '../shell/toasts.dart';
 import '../widgets/announce.dart';
 import 'books.dart';
 import 'core/reader_core.dart';
@@ -151,7 +152,7 @@ class ReaderSession implements SpokenDocument {
   final ValueNotifier<RecapNow> recap = ValueNotifier(const RecapNow());
   final ValueNotifier<bool> finished = ValueNotifier(false);
   final ValueNotifier<SearchNow> search = ValueNotifier(const SearchNow());
-  final ValueNotifier<ReaderToast?> toast = ValueNotifier(null);
+  final Toasts toasts = Toasts();
 
   /// The type size while two fingers change it.
   final ValueNotifier<int?> pinching = ValueNotifier(null);
@@ -190,7 +191,6 @@ class ReaderSession implements SpokenDocument {
   Timer? _settle;
   Timer? _sleepTimer;
   Timer? _poll;
-  Timer? _toastTimer;
   Timer? _evening;
   Timer? _keepSoon;
   int _searching = 0;
@@ -227,12 +227,12 @@ class ReaderSession implements SpokenDocument {
       _settle,
       _sleepTimer,
       _poll,
-      _toastTimer,
       _evening,
       _keepSoon,
     ]) {
       t?.cancel();
     }
+    toasts.clear();
     _page = null;
     onOpen = null;
     onLink = null;
@@ -860,14 +860,17 @@ class ReaderSession implements SpokenDocument {
       return;
     }
     final word = m['word'] is num ? _int(m['word']) : -1;
-    if (voice.value.on && word >= 0) {
+    final mouse = m['mouse'] == true;
+    // One tap always calls the controls: contents, search and the text size
+    // stay in reach while the voice reads. Two on a word send it there.
+    if (voice.value.on && word >= 0 && (mouse || m['double'] == true)) {
       listen(book.position(chapter, word));
       return;
     }
     // A mouse has no swipe: the sides of the page turn it, as they do for a
     // finger.
     final x = _int(m['x']);
-    if (m['mouse'] == true &&
+    if (mouse &&
         word < 0 &&
         (x < _pageWidth * 0.22 || x > _pageWidth * 0.78)) {
       turn((x < _pageWidth / 2) == book.rtl ? 1 : -1);
@@ -1098,19 +1101,8 @@ class ReaderSession implements SpokenDocument {
     return true;
   }
 
-  void say(String text, [VoidCallback? undo]) {
-    toast.value = ReaderToast(text, undo);
-    announce(undo == null ? text : '$text Undo is available.');
-    _toastTimer?.cancel();
-    _toastTimer = Timer(const Duration(seconds: 6), () => toast.value = null);
-  }
-
-  void undo() {
-    final t = toast.value;
-    _toastTimer?.cancel();
-    toast.value = null;
-    t?.undo?.call();
-  }
+  void say(String text, [VoidCallback? undo]) =>
+      toasts.show(text, undo: undo);
 
   void finish() {
     final book = this.book.value;

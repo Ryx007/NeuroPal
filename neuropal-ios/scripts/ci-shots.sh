@@ -14,43 +14,7 @@ set -uo pipefail
 APP="$1"; OUT="$2"; WHICH="$3"; HERE="$(cd "$(dirname "$0")" && pwd)"
 BUNDLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist") || exit 1
 mkdir -p "$OUT"
-say() { echo "$(date +%H:%M:%S) $*"; }
-
-# `limit 60 command …`: macOS has no `timeout`.
-limit() {
-  perl -e 'my $s = shift; my $p = fork; if (!$p) { exec @ARGV or exit 127 }
-    $SIG{ALRM} = sub { kill 9, $p; exit 124 }; alarm $s; waitpid $p, 0; exit($? >> 8)' "$@" </dev/null
-}
-sim() {
-  local rc=0; limit "${LIMIT:-60}" xcrun simctl "$@" || rc=$?
-  [ $rc -eq 0 ] || say "simctl $1: $([ $rc -eq 124 ] && echo "no answer after ${LIMIT:-60} s" || echo "exit $rc")" >&2
-  return $rc
-}
-
-# The newest runtime there is, on a small phone (like the owner's 12 mini) or an iPad.
-pick() { # name pattern → a device's id, made if there is none
-  local id type runtime
-  id=$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
-import json,re,sys
-best=None
-for rt,ds in json.load(sys.stdin)["devices"].items():
-    m=re.search(r"iOS-(\d+)-(\d+)",rt)
-    if not m: continue
-    for d in ds:
-        if re.search(sys.argv[1],d["name"]): best=max(best or ((0,0),""),((int(m[1]),int(m[2])),d["udid"]))
-print(best[1] if best else "")' "$1")
-  if [ -z "$id" ]; then
-    runtime=$(xcrun simctl list runtimes -j | /usr/bin/python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x.get("isAvailable") and "iOS" in x["name"]]; print(sorted(r,key=lambda x:[int(n) for n in x["version"].split(".")])[-1]["identifier"])')
-    type=$(xcrun simctl list devicetypes -j | /usr/bin/python3 -c 'import json,re,sys; print([d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if re.search(sys.argv[1],d["name"])][-1])' "$1")
-    id=$(xcrun simctl create "np-$RANDOM" "$type" "$runtime")
-  fi
-  echo "$id"
-}
-case "$WHICH" in
-  iphone) ID=$(pick '^iPhone (13|12) mini$|^iPhone 1[67]e?$') ;;
-  ipad) ID=$(pick '^iPad (Air|Pro) 11-inch|^iPad Air') ;;
-  *) echo "iphone or ipad?"; exit 2 ;;
-esac
+. "$HERE/ci-sim.sh"
 say "starting $WHICH $ID"
 LIMIT=900 sim bootstatus "$ID" -b >/dev/null || exit 1
 say "started"
@@ -64,7 +28,7 @@ shoot() {
   for try in $(seq 1 24); do
     LIMIT=40 sim io "$ID" screenshot --type=png "$file" >/dev/null 2>&1
     size=$(stat -f%z "$file" 2>/dev/null || echo 0); now=$(md5 -q "$file" 2>/dev/null)
-    [ "$size" -gt 100000 ] && drawn=$((drawn + 1))
+    [ "$size" -gt 90000 ] && drawn=$((drawn + 1))
     # The same twice, or something that keeps moving.
     [ "$drawn" -gt 0 ] && { [ "$now" = "$last" ] || [ "$drawn" -ge 7 ]; } && return 0
     last="$now"; sleep 1.5
@@ -100,13 +64,6 @@ while IFS='|' read -r name devices looks size wait args; do
     say "$name $look"
   done
 done < "$HERE/shots.txt"
-# One time: the reader's flow tests, and on the iPhone the audits. The next commit takes it out.
-brew install --quiet xcodegen >/dev/null 2>&1
-sim ui "$ID" content_size large; sim ui "$ID" appearance dark; sim status_bar "$ID" clear
-for only in ReaderFlowTests $([ "$WHICH" = iphone ] && echo AccessibilityAuditTests); do
-  NP_ONLY_TESTING=NeuroPalUITests/$only NP_IPHONE_ID="$ID" NP_IPAD_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=900 zsh "$HERE/mac-build.sh" ui-test "$WHICH" > "$OUT/$only.txt" 2>&1
-  cp "$PWD/dd.uitest.log" "$OUT/$only.log"
-done
 limit 60 xcrun simctl shutdown "$ID" >/dev/null 2>&1
 
 python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow
