@@ -25,10 +25,10 @@ import {
 } from "../reader-core/index";
 import { chapterTokens } from "../reader-core/epub-words";
 import { chapterAt, chapterLengths, detectLanguage, partAt, partBlocks, sentenceEnds, shapeText } from "../reader-core/text";
-import { chapterBase, getBookText, searchBook, ticketFor } from "../services/network";
+import { chapterBase, searchBook, ticketFor } from "../services/network";
 import { getApiStatus } from "../store/ApiLink";
 import { latexToSpeech } from "../utils/mathSpeech";
-import { withSavedFiles } from "./bookFiles";
+import { chapterText, withSavedFiles } from "./bookFiles";
 import { readBookFile, savedDocument } from "./offline";
 
 const isRtl = (lang) => /^(ar|he|fa|ur|yi)\b/i.test(lang);
@@ -183,7 +183,7 @@ export class EpubBook {
     const have = this.texts.get(part);
     if (have) return have;
     const { href } = this.manifest.spine[part];
-    const p = (async () => (await readBookFile(await savedDocument(this.id), href)) ?? getBookText(this.id, href))();
+    const p = (async () => (await readBookFile(await savedDocument(this.id), href)) ?? chapterText(this.id, href))();
     this.texts.set(part, p);
     p.catch(() => this.texts.delete(part));
     if (this.texts.size > 8) for (const k of [...this.texts.keys()]) if (Math.abs(k - part) > 3) this.texts.delete(k);

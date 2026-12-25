@@ -140,6 +140,9 @@ function Item({ label, accessibilityLabel, picture, on = false, ink, onPress }) 
       })}
     >
       <View
+        // Transparent, it would not exist on Android, and be made without its radius
+        // once it is chosen: only what changed is told then.
+        collapsable={false}
         style={{
           minWidth: beside ? 28 : 56,
           minHeight: 32,

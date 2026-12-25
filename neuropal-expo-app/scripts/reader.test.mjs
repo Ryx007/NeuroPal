@@ -591,6 +591,18 @@ test("after a sign-out no copy is left, but what the server hasn't got", async (
   assert.deepEqual([...disk.keys()], ["file:///data/files/np/places/text.json"]);
 });
 
+test("a chapter its book names and doesn't have is a page that says so; reading goes on after it", async () => {
+  const answer = server.handler;
+  server.handler = async (r) => (r.url.endsWith("c2.xhtml") ? { status: 404, data: { error: "no such file" } } : answer(r));
+  const { s } = await openAs("book");
+  const { xhtml: shows } = await s.state.book.chapter(1);
+  const { words } = await s.state.book.loadStream(packPosition(1, 0));
+  assert.deepEqual([shows.includes("missing from the book"), words.join(" ")], [true, "This part is missing from the book’s file."]);
+  await pass(1600);
+  for (let i = 0; i < 12; i += 1) await pass(100);
+  assert.equal((await O.savedDocument("book")).complete, true, "and the book can still be kept");
+});
+
 /** The server's answers wait until the returned function is called. */
 function holding(which) {
   const answer = server.handler;
