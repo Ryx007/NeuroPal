@@ -47,6 +47,27 @@
     return el || document.body;
   }
 
+  // WebKit (iOS 26) colours no word that lies in a nameless box: loose text
+  // beside a block, like a list item with a list in it, or a heading with the
+  // room chapter.js keeps under it. An element of its own helps.
+  const HOLDS = /^(P|DIV|UL|OL|LI|DL|TABLE|FIGURE|BLOCKQUOTE|PRE|HR|H[1-6]|SECTION|ARTICLE|ASIDE|HEADER|FOOTER)$/;
+  function holdText() {
+    const mixed = new Map();
+    const loose = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!/\S/.test(n.nodeValue)) continue;
+      if (!mixed.has(el)) mixed.set(el, /^H[1-6]$/i.test(el.tagName) || [...el.children].some((c) => HOLDS.test(c.tagName.toUpperCase())));
+      if (mixed.get(el)) loose.push(n);
+    }
+    for (const n of loose) {
+      const own = document.createElement("span");
+      n.replaceWith(own);
+      own.appendChild(n);
+    }
+  }
+
   // The rule every app (and the server, epubWords.js) counts words by: runs of
   // non-space per text node, and one word per picture (img, svg) or equation
   // (math; in text documents an atom).
@@ -482,6 +503,7 @@
       else goPage(page, "layout");
       paintMarks();
       drawSelection();
+      if (sel) tellSelection(true); // the words are somewhere else now
       placeRuler();
       if (first) send({ type: "ready" });
     };
@@ -589,6 +611,21 @@
   boxes.setAttribute("aria-hidden", "true");
 
   const lit = new Map();
+  // WebKit paints only the letters' own height anew, and the colour is taller
+  // on a line with an equation: a bar of it stayed under the word. A range
+  // that goes into a highlight, even one nobody sees, is painted anew with
+  // every box in it: so whole paragraphs go through this one.
+  const again = API ? new Highlight() : null;
+  function paintAgain(ranges) {
+    for (const r of ranges) {
+      const whole = document.createRange();
+      whole.setStartBefore(blockOf(r.startContainer));
+      whole.setEndAfter(blockOf(r.endContainer));
+      again.add(whole);
+    }
+    again.clear();
+  }
+
   function paint(name, ranges) {
     const list = ranges.filter(Boolean);
     if (API) {
@@ -602,8 +639,10 @@
         lit.set(name, h);
         CSS.highlights.set(name, h);
       }
+      const touched = [...h, ...list];
       h.clear();
       for (const r of list) h.add(r);
+      paintAgain(touched);
       return;
     }
     // Older engines: boxes laid over the words.
@@ -921,6 +960,11 @@
     }
     return isEnd ? lo - 1 : lo < TOKENS.length ? lo : -1;
   }
+  // A finger selects the page's own way: without this Android lays a selection
+  // of its own, with its own handles, over it.
+  document.addEventListener("selectstart", (e) => {
+    if (touches.size) e.preventDefault();
+  });
   document.addEventListener("selectionchange", () => {
     if (sel && sel.touch) return;
     clearTimeout(nativeTimer);
@@ -938,6 +982,7 @@
   let holdTimer = 0;
   let edgeTimer = 0;
   let swallowClick = 0;
+  let fingerUp = false;
 
   const isUi = (t) => t && t.closest && t.closest(".np-handle, .np-note, #np-next, button");
 
@@ -1117,6 +1162,7 @@
     }
     cancelPress();
     swallowClick = performance.now() + 500;
+    fingerUp = e.type === "pointerup";
     if (p.selecting) {
       drawSelection();
       tellSelection(true);
@@ -1134,6 +1180,18 @@
   }
   document.addEventListener("pointerup", up, { capture: true });
   document.addEventListener("pointercancel", up, { capture: true });
+  // A finger is dealt with when it goes up: no click after it. Waiting for that
+  // click isn't enough, on a busy page it comes late, iOS calls it a mouse's,
+  // and it can land in the chapter the tap turned to. A screen reader's press
+  // has no finger and keeps its click; a book's own player gets its taps.
+  document.addEventListener(
+    "touchend",
+    (e) => {
+      if (fingerUp && e.cancelable && !e.target.closest?.("audio, video, input, select, textarea, button, summary")) e.preventDefault();
+      fingerUp = false;
+    },
+    { capture: true, passive: false },
+  );
 
   function markAt(x, y) {
     const i = wordAt(x, y, false);
@@ -1380,6 +1438,7 @@
   function start() {
     if (TEXT) build(CFG.blocks || [], CFG.heading || "");
     document.body.setAttribute("tabindex", "-1");
+    holdText();
     tokenize();
     for (const el of [end, pad, boxes, band, handleA, handleB]) document.body.appendChild(el);
     if (TEXT) laidOut().then(() => send({ type: "loaded" }));
