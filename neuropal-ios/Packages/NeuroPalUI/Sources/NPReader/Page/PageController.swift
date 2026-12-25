@@ -42,7 +42,7 @@ final class PageController: NSObject {
         scroll.contentInsetAdjustmentBehavior = .never
         #if DEBUG
         webView.isInspectable = true
-        webView.configuration.userContentController.addUserScript(WKUserScript(source: Self.finger + Self.probe, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        webView.configuration.userContentController.addUserScript(WKUserScript(source: Self.finger, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         #endif
         load()
     }
@@ -67,52 +67,6 @@ final class PageController: NSObject {
         try? await Task.sleep(for: .milliseconds(1000))
     }
 
-    // TEMP-PROBE
-    func probe() async {
-        _ = try? await webView.callAsyncJavaScript("npFinger({ probe: true })", arguments: [:], in: nil, contentWorld: .page)
-        try? await Task.sleep(for: .seconds(6))
-    }
-
-    private static let probe = """
-
-    async function PROBE(wait) {
-      const out = document.createElement("div");
-      out.setAttribute("data-np-ui", "");
-      out.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#fff;color:#000 !important;font:11px/1.3 monospace;padding:4px;white-space:pre-wrap";
-      document.body.appendChild(out);
-      const say = (s) => { const d = document.createElement("div"); d.textContent = s; d.style.cssText = "color:#000 !important;font-size:11px !important;line-height:1.3 !important"; out.appendChild(d); };
-      const p = document.querySelector("p");
-      const sum = () => { const g = document.createRange(); g.selectNodeContents(p); return Math.round([...g.getClientRects()].reduce((a, r) => a + r.width, 0)); };
-      const faces = () => [...document.fonts].filter((x) => /Inter/.test(x.family)).map((x) => x.weight + x.style[0] + ":" + x.status[0]).join(" ");
-      const state = (n) => say(`${n}: ${sum()} ${faces()}`);
-      state("now");
-      const got = await document.fonts.load('400 20px "NP Inter"', "abc").catch((e) => String(e)); await wait(500);
-      state("load() " + (got.length ?? got));
-      for (const f of document.fonts) if (/Inter/.test(f.family)) f.load().catch(() => {});
-      await wait(600); state("each.load()");
-      // ways to move a highlight, in the text itself
-      const colours = ["#e00", "#0a0", "#25f", "#c70", "#a0a"];
-      const css = document.createElement("style"); css.textContent = colours.map((c, k) => `::highlight(t${k}){background-color:${c};color:#fff;text-decoration:underline #fff 2px;text-underline-offset:.18em}`).join(""); document.head.appendChild(css);
-      const put = (k, r) => { const h = new Highlight(r); h.priority = 4; CSS.highlights.set("t" + k, h); };
-      const ways = [
-        put,
-        (k, r) => { CSS.highlights.delete("t" + k); put(k, r); },
-        (k, r) => { const h = CSS.highlights.get("t" + k); if (h) { h.clear(); h.add(r); } else put(k, r); },
-        (k, r) => { const h = CSS.highlights.get("t" + k); CSS.highlights.delete("t" + k); put(k, r); if (h) for (const o of h) { const e = o.startContainer.parentElement; e.style.backgroundColor = e.style.backgroundColor ? "" : "rgba(0,0,0,0.004)"; } },
-        (k, r) => { CSS.highlights.delete("t" + k); requestAnimationFrame(() => put(k, r)); },
-      ];
-      const blocks = [...document.querySelectorAll("h1,h2,h3,p,.np-title")].filter((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top > 0 && b.bottom < innerHeight && e.textContent.trim().length > 3; });
-      const texts = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), l = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (/\\S/.test(n.data)) l.push(n); return l; };
-      const word = (e, last) => { const l = texts(e), n = last ? l[l.length - 1] : l[0]; const m = [...n.data.matchAll(/\\S+/g)]; const w = last ? m[m.length - 1] : m[0]; const g = document.createRange(); g.setStart(n, w.index); g.setEnd(n, w.index + w[0].length); return g; };
-      const frame = () => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(d, 120))));
-      say(`${blocks.length} blocks; red set, green delete+set, blue clear+add, orange delete+set+touch, violet delete, set later`);
-      for (let k = 0; k < ways.length && k + 1 < blocks.length; k++) {
-        ways[k](k, word(blocks[k], true)); await frame();
-        ways[k](k, word(blocks[k + 1], false)); await frame();
-      }
-    }
-    """
-
     /// In the page and in every chapter: the page passes the finger on to the chapter that is showing.
     private static let finger = """
     if (window === window.top) {
@@ -121,7 +75,6 @@ final class PageController: NSObject {
       const m = e.data && e.data.npFinger;
       if (!m) return;
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-      if (m.probe) return PROBE(wait);
       const send = (type, x, y) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent(type,
         { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y }));
       const at = m.at;

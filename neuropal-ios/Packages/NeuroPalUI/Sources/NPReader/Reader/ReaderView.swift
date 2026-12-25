@@ -235,12 +235,6 @@ extension ReaderSession {
             scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
             try? await Task.sleep(for: .seconds(1))
         case "bookmark": toggleBookmark()
-        #if DEBUG
-        case "fonts":
-            try? await Task.sleep(for: .seconds(2))
-            panel = nil
-            await page.probe() // TEMP-PROBE
-        #endif
         case "yellow", "green", "blue", "pink": highlightSelection(HighlightColour(rawValue: step)!)
         default:
             #if DEBUG
