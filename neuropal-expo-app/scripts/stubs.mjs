@@ -56,6 +56,7 @@ export const AsyncStorage = {
     kv.delete(key);
   },
   getAllKeys: async () => [...kv.keys()],
+  multiRemove: async (keys) => keys.forEach((key) => kv.delete(key)),
 };
 globalThis.npStorage = AsyncStorage;
 export const secure = new Map();
@@ -89,7 +90,7 @@ const FileSystem = {
     disk.delete(from);
   },
   deleteAsync: async (path) => {
-    for (const p of [...disk.keys()]) if (p === path || p.startsWith(`${path}/`)) disk.delete(p);
+    for (const p of [...disk.keys()]) if (p === path || p.startsWith(`${path.replace(/\/$/, "")}/`)) disk.delete(p);
   },
 };
 

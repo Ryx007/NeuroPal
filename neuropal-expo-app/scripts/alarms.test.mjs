@@ -9,16 +9,22 @@ import { Notifications, alarmsSet, notifyState, settle } from "./stubs.mjs";
 
 const alarms = await import("../src/services/alarms.js");
 const { planAlarms } = await import("../src/services/alarmPlan.js");
-const { rootReducer } = await import("../src/store/reducer.js");
+const { allHere, rootReducer, startOver } = await import("../src/store/reducer.js");
 const H = await import("../src/store/slices/homeSlice.js");
 const R = await import("../src/store/slices/remindersSlice.js");
 const F = await import("../src/store/slices/focusSlice.js");
+const { completeOnboarding } = await import("../src/store/slices/onboardingSlice.js");
 
 beforeEach(() => {
   alarmsSet.clear();
   Object.assign(notifyState, { granted: true, canAskAgain: true, asked: 0, answer: true });
 });
-const newStore = () => configureStore({ reducer: rootReducer, middleware: (g) => g({ immutableCheck: false, serializableCheck: false }) });
+const freshStore = () => configureStore({ reducer: rootReducer, middleware: (g) => g({ immutableCheck: false, serializableCheck: false }) });
+const newStore = () => {
+  const store = freshStore();
+  store.dispatch(completeOnboarding());
+  return store;
+};
 const list = () =>
   [...alarmsSet.values()].map(({ content, trigger: t }) => `${t.type} ${t.hour !== undefined ? `${t.hour}:${String(t.minute).padStart(2, "0")}` : new Date(t.date).toISOString()} ${content.title}`);
 const day = (h, m = 0) => new Date(2026, 11, 24, h, m); // a Thursday
@@ -126,5 +132,23 @@ test("permission: never asked at the start, once when something that rings is ma
   assert.equal(await alarms.askForAlarms(), false);
   assert.equal(notifyState.asked, 1);
   assert.equal(alarms.getAlarmStatus().ring, "off", "the anchor list can say so");
+  stop();
+});
+
+test("the example anchors of a new phone don't ring until the first steps are done, nor after an account is gone", async () => {
+  const store = freshStore();
+  const stop = alarms.startAlarms(store);
+  await settle();
+  assert.equal(alarmsSet.size, 0);
+  store.dispatch(completeOnboarding());
+  await settle();
+  assert.equal(alarmsSet.size, store.getState().home.anchors.length);
+
+  store.dispatch(startOver()); // someone else's things are being read
+  await settle();
+  assert.ok(alarmsSet.size, "nothing is touched before they are there");
+  store.dispatch(allHere());
+  await settle();
+  assert.equal(alarmsSet.size, 0);
   stop();
 });

@@ -273,26 +273,7 @@ main:focus {
   padding-block: clamp(2rem, 1.5rem + 2vw, 3.5rem) clamp(3rem, 2rem + 4vw, 5rem);
 }
 
-/* ------------------------------------------------------- background ---- */
-.np-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.np-backdrop__glow,
-.np-backdrop__grid,
-.np-backdrop__scan {
-  position: absolute;
-  inset: 0;
-}
-
-.np-backdrop__glow {
-  background: var(--glow);
-}
-
-.np-backdrop__grid,
+/* An engineering grid, for the preview of a look. */
 .np-grid-layer {
   background-image:
     linear-gradient(var(--grid-color) 1px, transparent 1px),
@@ -301,22 +282,8 @@ main:focus {
   background-position: -1px -1px;
 }
 
-.np-backdrop__grain {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  opacity: var(--grain-op);
-  mix-blend-mode: overlay;
-}
-
-.np-backdrop__scan {
-  opacity: var(--scan-op);
-  background: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px);
-}
-
 /* ------------------------------------------------------- typography ---- */
+/* The skin's wide face, for the one big line of the landing page. */
 .np-display {
   margin: 0;
   font-family: var(--font-display);
@@ -386,25 +353,18 @@ main:focus {
   line-height: 1.5;
 }
 
-.np-h1 {
-  font-size: clamp(2.5rem, 1.5rem + 4.4vw, 4.75rem);
-}
-
-.np-h2 {
-  font-size: clamp(2rem, 1.3rem + 2.8vw, 3.375rem);
-}
-
-.np-h3 {
-  font-size: clamp(1.375rem, 1.1rem + 0.9vw, 1.75rem);
-  line-height: 1.05;
+/* The public pages have more air: their title is a step larger. */
+.np-page-title {
+  font-size: clamp(2.125rem, 1.6rem + 2.2vw, 3.25rem);
+  line-height: 1.1;
 }
 
 .np-section-head {
   display: flex;
   flex-direction: column;
-  gap: 0.875rem;
-  max-width: 46rem;
-  margin-bottom: clamp(1.75rem, 1rem + 2vw, 2.75rem);
+  gap: 0.75rem;
+  max-width: 44rem;
+  margin-bottom: 1.5rem;
 }
 
 @keyframes np-stretch {

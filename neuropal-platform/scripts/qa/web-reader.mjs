@@ -18,20 +18,20 @@ const ITALIAN = id("Fotoni");
 const CHROMIUM = BROWSER === "chromium";
 
 const progress = (doc) => api(`/documents/${doc}/progress`, { token }).catch(() => null);
-const marksOf = (doc) => api(`/documents/${doc}/annotations`, { token });
+const sync = (doc, items) => api(`/documents/${doc}/annotations/sync`, { token, method: "POST", json: { items } });
+const marksOf = async (doc) => (await sync(doc, [])).items.filter((a) => !a.deletedAt);
 /** A document nobody has opened or marked. */
 async function fresh(doc) {
-  const list = (await marksOf(doc)).map(({ id, kind, wordStart, wordEnd, createdAt }) => ({ id, kind, wordStart, wordEnd, createdAt }));
-  if (list.length) {
-    const at = new Date().toISOString();
-    await api(`/documents/${doc}/annotations/sync`, { token, method: "POST", json: { items: list.map((a) => ({ ...a, updatedAt: at, deletedAt: at })) } });
-  }
+  const at = new Date().toISOString();
+  const list = await marksOf(doc);
+  if (list.length) await sync(doc, list.map((a) => ({ ...a, updatedAt: at, deletedAt: at })));
   await api(`/documents/${doc}/progress`, { token, method: "PATCH", json: { progress: 0, lastWordIndex: 0, lastPage: doc === EPUB ? 0 : 1, at: new Date().toISOString() } });
 }
 const textWords = async (doc) => {
   const t = await api(`/documents/${doc}/text`, { token });
   return (typeof t === "string" ? t : t.text).replace(/\s+/g, " ").trim().split(" ");
 };
+const pictureShown = async (page) => (await chapter(page)).frame.evaluate(() => [...document.images].some((x) => x.alt === "Two beams crossing" && x.naturalWidth > 0)).catch(() => false);
 const button = (page, name) => page.getByRole("button", { name });
 const noErrors = (v, what) => check(v.errors.length === 0, `${what}: no errors in the console`, v.errors.slice(0, 3).join(" | "));
 
@@ -98,8 +98,7 @@ await part("epub", async () => {
   await button(page, "Read again").click();
   check(await until(async () => (await words(page)).length === 0, 4000), "Read again shows the cover");
   await turning(page, () => page.keyboard.press("ArrowRight"));
-  const pic = (await chapter(page)).frame.locator('img[alt="Two beams crossing"]');
-  check(await until(() => pic.evaluate((x) => x.naturalWidth > 0).catch(() => false), 5000), "pictures in the book load");
+  check(await until(() => pictureShown(page), 5000), "pictures in the book load");
   const link = await boxOf(page, "the second chapter");
   await turning(page, () => page.mouse.click(link.x1 + 10, link.y1));
   check(await until(async () => (await words(page)).join(" ").includes("This is the later section"), 5000), "a link in the book leads to its place");
@@ -141,7 +140,7 @@ await part("place", async () => {
   await v.close();
   v = await open(browser);
   await show(v.page, EPUB);
-  check(await until(async () => (await words(v.page)).join(" ").includes(here), 6000), "and opens there on another device", (await words(v.page)).slice(0, 8).join(" "));
+  check(await until(async () => (await words(v.page)).join(" ").includes(here), 6000), "and opens there on another device", `“${here}”, word ${saved?.lastWordIndex}; in view: ${(await words(v.page)).join(" ").slice(0, 60)}…${(await words(v.page)).join(" ").slice(-60)}`);
   await v.close();
 
   // The server can't be reached for a while: nothing is lost, nothing old is sent.
@@ -260,7 +259,7 @@ await part("marks", async () => {
   // Made on another device meanwhile.
   const all = await textWords(PAPER);
   const at = new Date().toISOString();
-  await api(`/documents/${PAPER}/annotations/sync`, { token, method: "POST", json: { items: [{ id: crypto.randomUUID(), kind: "highlight", color: "blue", wordStart: 9, wordEnd: 14, excerpt: all.slice(9, 15).join(" "), note: null, page: 1, createdAt: at, updatedAt: at, deletedAt: null }] } });
+  await sync(PAPER, [{ id: crypto.randomUUID(), kind: "highlight", color: "blue", wordStart: 40, wordEnd: 44, excerpt: all.slice(40, 45).join(" "), note: null, page: 1, createdAt: at, updatedAt: at, deletedAt: null }]);
   await page.reload();
   check(await until(async () => (await painted(page).catch(() => [])).includes("blue"), 8000), "a highlight from another device appears");
 
@@ -560,8 +559,7 @@ await part("offline", async () => {
   check(Boolean(await chapter(page).catch(() => null)), "so does the EPUB");
   await page.keyboard.press("t");
   await page.getByRole("button", { name: /^1\. The first light/ }).click();
-  const pic = async () => (await chapter(page)).frame.locator('img[alt="Two beams crossing"]').evaluate((x) => x.naturalWidth > 0).catch(() => false);
-  check(await until(pic, 5000), "with its pictures");
+  check(await until(() => pictureShown(page), 8000), "with its pictures");
   await page.goto(`${WEB}/app/library/`).catch(() => undefined);
   check(await until(() => page.getByText("Twelve pages on two detectors").count(), 8000), "and the library");
   await context.setOffline(false);

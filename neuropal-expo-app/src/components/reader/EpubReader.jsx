@@ -10,7 +10,8 @@ import {
   Text,
   View,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { openCalm } from "../calm/calm";
 import Toast from "../toast";
 
 import {
@@ -703,7 +704,7 @@ export function EpubReader({ document: doc }) {
   }, [dispatch, doc.id, currentTocTitle]);
 
   const overflowItems = useMemo(
-    () => [{ key: "bookmark", label: "Bookmark here", icon: "bookmark-add", onPress: bookmarkHere }],
+    () => [{ key: "calm", label: "Calm", icon: "spa", onPress: () => openCalm() }, { key: "bookmark", label: "Bookmark here", icon: "bookmark-add", onPress: bookmarkHere }],
     [bookmarkHere]
   );
 

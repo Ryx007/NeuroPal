@@ -959,7 +959,7 @@ test("a 401 from day sync never signs anyone out; the next ordinary request stil
     await settle();
     assert.deepEqual(signOuts, [], "a background sync never interrupts");
     assert.equal(await err.isCurrentSession(), true, "the 401 answered the session held now");
-    await net.fetchAnnotationsApi("doc-1").catch(() => {});
+    await net.getDocument("doc-1").catch(() => {});
     await settle();
     assert.deepEqual(signOuts, ["signed out"], "an ordinary request ends the session, as before");
   } finally {

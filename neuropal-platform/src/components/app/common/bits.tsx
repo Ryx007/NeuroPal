@@ -7,10 +7,10 @@ import styles from "./common.module.css";
 
 // ---- the three states, never colour alone: a word and a shape ----------------------
 
-export const STATE_INFO: Record<NervousState, { word: string; shape: "circle" | "triangle" | "square"; long: string }> = {
-  green: { word: "Okay", shape: "circle", long: "I feel okay" },
-  yellow: { word: "Bit off", shape: "triangle", long: "Feeling a bit off" },
-  red: { word: "Overwhelmed", shape: "square", long: "Help, I’m overwhelmed" },
+export const STATE_INFO: Record<NervousState, { word: string; shape: "circle" | "triangle" | "square" }> = {
+  green: { word: "Okay", shape: "circle" },
+  yellow: { word: "A bit off", shape: "triangle" },
+  red: { word: "Overwhelmed", shape: "square" },
 };
 
 export const STATE_ORDER: NervousState[] = ["green", "yellow", "red"];

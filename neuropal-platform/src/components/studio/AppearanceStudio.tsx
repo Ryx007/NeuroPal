@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { useAppearance } from "@/components/AppearanceProvider";
+import { LookPreview, looksClass, Swatches } from "@/components/look/LookPreview";
 import { FieldCanvas } from "@/components/FieldCanvas";
 import { ArrowRight, ChevronDown, Play, Undo } from "@/components/icons";
 import {
@@ -28,7 +29,6 @@ import {
   resolvePalette,
   resolveSignalPalette,
   SIGNAL_ACCENTS,
-  SIGNAL_BASES,
   SIGNAL_OPTIONS,
   SIGNAL_PRESETS,
   skinAttributes,
@@ -41,11 +41,12 @@ import {
   apiBaseStore,
   getAppearance,
   hostOf,
-  mixedContentProblem,
+  unreachableServer,
   putAppearance,
   sessionStore,
   type ApiResult,
 } from "@/lib/api";
+import { Texture } from "@/components/Texture";
 import { useStored } from "@/lib/store";
 import styles from "./studio.module.css";
 
@@ -57,13 +58,11 @@ interface Proposal {
   origin: "ask" | `look:${string}`;
 }
 
-const CORNER_PX = { Sharp: 3, Soft: 14, Round: 26 } as const;
-
 const FINE_ROWS: { key: Exclude<keyof SignalSettings, "acc">; label: string; options: readonly (string | number)[] }[] = [
   { key: "base", label: "Base", options: SIGNAL_OPTIONS.base },
   { key: "motion", label: "Motion", options: SIGNAL_OPTIONS.motion },
   { key: "field", label: "Background", options: SIGNAL_OPTIONS.field },
-  { key: "brutality", label: "Brutality", options: SIGNAL_OPTIONS.brutality },
+  { key: "brutality", label: "Edges", options: SIGNAL_OPTIONS.brutality },
   { key: "corners", label: "Corners", options: SIGNAL_OPTIONS.corners },
   { key: "texture", label: "Texture", options: SIGNAL_OPTIONS.texture },
   { key: "type", label: "Type", options: SIGNAL_OPTIONS.type },
@@ -229,7 +228,7 @@ export function AppearanceStudio() {
   // on the server (409) is never overwritten without asking.
   const saveRemote = async (force: boolean) => {
     if (!apiBase || sync.busy) return;
-    const mixed = mixedContentProblem(apiBase);
+    const mixed = unreachableServer(apiBase);
     if (mixed) {
       setSync({ busy: false, message: mixed, conflict: null });
       return;
@@ -270,45 +269,23 @@ export function AppearanceStudio() {
   return (
     <div className={`np-container ${styles.page}`}>
       <header className={styles.head}>
-        <p className="np-label">Appearance</p>
-        <h1 className="np-display np-h1">Make it yours</h1>
-        <p className="np-lead">
-          Two skins, one system. Start from a vibe, fine-tune if you like, or describe what you want and Pal proposes it.
-          Direct choices apply at once; Pal’s proposals wait for your Apply; Undo is always one tap away. Your look is
-          saved in this browser and dresses the whole site.
-        </p>
+        <h1 className="np-title np-page-title">Make it yours</h1>
       </header>
 
       <div className={styles.studio}>
         <section className={styles.skinBlock} aria-labelledby="skin-title">
-          <h2 id="skin-title" className="np-label">
+          <h2 id="skin-title" className="np-heading">
             Skin
           </h2>
-          <div role="group" aria-labelledby="skin-title" className={styles.skins}>
-            <button
-              type="button"
-              className={styles.skinButton}
-              aria-pressed={!isSignal}
-              onClick={() => change((a) => ({ ...a, skin: "classic" }))}
-            >
-              <span className={styles.skinName}>Classic</span>
-              <span className={styles.skinDesc}>Calm glass · the original look</span>
-            </button>
-            <button
-              type="button"
-              className={styles.skinButton}
-              aria-pressed={isSignal}
-              onClick={() => change((a) => ({ ...a, skin: "signal" }))}
-            >
-              <span className={styles.skinName}>Signal</span>
-              <span className={styles.skinDesc}>Brutal glass · every setting yours</span>
-            </button>
+          <div role="group" aria-labelledby="skin-title" className={looksClass}>
+            <LookPreview look={{ ...appearance, skin: "signal" }} name="Signal" picked={isSignal} onPick={() => change((a) => ({ ...a, skin: "signal" }))} />
+            <LookPreview look={{ ...appearance, skin: "classic" }} name="Classic" picked={!isSignal} onPick={() => change((a) => ({ ...a, skin: "classic" }))} />
           </div>
         </section>
 
         <div className={styles.previewCol}>
           <div className={styles.previewBar}>
-            <h2 className="np-label">Live preview</h2>
+            <h2 className="np-heading">Preview</h2>
             <div className={styles.previewTools}>
               {canReplay ? (
                 <button type="button" className="np-btn np-btn--ghost np-btn--small" onClick={pulse}>
@@ -346,17 +323,13 @@ export function AppearanceStudio() {
             ) : null}
             <div className={`np-grid-layer ${styles.previewGrid}`} />
             <div className={styles.previewGlow} />
-            <svg className={styles.previewGrain} width="100%" height="100%" focusable="false">
-              <rect width="100%" height="100%" filter="url(#np-grain-fx)" />
-            </svg>
-            <div className={styles.previewScan} />
+            <Texture />
             <div className={styles.previewBody} aria-hidden="true">
               <div className={styles.previewTags}>
-                <span className="np-tag">Preview</span>
                 {proposal ? <span className="np-tag np-tag--accent">Proposed</span> : null}
                 <span className={`np-tag ${styles.previewBadge}`}>{contrastBadge(shownPalette)}</span>
               </div>
-              <p className={`np-display ${styles.previewHello}`}>Hello.</p>
+              <p className={`np-title ${styles.previewHello}`}>Hello.</p>
               <div className={`np-panel ${styles.previewPanel}`}>
                 <p>
                   The correlation term <span className={styles.previewMark}>survives</span> even when each arm is
@@ -385,7 +358,7 @@ export function AppearanceStudio() {
               <div className={styles.proposalHead}>
                 <span className="np-pal" aria-hidden="true" />
                 <div>
-                  <h2 id="proposal-title" className={`np-display ${styles.proposalTitle}`}>
+                  <h2 id="proposal-title" className="np-heading">
                     {proposal.title}
                   </h2>
                   <p id="proposal-message" className={styles.proposalMessage}>
@@ -415,21 +388,17 @@ export function AppearanceStudio() {
                   Not now
                 </button>
               </div>
-              <p className={styles.why}>
-                The preview shows it first, and Undo can reverse it (Sreedhar, Kaul &amp; Chilton, 2026).
-              </p>
             </section>
           ) : null}
 
-          <section className={`np-panel ${styles.block}`} aria-labelledby="sync-title">
-            <h2 id="sync-title" className="np-label">
-              Your NeuroPal
+          <section className={styles.block} aria-labelledby="sync-title">
+            <h2 id="sync-title" className="np-heading">
+              On your other devices
             </h2>
             {apiBase ? (
               <>
                 <p className={styles.blockText}>
-                  This look is saved in this browser. To use it in the app as well, save it to your NeuroPal at{" "}
-                  <span className="np-mono">{host}</span>.
+                  This look is saved in this browser. Your other devices get it from {host}.
                 </p>
                 <div>
                   <button
@@ -438,7 +407,7 @@ export function AppearanceStudio() {
                     onClick={() => saveRemote(false)}
                     aria-disabled={sync.busy}
                   >
-                    Save to my NeuroPal
+                    Save it there
                   </button>
                 </div>
                 <p className={styles.status} role="status">
@@ -457,8 +426,7 @@ export function AppearanceStudio() {
               </>
             ) : (
               <p className={styles.blockText}>
-                Saved in this browser only. <Link href="/sign-in/">Connect your NeuroPal</Link> to save it to the app as
-                well.
+                Saved in this browser. <Link href="/app/">Sign in</Link> to have it on your other devices, too.
               </p>
             )}
           </section>
@@ -466,51 +434,15 @@ export function AppearanceStudio() {
 
         {isSignal ? (
           <>
-            <section className={`np-panel ${styles.block}`} aria-labelledby="vibe-title">
-              <div className={styles.blockHead}>
-                <h2 id="vibe-title" className="np-label">
-                  Start from a vibe
-                </h2>
-                <span className={`np-mono ${styles.blockMeta}`}>{matchedPreset ? `On: ${matchedPreset}` : "Custom"}</span>
+            <section className={styles.block} aria-labelledby="vibe-title">
+              <h2 id="vibe-title" className="np-heading">
+                Ready-made
+              </h2>
+              <div role="group" aria-labelledby="vibe-title" className={looksClass}>
+                {Object.entries(SIGNAL_PRESETS).map(([name, s]) => (
+                  <LookPreview key={name} look={{ ...appearance, signal: { ...s } }} name={name === "Signal" ? "Original" : name} picked={matchedPreset === name} onPick={() => change((a) => ({ ...a, signal: { ...s } }))} />
+                ))}
               </div>
-              <div role="group" aria-labelledby="vibe-title" className={styles.vibes}>
-                {Object.entries(SIGNAL_PRESETS).map(([name, s]) => {
-                  const b = SIGNAL_BASES[s.base];
-                  const r = CORNER_PX[s.corners];
-                  const sh = [0, 2, 3, 4][s.brutality];
-                  return (
-                    <button
-                      key={name}
-                      type="button"
-                      className={styles.vibe}
-                      aria-pressed={matchedPreset === name}
-                      aria-label={`${name}: ${s.base} base, ${accentName(s.acc)} accent, ${s.motion} motion`}
-                      onClick={() => change((a) => ({ ...a, skin: "signal", signal: { ...s } }))}
-                    >
-                      <span
-                        className={styles.vibeSwatch}
-                        aria-hidden="true"
-                        style={{ background: b.surface, borderColor: b.line, borderRadius: `${Math.round(r * 0.45)}px` }}
-                      >
-                        <span
-                          className={styles.vibePanel}
-                          style={{
-                            background: b.surfaceContainer,
-                            borderColor: b.line,
-                            borderRadius: `${Math.round(r * 0.25)}px`,
-                            boxShadow: `${sh}px ${sh}px 0 ${b.shadow}`,
-                          }}
-                        />
-                        <span className={styles.vibeBar} style={{ background: s.acc }} />
-                      </span>
-                      <span className={styles.vibeName} aria-hidden="true">
-                        {name}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className={styles.why}>Presets first, details later (Chernev, Böckenholt &amp; Goodman, 2015).</p>
             </section>
 
             <div className={styles.fineWrap}>
@@ -521,35 +453,14 @@ export function AppearanceStudio() {
                 aria-controls="fine-tune"
                 onClick={() => setFineOpen((o) => !o)}
               >
-                <span>Fine-tune · 8 settings</span>
+                <span>Fine-tune</span>
                 <ChevronDown className={`np-icon ${fineOpen ? styles.chevronOpen : ""}`} />
               </button>
-              <section id="fine-tune" className={`np-panel ${styles.block} ${styles.fine}`} aria-label="Fine-tune Signal" hidden={!fineOpen}>
-                <div role="group" aria-labelledby="accent-title">
-                  <div className={styles.blockHead}>
-                    <h3 id="accent-title" className="np-label">
-                      Accent
-                    </h3>
-                    <span className={`np-mono ${styles.blockMeta}`}>
-                      {accentName(sig.acc)} · {contrastBadge(sigPalette)}
-                    </span>
-                  </div>
-                  <div className={styles.swatches}>
-                    {SIGNAL_ACCENTS.map((a) => (
-                      <button
-                        key={a.hex}
-                        type="button"
-                        className={styles.swatch}
-                        aria-pressed={sig.acc.toUpperCase() === a.hex}
-                        aria-label={`Accent: ${a.name}`}
-                        onClick={() => setSignal({ acc: a.hex })}
-                      >
-                        <span className={styles.dot} style={{ background: a.hex }} aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
+              <section id="fine-tune" className={`${styles.block} ${styles.fine}`} aria-label="Fine-tune Signal" hidden={!fineOpen}>
+                <div>
+                  <Swatches label="Colour" value={sig.acc.toUpperCase()} colours={SIGNAL_ACCENTS.map((a) => ({ id: a.hex.toUpperCase(), name: a.name, hex: a.hex }))} onPick={(acc) => setSignal({ acc })} />
                   <label htmlFor="hue" className={styles.hueLabel}>
-                    Any hue <span className="np-mono">{sig.acc.toUpperCase()}</span>
+                    Or any other
                   </label>
                   <input
                     id="hue"
@@ -564,8 +475,8 @@ export function AppearanceStudio() {
                   />
                   <p className={styles.why}>
                     {autoTinted
-                      ? "Auto-contrast: text in this colour is tinted lighter or darker so it stays at 4.6:1 or more."
-                      : "Auto-contrast: this colour already reads at 4.6:1 or more as text."}
+                      ? "Words in this colour are made a little lighter or darker, so that they stay easy to read."
+                      : "Words in this colour are easy to read as they are."}
                   </p>
                 </div>
 
@@ -588,87 +499,41 @@ export function AppearanceStudio() {
                       ))}
                     </div>
                     {row.key === "motion" && reducedMotion ? (
-                      <p className={styles.why}>Your device asks for reduced motion, so everything stays still whatever you pick here.</p>
+                      <p className={styles.why}>Your device asks for less motion, so nothing moves whatever you pick.</p>
                     ) : null}
                   </div>
                 ))}
-                <p className={styles.why}>Motion stays in the frame. Reading text, equations and lessons never animate.</p>
               </section>
             </div>
           </>
         ) : (
-          <section className={`np-panel ${styles.block}`} aria-labelledby="theme-title">
-            <h2 id="theme-title" className="np-label">
+          <section className={styles.block} aria-labelledby="theme-title">
+            <h2 id="theme-title" className="np-heading">
               Theme
             </h2>
-            <div role="group" aria-labelledby="theme-title" className={styles.themes}>
-              {CLASSIC_THEME_NAMES.map((t) => {
-                const p = resolveClassicPalette({ theme: t, accent: cls.accent });
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    className={styles.themeTile}
-                    aria-pressed={cls.theme === t}
-                    onClick={() => change((a) => ({ ...a, skin: "classic", classic: { ...a.classic, theme: t } }))}
-                  >
-                    <span
-                      className={styles.themeSample}
-                      aria-hidden="true"
-                      style={{ background: p.surface, color: p.onSurface, borderColor: p.outlineVariant }}
-                    >
-                      Aa
-                      <span className={styles.themeDot} style={{ background: p.accentFill }} />
-                    </span>
-                    <span className={styles.themeName}>{cap(t)}</span>
-                  </button>
-                );
-              })}
+            <div role="group" aria-labelledby="theme-title" className={looksClass}>
+              {CLASSIC_THEME_NAMES.map((theme) => (
+                <LookPreview key={theme} look={{ ...appearance, classic: { ...cls, theme } }} name={cap(theme)} picked={cls.theme === theme} onPick={() => change((a) => ({ ...a, classic: { ...a.classic, theme } }))} />
+              ))}
             </div>
-            <h2 id="caccent-title" className="np-label">
-              Accent
-            </h2>
-            <div role="group" aria-labelledby="caccent-title" className={styles.classicAccents}>
-              {CLASSIC_ACCENT_NAMES.map((a) => {
-                const off = cls.theme === "contrast";
-                const p = resolveClassicPalette({ theme: off ? "dark" : cls.theme, accent: a });
-                return (
-                  <button
-                    key={a}
-                    type="button"
-                    className={styles.classicAccent}
-                    aria-pressed={!off && cls.accent === a}
-                    aria-disabled={off}
-                    aria-label={off ? `${cap(a)} accent, not available in Contrast` : `${cap(a)} accent`}
-                    onClick={() => {
-                      if (!off) change((x) => ({ ...x, skin: "classic", classic: { ...x.classic, accent: a } }));
-                    }}
-                  >
-                    <span className={styles.dot} style={{ background: p.accentFill }} aria-hidden="true" />
-                    <span aria-hidden="true">{cap(a)}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className={styles.why}>
-              {cls.theme === "contrast"
-                ? "Contrast uses fixed black, white and yellow, so accents are off."
-                : "Classic keeps the original four themes and four accents, unchanged."}
-            </p>
+            {cls.theme === "contrast" ? null : (
+              <Swatches
+                label="Colour"
+                value={cls.accent}
+                colours={CLASSIC_ACCENT_NAMES.map((id) => ({ id, name: cap(id), hex: resolveClassicPalette({ ...cls, accent: id }).accentFill }))}
+                onPick={(id) => change((a) => ({ ...a, classic: { ...a.classic, accent: id as typeof cls.accent } }))}
+              />
+            )}
           </section>
         )}
 
-        <section className={`np-panel ${styles.block}`} aria-labelledby="ask-title">
-          <div className={styles.askHead}>
-            <span className="np-pal" aria-hidden="true" />
-            <h2 id="ask-title" className={`np-display ${styles.askTitle}`}>
-              Ask Pal
-            </h2>
-            <span className={`np-mono ${styles.blockMeta}`}>Preview · Apply · Undo</span>
-          </div>
+        <section className={styles.block} aria-labelledby="ask-title">
+          <h2 id="ask-title" className="np-heading">
+            Ask Pal
+          </h2>
           <form className={styles.askForm} onSubmit={onAsk}>
             <label htmlFor="ask-input" className={styles.askLabel}>
-              Describe a change in your own words
+              Say what you would like. Pal shows it first.
             </label>
             <div className={styles.askRow}>
               <input
@@ -706,13 +571,10 @@ export function AppearanceStudio() {
           </p>
         </section>
 
-        <section className={`np-panel ${styles.block}`} aria-labelledby="looks-title">
-          <div className={styles.blockHead}>
-            <h2 id="looks-title" className="np-label">
-              Saved looks
-            </h2>
-            <span className={`np-mono ${styles.blockMeta}`}>{onLook ? `On: ${onLook}` : "Custom"}</span>
-          </div>
+        <section className={styles.block} aria-labelledby="looks-title">
+          <h2 id="looks-title" className="np-heading">
+            For a time of day
+          </h2>
           <div role="group" aria-labelledby="looks-title" className={styles.chips}>
             {looks.map((name) => (
               <button
@@ -732,7 +594,7 @@ export function AppearanceStudio() {
           </p>
           <div className={styles.suggest}>
             <p id="suggest-label" className={styles.blockText}>
-              In the app, Pal may suggest one of these looks when your state changes. It always asks first.
+              Pal may suggest one of these when how you are changes. He asks first.
             </p>
             <button
               type="button"

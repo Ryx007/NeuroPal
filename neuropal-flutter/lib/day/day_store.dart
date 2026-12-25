@@ -362,9 +362,35 @@ class DayStore extends ChangeNotifier {
     _save();
   }
 
-  /// Another account: this day is cleared first (with its `gen`), so one
+  static String _awayKey(String account) => '$storageKey.of.$account';
+
+  /// Another account: this day is put away as it is (what hasn't been synced
+  /// yet is in it), and [account]'s own day comes back, or a fresh one. One
   /// person's check-ins never reach another person's account.
-  void resetFor(String account) {
+  void switchTo(String account) {
+    if (_owner == account) return;
+    final owner = _owner;
+    if (owner != null) {
+      unawaited(prefs.setString(_awayKey(owner), jsonEncode(_toJson())));
+    }
+    final away = _readSaved(_awayKey(account));
+    if (away == null || !_read(away)) _clear();
+    _owner = account;
+    _save();
+    unawaited(prefs.remove(_awayKey(account)));
+    notifyListeners();
+  }
+
+  /// Forgets [account]'s day on this phone (the account was deleted).
+  void forget(String account) {
+    unawaited(prefs.remove(_awayKey(account)));
+    if (_owner != account) return;
+    _clear();
+    _save();
+    notifyListeners();
+  }
+
+  void _clear() {
     _state = null;
     _level = null;
     _checkins = const [];
@@ -373,9 +399,7 @@ class DayStore extends ChangeNotifier {
     _dump = const [];
     _gen = null;
     _syncedAt = null;
-    _owner = account;
-    _save();
-    notifyListeners();
+    _owner = null;
   }
 
   /// Sync switched on again: the next sync counts as a first one (§8).

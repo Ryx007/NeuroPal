@@ -65,7 +65,7 @@ export function TalkPanel({ pal, state }) {
     setClearing(false);
     dispatch(clearChat());
     const everywhere = await clearPalChat();
-    Toast.show({ text1: everywhere ? "Chat cleared" : "Cleared on this phone", text2: everywhere ? undefined : "The server’s copy goes once it can be reached. Clear it again then." });
+    Toast.show({ text1: everywhere ? "Chat cleared" : "Cleared on this phone", text2: everywhere ? undefined : "Your server can’t be reached. Its copy stays until you clear the chat again." });
   };
 
   return (

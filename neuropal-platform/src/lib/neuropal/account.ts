@@ -1,6 +1,5 @@
-// Account: /api/auth/* (docs/BRAIN.md §4). The site's sign-in page uses
-// `login` in lib/api.ts; the app signs in here, through `request`, so rate
-// limits arrive with their seconds (ApiError.retryAfter).
+// Account: /api/auth/* (docs/BRAIN.md §4). Rate limits arrive with their
+// seconds (ApiError.retryAfter).
 import { ApiError, currentSession, request } from "./client";
 import type { AuthConfig } from "./types";
 import { updateSession, type PublicUser } from "@/lib/api";
@@ -47,6 +46,9 @@ export async function refreshSession(signal?: AbortSignal): Promise<void> {
 
 /** Ends every session of the account (this one included). */
 export const logoutEverywhere = () => request<{ ok: boolean }>("/auth/logout-all", { method: "POST" });
+
+/** The account and everything in it, at once and for good. A wrong password is a 403. */
+export const deleteAccount = (password: string) => request<{ deleted: boolean }>("/auth/delete-account", { method: "POST", body: { json: { password } } });
 
 /**
  * Change the password. The server answers with a new token (every other

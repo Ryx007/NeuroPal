@@ -32,15 +32,16 @@ export function VoicePicker() {
     Speech.stop();
     Speech.speak(SAMPLE, { voice, rate: 1 });
   };
-  const list = all ? voices || [] : (voices || []).slice(0, FEW);
+  if (!voices) return null;
+  const list = all ? voices : voices.slice(0, FEW);
   // The chosen one shows even when it is far down the list.
-  const far = (voices || []).find((v) => v.identifier === chosen && !list.includes(v));
+  const far = voices.find((v) => v.identifier === chosen && !list.includes(v));
   const rows = far ? [far, ...list] : list;
 
   return (
     <View>
       <T as="label">Voice</T>
-      {voices === null ? null : voices.length === 0 ? (
+      {voices.length === 0 ? (
         <T as="body" tone="dim" style={{ marginTop: 8 }}>
           This device lists no voices. It reads with its own default.
         </T>

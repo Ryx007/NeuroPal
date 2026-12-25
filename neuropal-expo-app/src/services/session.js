@@ -7,6 +7,7 @@
 // nobody out. Only a new phone waits for the first answer.
 import { USE_MOCK, apiClient, clearDocTickets, describeNetworkError } from "./network";
 import { apiHost, apiReady, clearSession, forgetSignOut, getApiStatus, getSession, hostOf, isCurrentSession401, onUnauthorized, recheckApi, saveSession, subscribeApi, wasSignedOut } from "../store/ApiLink";
+import { allHere } from "../store/reducer";
 import { hydrateUser, resetAuth, updateLogin } from "../store/slices/authSlice";
 
 // The built-in user of a single-user server (LOCAL_MODE): there is no account.
@@ -107,7 +108,7 @@ function fieldOf(endpoint, error) {
   const status = error?.response?.status;
   const said = String(error?.response?.data?.error || "");
   if (endpoint === "auth/password") return status === 401 ? "currentPassword" : "newPassword";
-  if (status === 401) return "password";
+  if (status === 401 || (endpoint === "auth/delete-account" && (status === 403 || status === 400))) return "password";
   if (status === 403 && /invite/i.test(said)) return "inviteCode";
   if (status === 409 || /email address/i.test(said)) return "email";
   if (status === 400 && /password/i.test(said)) return "password";
@@ -119,7 +120,7 @@ async function ask(endpoint, body) {
     return await apiClient.post(endpoint, body);
   } catch (error) {
     if (!error?.response) recheckApi(); // the next try can use another address
-    throw Object.assign(new Error(describeNetworkError(error)), { field: error?.response ? fieldOf(endpoint, error) : null });
+    throw Object.assign(new Error(describeNetworkError(error)), { field: error?.response ? fieldOf(endpoint, error) : null, offline: !error?.response });
   }
 }
 
@@ -142,6 +143,15 @@ export async function signOut({ everywhere = false } = {}) {
   if (everywhere) await ask("auth/logout-all", {});
   await phone.flush();
   await signedOutBy(apiHost);
+}
+
+/** For good: on the server first, then everything of it on this phone. */
+export async function deleteAccount({ password }) {
+  const response = await ask("auth/delete-account", { password });
+  if (!response.data?.deleted) throw new Error("The server didn’t confirm it. Your account is still there.");
+  await phone.forget();
+  await signedOutBy(hostOf(response.config.baseURL));
+  store.dispatch(allHere());
 }
 
 export async function changePassword({ currentPassword, newPassword }) {

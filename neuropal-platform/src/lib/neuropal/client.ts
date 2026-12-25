@@ -7,7 +7,7 @@
 // sign-in, or a late reply to a request sent with an older token, never
 // signs anyone out. It ends through `endSession`, like every sign-out, so
 // this browser's personal things go with it.
-import { apiBaseStore, mixedContentProblem } from "@/lib/api";
+import { apiBaseStore, unreachableServer } from "@/lib/api";
 import { reportReachable, reportUnreachable } from "./connection";
 import { endSession } from "./localData";
 import { currentSession } from "./owner";
@@ -76,7 +76,7 @@ export const seg = (s: string) => encodeURIComponent(s);
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const base = currentBase();
   if (!base) throw new ApiError("Connect to your NeuroPal server first.", 0);
-  const mixed = mixedContentProblem(base);
+  const mixed = unreachableServer(base);
   if (mixed) throw new ApiError(mixed, 0);
   const session = opts.auth === false ? null : currentSession();
   const sentToken = session?.token ?? null;

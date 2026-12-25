@@ -8,6 +8,7 @@ import { Platform } from "react-native";
 //   await notes.write("n-1", value);   await notes.read("n-1");
 //   await notes.ids();                 await notes.remove("n-1");
 //   await notes.setAside("n-1");       keeps the file under another name
+//   await notes.clear();               all of them, the ones set aside too
 //
 // A value goes to a new file that then takes the old one's name, so a full disk
 // or a killed app leaves the old value whole. In a browser (no files) the same
@@ -49,14 +50,19 @@ function onDisk(folder) {
     },
     rename: (from, to) => FS.moveAsync({ from: dir + from, to: dir + to }),
     remove: (name) => FS.deleteAsync(dir + name, { idempotent: true }),
+    async clear() {
+      await FS.deleteAsync(dir, { idempotent: true });
+      made = null;
+    },
   };
 }
 
 function inBrowser(folder) {
   const kv = require("@react-native-async-storage/async-storage").default;
   const prefix = `${ROOT}.file/${folder}/`;
+  const keys = async () => (await kv.getAllKeys()).filter((k) => k.startsWith(prefix));
   return {
-    names: async () => (await kv.getAllKeys()).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)),
+    names: async () => (await keys()).map((k) => k.slice(prefix.length)),
     async get(name) {
       const text = await kv.getItem(prefix + name);
       if (text === null) throw new Error("No such file");
@@ -69,6 +75,7 @@ function inBrowser(folder) {
       await kv.removeItem(prefix + from);
     },
     remove: (name) => kv.removeItem(prefix + name),
+    clear: async () => kv.multiRemove(await keys()),
   };
 }
 
@@ -96,5 +103,9 @@ export function fileStore(folder) {
     },
     remove: (id) => inLine(id, () => files.remove(nameOf(id))),
     setAside: (id) => inLine(id, () => files.rename(nameOf(id), `${nameOf(id)}.unreadable`)),
+    async clear() {
+      await Promise.allSettled(lines.values());
+      await files.clear();
+    },
   };
 }

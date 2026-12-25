@@ -17,7 +17,9 @@ import { searchQuery, searchWord } from "@/lib/neuropal/reader/core";
 import { docFacts } from "@/lib/neuropal/reader/docFacts";
 import { keepNow } from "@/lib/neuropal/reader/keep";
 import { docId, type NPDocument } from "@/lib/neuropal/types";
-import { CoversIcon, ListIcon, SearchIcon } from "../reader/icons";
+import { useMedia } from "@/lib/store";
+import { usePopover } from "../common/usePopover";
+import { CoversIcon, ListIcon, MoreIcon, SearchIcon } from "../reader/icons";
 import { ContinueCard } from "./ContinueCard";
 import { DeleteDialog, DetailsDialog, RenameDialog } from "./DocDialogs";
 import { DocItem } from "./DocItem";
@@ -30,7 +32,7 @@ type Filter = "all" | "unread" | "reading" | "finished" | "pdf" | "epub" | "note
 
 const read = (d: NPDocument) => d.readingProgress ?? 0;
 const FILTERS: { key: Filter; label: string; match: (d: NPDocument) => boolean }[] = [
-  { key: "all", label: "Everything", match: () => true },
+  { key: "all", label: "All", match: () => true },
   { key: "reading", label: "Reading", match: (d) => read(d) > 0 && read(d) < 0.995 },
   { key: "unread", label: "Unread", match: (d) => read(d) === 0 },
   { key: "finished", label: "Finished", match: (d) => read(d) >= 0.995 },
@@ -70,6 +72,7 @@ export function LibraryView() {
   const { docs, error } = useLibrary();
   const prefs = usePrefs();
   const uploads = useUploads();
+  const phone = !useMedia("(min-width: 700px)");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -233,9 +236,13 @@ export function LibraryView() {
           >
             {prefs.libraryView === "covers" ? <ListIcon /> : <CoversIcon />}
           </button>
-          <button type="button" className="np-btn np-btn--quiet np-btn--small" aria-pressed={chosen !== null} onClick={() => setChosen(chosen ? null : new Set())}>
-            {chosen ? "Done" : "Select"}
-          </button>
+          {phone && !chosen ? (
+            <MoreTools onSelect={() => setChosen(new Set())} />
+          ) : (
+            <button type="button" className="np-btn np-btn--quiet np-btn--small" aria-pressed={chosen !== null} onClick={() => setChosen(chosen ? null : new Set())}>
+              {chosen ? "Done" : "Select"}
+            </button>
+          )}
         </div>
       )}
 
@@ -316,6 +323,33 @@ export function LibraryView() {
           setChosen(null);
         }}
       />
+    </div>
+  );
+}
+
+/** What has no room in the row on a phone. */
+function MoreTools({ onSelect }: { onSelect: () => void }) {
+  const panel = useRef<HTMLUListElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = usePopover(panel, trigger);
+  useEffect(() => {
+    if (open) panel.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [open]);
+  return (
+    <div className={styles.toolsMore}>
+      <button ref={trigger} type="button" className="np-icon-btn" aria-haspopup="true" aria-expanded={open} aria-label="More" onClick={() => setOpen(!open)}>
+        <MoreIcon />
+      </button>
+      {open ? (
+        <ul ref={panel} className={styles.menu}>
+          <li>
+            <button type="button" onClick={onSelect}>
+              <CheckIcon />
+              Select several
+            </button>
+          </li>
+        </ul>
+      ) : null}
     </div>
   );
 }

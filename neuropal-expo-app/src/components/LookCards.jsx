@@ -17,7 +17,7 @@ export function Cards({ label, children }) {
 export function Card({ name, on, appearance, onPress }) {
   const palette = usePalette();
   return (
-    <Pressable onPress={onPress} onKeyDown={spacePress(onPress)} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={name} style={{ width: 148 }}>
+    <Pressable onPress={onPress} onKeyDown={spacePress(onPress)} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={name} style={{ flexGrow: 1, flexBasis: 136, maxWidth: 210 }}>
       <View pointerEvents="none" importantForAccessibility="no-hide-descendants" aria-hidden style={{ padding: 4, borderRadius: 20, borderWidth: 2, borderColor: on ? palette.selectedLine : withAlpha(palette.outline, 0.4) }}>
         <ThemeOverride appearance={appearance}>
           <Sample />

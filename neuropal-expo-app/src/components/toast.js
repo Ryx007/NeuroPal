@@ -125,7 +125,7 @@ function Card({ toast, onDone }) {
         borderRadius: signal ? palette.shape.radiusMedium : 18,
         borderWidth: signal ? 1.5 : 1,
         borderColor: signal ? palette.control : withAlpha(palette.outline, 0.6),
-        backgroundColor: palette.surfaceHigh,
+        backgroundColor: palette.surfaceContainer,
         opacity: shown,
         transform: [{ translateX: slide }],
       }}

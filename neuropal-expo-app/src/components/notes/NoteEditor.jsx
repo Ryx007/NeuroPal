@@ -24,7 +24,7 @@ import { Grip, TextBox } from "./TextBox";
 // see: every finished stroke and every letter goes there at once, the file and
 // the server follow on their own (store/persist.js, services/notesSync.js).
 //
-// Who draws: the S Pen always, whatever tool is chosen. A finger draws with a
+// Who draws: a pen (the S Pen) always, whatever tool is chosen. A finger draws with a
 // pen tool only until a pen has been seen on this phone; from then on it
 // scrolls, so a resting hand leaves no marks. Two fingers always scroll. The
 // mouse draws with a pen tool.
@@ -122,6 +122,7 @@ export function NoteEditor({ note, onBack }) {
   // The finished stroke stands on the page: the live one can go, unless the next
   // has begun already.
   const settled = useRef(0);
+  const drawnAt = useRef(0);
   useLayoutEffect(() => {
     if (!settled.current) return;
     const last = settled.current;
@@ -139,6 +140,7 @@ export function NoteEditor({ note, onBack }) {
     const points_ = drawn.map(([x, y]) => [round(Math.max(0, Math.min((x - left) / scale, pageW))), round(Math.max(0, (y + scrollY.current) / scale))]);
     const stroke = { points: points_, color: pen.color, width: round(pen.width * thick) };
     settled.current = n;
+    drawnAt.current = Date.now();
     change({ strokes: [...latest.current.page.strokes, stroke] });
   };
   const erasing = useRef(false);
@@ -285,6 +287,8 @@ export function NoteEditor({ note, onBack }) {
     setWriting(true);
   };
   const tapPage = ({ nativeEvent: e }) => {
+    // A browser sends a click after the pen, too.
+    if (Date.now() - drawnAt.current < 400) return undefined;
     if (box) return letGo();
     if (tool !== "type") return undefined;
     // react-native-web's press has the browser's names for the place.
@@ -362,7 +366,7 @@ export function NoteEditor({ note, onBack }) {
           placeholder="Untitled note"
           placeholderTextColor={palette.onSurfaceVariant}
           accessibilityLabel="Title"
-          style={{ flex: 1, minHeight: 48, paddingHorizontal: 4, paddingVertical: 8, color: palette.onSurface, fontFamily: palette.fonts.displaySemi, fontSize: 18 }}
+          style={{ flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 4, paddingVertical: 8, color: palette.onSurface, fontFamily: palette.fonts.displaySemi, fontSize: 18 }}
         />
         <IconButton icon="more-vert" label="More: share, export, delete" onPress={() => setMenu(true)} />
         <IconButton icon="spa" label="Calm: open the calming steps" color={palette.calm} onPress={() => openCalm()} />
@@ -382,7 +386,7 @@ export function NoteEditor({ note, onBack }) {
                 <InkTiles strokes={page.strokes} from={all ? 0 : shown[0]} to={all ? Infinity : shown[1]} width={pageW} scale={scale} />
                 {!page.strokes.length && !page.blocks.length ? (
                   <T as="body" tone="dim" pointerEvents="none" style={{ margin: 20 }}>
-                    {tool === "type" ? "Tap anywhere to type. The S Pen writes at any time." : "Write or draw here."}
+                    {tool === "type" ? "Tap anywhere to type. A pen writes at any time." : "Write or draw here."}
                   </T>
                 ) : null}
                 {page.blocks.map((b) => (

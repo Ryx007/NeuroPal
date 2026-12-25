@@ -386,7 +386,7 @@ export function AboutPanel() {
       </dl>
       {r.keeps ? null : (
         <p className="np-help">
-          <Link href={`${ROUTES.settings}#reading`}>Settings</Link> say when documents are kept on this device.
+          <Link href={`${ROUTES.settings}#advanced`}>Settings</Link> say when documents are kept on this device.
         </p>
       )}
     </>

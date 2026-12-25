@@ -1,4 +1,4 @@
-import { MaterialIcons } from "@expo/vector-icons";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -17,6 +17,7 @@ import {
   View,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { openCalm } from "../components/calm/calm";
 import Toast from "../components/toast";
 
 import { withAlpha } from "../components/primitives";
@@ -796,6 +797,7 @@ function TextReader() {
     activeDocument.title;
 
   const overflowItems = [
+    { icon: "spa", label: "Calm", onPress: () => openCalm() },
     { icon: "school", label: "Study tools", onPress: () => setStudyOpen(true) },
     ...(document && viewMode === "text"
       ? [

@@ -1,14 +1,15 @@
 import { Component } from "react";
-import { Pressable, ScrollView, Text } from "react-native";
+import { Linking, Pressable, ScrollView, Text } from "react-native";
 
+import { HELP_LINES } from "../services/crisis";
 import { applyAppearance } from "../store/appearance";
 import { normalizeAppearance } from "../theme/tokens";
 
-// Last line of defence: a render error anywhere below shows this screen
-// instead of a blank app. It draws with fixed colours (the theme itself may
-// be what broke), and offers to reset the look — a corrupt synced appearance
-// is the one cause the user can't otherwise get out of. The reset is stamped
-// now, so it also replaces the bad copy on the server at the next sync.
+// Last line of defence: an error in a screen shows this page instead of an empty
+// app. Its colours are fixed (the theme itself may be what broke), it can reset
+// the look (a broken one that syncs is the one cause nobody gets out of alone;
+// the reset is stamped now, so it replaces the copy on the server too), and it
+// has the numbers to call, because the calming steps may be gone with the rest.
 export class AppErrorBoundary extends Component {
   constructor(props) {
     super(props);
@@ -39,6 +40,7 @@ export class AppErrorBoundary extends Component {
     if (!error) return this.props.children;
     const button = (label, onPress, primary) => (
       <Pressable
+        key={label}
         onPress={onPress}
         accessibilityRole="button"
         style={{
@@ -62,11 +64,14 @@ export class AppErrorBoundary extends Component {
           Something broke on this screen
         </Text>
         <Text style={{ color: "#D0C6C8", fontSize: 16, lineHeight: 23, marginTop: 10 }}>
-          Your documents, notes and progress are safe. Try again, or reset the look (skin, colours, Pal and Home layout) to the
-          defaults if this keeps happening.
+          What you made is safe. Try again. If it keeps happening, reset the look: skin, colours, Pal and Home go back to how they were at first.
         </Text>
         {button("Try again", this.retry, true)}
         {button("Reset the look", this.resetLook, false)}
+        <Text accessibilityRole="header" style={{ color: "#E4E2E1", fontSize: 18, fontWeight: "700", marginTop: 32 }}>
+          If you need someone now
+        </Text>
+        {HELP_LINES.map((line) => button(`${line.name}: ${line.number}`, () => Linking.openURL(`tel:${line.tel}`).catch(() => {}), false))}
         <Text selectable style={{ color: "#9F8D91", fontSize: 12, marginTop: 24 }}>
           {String(error?.message || error).slice(0, 300)}
         </Text>

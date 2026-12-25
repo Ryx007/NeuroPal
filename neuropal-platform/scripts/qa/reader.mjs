@@ -19,6 +19,8 @@ export async function show(page, doc, more = "") {
 // (runs inside the chapter) every word in view, in reading order
 const WORDS = () => {
   const out = [];
+  // (the neighbouring pages reach into the margins, where the reader cuts them off)
+  const pad = parseFloat(getComputedStyle(document.body).paddingLeft) - 4;
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     if (!n.data.trim() || n.parentElement.closest("[data-np-ui], style, script, .katex")) continue;
@@ -30,7 +32,7 @@ const WORDS = () => {
       r.setStart(n, m.index);
       r.setEnd(n, m.index + m[0].length);
       const b = r.getClientRects()[0];
-      if (b && b.right > 1 && b.left < innerWidth - 1 && b.bottom > 1 && b.top < innerHeight - 1) out.push(m[0]);
+      if (b && b.left >= pad && b.left < innerWidth - pad && b.bottom > 1 && b.top < innerHeight - 1) out.push(m[0]);
     }
   }
   return out;

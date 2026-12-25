@@ -266,8 +266,7 @@ function ListenControls() {
         <SentenceNextIcon />
       </button>
       <button type="button" className={styles.speed} aria-expanded={open === "speed"} aria-label={`Speed: ${wordsPerMinute} words/min`} title="Speed" onClick={() => r.toggle("speed")}>
-        <b>{wordsPerMinute}</b>
-        <span>words/min</span>
+        <b>{wordsPerMinute}</b> <span>words/min</span>
       </button>
       <button type="button" className={`np-icon-btn ${sleep ? styles.sleepOn : ""}`} aria-expanded={open === "sleep"} aria-label={sleepWords} title={sleepWords} onClick={() => r.toggle("sleep")}>
         <MoonIcon />

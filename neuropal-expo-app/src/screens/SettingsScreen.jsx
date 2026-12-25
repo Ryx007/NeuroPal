@@ -1,8 +1,9 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSelector } from "react-redux";
 
+import { KeyboardSafeScrollView } from "../components/KeyboardSafeScrollView";
 import { Row, Rows, T } from "../components/primitives";
 import { Screen } from "../components/Screen";
 import { AccountTopic } from "../components/settings/AccountTopic";
@@ -23,7 +24,7 @@ import { useLayout } from "../theme/layout";
 const TOPICS = {
   reading: { title: "Reading voice", icon: "record-voice-over", Body: ReadingTopic },
   alarms: { title: "Alarms", icon: "notifications", Body: AlarmsTopic },
-  day: { title: "Your day on other devices", icon: "sync", Body: DaySyncTopic },
+  day: { title: "Sync your day", icon: "sync", Body: DaySyncTopic },
   account: { title: "Account", icon: "person", Body: AccountTopic },
   privacy: { title: "Privacy and your data", icon: "lock", Body: PrivacyTopic },
   advanced: { title: "Advanced", icon: "storage", Body: AdvancedTopic },
@@ -42,7 +43,7 @@ export function SettingsScreen() {
   const [chosen, setChosen] = useState("reading");
 
   const values = {
-    reading: `${ui.wpm} words a minute`,
+    reading: `${ui.wpm} words/min`,
     alarms: ring === "on" ? "On" : ring === "none" ? "Not in a browser" : "Off",
     day: syncing ? "In sync" : "Only here",
     account: !email || email === HOME_SERVER_USER ? "No account" : email,
@@ -65,17 +66,21 @@ export function SettingsScreen() {
   );
   if (phone) return <Screen title="Settings">{list}</Screen>;
 
+  // Each side scrolls on its own, so a topic always starts at its top.
   const { Body, title } = TOPICS[chosen];
+  const inside = { paddingTop: 8, paddingBottom: 40 };
   return (
-    <Screen title="Settings" width={desktop ? 1200 : 960}>
-      <View style={{ flexDirection: "row", gap: desktop ? 64 : 40, marginTop: 8 }}>
-        <View style={{ width: desktop ? 360 : 280 }}>{list}</View>
-        <View style={{ flex: 1, maxWidth: 640 }}>
+    <Screen title="Settings" width={desktop ? 1200 : 960} scroll={false}>
+      <View style={{ flex: 1, flexDirection: "row", gap: desktop ? 40 : 16 }}>
+        <ScrollView style={{ flexGrow: 0, width: desktop ? 384 : 304, marginLeft: -12 }} contentContainerStyle={[inside, { paddingHorizontal: 12 }]}>
+          {list}
+        </ScrollView>
+        <KeyboardSafeScrollView key={chosen} style={{ flex: 1 }} contentContainerStyle={[inside, { paddingHorizontal: 12, maxWidth: 664 }]}>
           <T as="section" style={{ marginTop: 14, marginBottom: 16 }}>
             {title}
           </T>
           <Body />
-        </View>
+        </KeyboardSafeScrollView>
       </View>
     </Screen>
   );

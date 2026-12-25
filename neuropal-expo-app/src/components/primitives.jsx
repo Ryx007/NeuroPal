@@ -1,4 +1,4 @@
-import { MaterialIcons } from "@expo/vector-icons";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Children, forwardRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
@@ -88,7 +88,7 @@ export const Button = forwardRef(function Button({ label, icon, kind = "main", t
       accessibilityLabel={accessibilityLabel || label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: off, busy }}
-      style={[{ alignSelf: wide ? "stretch" : "flex-start", maxWidth: "100%", opacity: off ? 0.5 : 1, marginRight: shadow, marginBottom: shadow }, focusRing, style]}
+      style={[{ alignSelf: wide ? "stretch" : "flex-start", maxWidth: "100%", opacity: off ? 0.5 : 1, marginRight: shadow, marginBottom: shadow, marginLeft: kind === "plain" ? -4 : 0 }, focusRing, style]}
     >
       {shadow ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateX: shadow }, { translateY: shadow }], borderRadius: radius, backgroundColor: palette.accentDeep }]} /> : null}
       <View
@@ -115,8 +115,8 @@ export const Button = forwardRef(function Button({ label, icon, kind = "main", t
   );
 });
 
-/** A 48 px button that is only a picture; `label` is what it is called. */
-export const IconButton = forwardRef(function IconButton({ icon, label, onPress, color, size = 24, disabled = false, selected, fill, style }, ref) {
+/** A 48 px button that is only a picture (an icon, or `children`); `label` is what it is called. */
+export const IconButton = forwardRef(function IconButton({ icon, label, onPress, color, size = 24, disabled = false, selected, fill, style, children }, ref) {
   const palette = usePalette();
   return (
     <Pressable
@@ -139,7 +139,7 @@ export const IconButton = forwardRef(function IconButton({ icon, label, onPress,
         style,
       ]}
     >
-      <Icon name={icon} size={size} color={color || (selected ? palette.selectedInk : palette.onSurface)} />
+      {children || <Icon name={icon} size={size} color={color || (selected ? palette.selectedInk : palette.onSurface)} />}
     </Pressable>
   );
 });
@@ -432,7 +432,7 @@ export const Field = forwardRef(function Field({ label, hideLabel = false, error
           placeholderTextColor={palette.onSurfaceVariant}
           {...input}
           style={[
-            { flex: 1, minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, color: palette.onSurface, fontFamily: palette.fonts.body, fontSize: 16, lineHeight: 22 },
+            { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, color: palette.onSurface, fontFamily: palette.fonts.body, fontSize: 16, lineHeight: 22 },
             Platform.OS === "web" ? { outlineStyle: "none" } : null,
             multiline ? { textAlignVertical: "top", minHeight: 96 } : null,
             inputStyle,

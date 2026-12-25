@@ -62,6 +62,25 @@
   max-width: 100%;
 }
 
+.toolsMore {
+  position: relative;
+}
+
+@media (max-width: 699px) {
+  .search {
+    flex-basis: 100%;
+  }
+
+  .pick {
+    flex: 1 1 0;
+    min-width: min-content;
+  }
+
+  .pick > select {
+    width: 100%;
+  }
+}
+
 .several {
   display: flex;
   flex-wrap: wrap;
@@ -248,26 +267,18 @@
 }
 
 /* Beside the title, under the cover: the cover is 3/2 of the width. */
-.doc[data-view="covers"] .menuWrap {
-  position: relative;
-  top: auto;
-  float: right;
-  height: 0;
-}
-
 .doc[data-view="covers"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
 }
 
 .doc[data-view="covers"] > .menuWrap {
-  position: absolute;
   top: calc(150cqw + 0.375rem);
   right: -0.75rem;
 }
 
-.doc[data-view="covers"] {
-  container-type: inline-size;
+/* An open menu lies over the documents after it. */
+.doc:has([aria-expanded="true"]) {
+  z-index: 6;
 }
 
 .menu {

@@ -1,12 +1,10 @@
 "use client";
-// Reading aloud, and what is kept on this device. How the page looks is set
-// where it can be seen: in the reader, under Aa.
+// Reading aloud: speed, pitch, and a voice for each language. How the page
+// looks is set where it can be seen, in the reader.
 import { useId, useState } from "react";
-import { sessionKept } from "@/lib/api";
 import { setPrefs, usePrefs, WPM } from "@/lib/neuropal/prefs";
 import { rateForWpm, speechSupported } from "@/lib/neuropal/reader/tts";
 import { groupVoices, languageName, pickVoice, useVoices, voiceFor, voiceLabel } from "@/lib/neuropal/reader/voices";
-import { Switch } from "../common/bits";
 import { PlayIcon, StopIcon } from "../common/icons";
 import { speakSample, stopSpeaking } from "../common/speech";
 import { Stepper } from "../common/Stepper";
@@ -20,7 +18,9 @@ const SAMPLES: Record<string, string> = {
   es: "Un fotón de cada par atraviesa el objeto. Su gemelo llega a un segundo detector.",
 };
 
-export function ReadingSection() {
+const pitchWords = (v: number) => (Math.abs(v - 1) < 0.01 ? "Normal" : v < 1 ? `Lower (${v.toFixed(1)})` : `Higher (${v.toFixed(1)})`);
+
+export function VoiceTopic() {
   const id = useId();
   const prefs = usePrefs();
   const voices = useVoices();
@@ -41,10 +41,12 @@ export function ReadingSection() {
     if (speakSample(SAMPLES[lang] ?? SAMPLES.en, { voiceURI: picked, lang, rate, pitch: prefs.pitch, onEnd: () => setPlaying(false) })) setPlaying(true);
   };
 
-  const kept = sessionKept();
+  if (!speechSupported()) return <p>This browser can’t read aloud.</p>;
   return (
-    <div className={styles.sectionBody}>
-      <div className={styles.twoCol}>
+    <>
+      <Stepper label="Words a minute" value={prefs.wordsPerMinute} {...WPM} show={String} say={(v) => `${v} words a minute`} onChange={(wordsPerMinute) => setPrefs({ wordsPerMinute })} />
+      <Stepper label="Pitch" value={prefs.pitch} min={0.5} max={1.5} step={0.1} show={pitchWords} onChange={(v) => setPrefs({ pitch: Math.round(v * 10) / 10 })} />
+      <div className={styles.pair}>
         <div>
           <label htmlFor={`${id}-lang`} className="np-field-label">
             For texts in
@@ -72,29 +74,12 @@ export function ReadingSection() {
           </select>
         </div>
       </div>
-      <Stepper label="Words a minute" value={prefs.wordsPerMinute} {...WPM} show={(v) => String(v)} say={(v) => `${v} words a minute`} onChange={(v) => setPrefs({ wordsPerMinute: v })} />
-      <Stepper label="Pitch" value={prefs.pitch} min={0.5} max={1.5} step={0.1} show={(v) => (Math.abs(v - 1) < 0.01 ? "Normal" : v < 1 ? `Lower (${v.toFixed(1)})` : `Higher (${v.toFixed(1)})`)} onChange={(v) => setPrefs({ pitch: Math.round(v * 10) / 10 })} />
       <div className={styles.row}>
-        <button type="button" className="np-btn np-btn--ghost" onClick={hear} aria-disabled={!speechSupported() || undefined}>
+        <button type="button" className="np-btn np-btn--ghost" onClick={hear}>
           {playing ? <StopIcon /> : <PlayIcon />}
           {playing ? "Stop" : "Hear it"}
         </button>
-        {speechSupported() ? null : <p className="np-help">This browser can’t read aloud.</p>}
       </div>
-      <div className={styles.switchRow}>
-        <div>
-          <p id={`${id}-keep`} className={styles.switchLabel}>
-            Keep documents on this device
-          </p>
-          <p id={`${id}-keep-help`} className="np-help">
-            {kept
-              ? "The last 20 you opened, up to 200 MB. They open without a connection. Turn this off on a computer you share."
-              : "Works when “Keep me signed in” was ticked at sign-in. Until then nothing is saved here."}
-          </p>
-        </div>
-        <Switch checked={kept && prefs.keepDocuments} labelledBy={`${id}-keep`} describedBy={`${id}-keep-help`} disabled={!kept} onChange={(v) => setPrefs({ keepDocuments: v })} />
-      </div>
-      <p className="np-help">Text size, font, colours and layout are in the reader, under Aa.</p>
-    </div>
+    </>
   );
 }

@@ -15,8 +15,12 @@
 //     existed. Only the server itself saying 401 ends a session.
 //   * Sessions are per server (SessionStore): changing the address in
 //     Settings means that server's own rules and its own session.
+//   * Who was signed in last, and whether a server needs accounts at all, is
+//     remembered on the phone: a start without a connection knows it too.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -24,8 +28,7 @@ import '../data/backend.dart';
 import '../data/session_store.dart';
 
 enum AuthStatus {
-  /// Not known yet for the current server (not checked yet, or out of
-  /// reach without a saved session). The app opens normally.
+  /// Another server was just chosen and hasn't answered yet.
   unknown,
 
   /// The server needs no sign-in (LOCAL_MODE, or no accounts at all).
@@ -76,6 +79,8 @@ class AuthUser {
   final String id;
   final String? email;
   final String? name;
+
+  Map<String, Object?> toJson() => {'id': id, 'email': email, 'name': name};
 }
 
 /// The form field a failure is about (shown under that field).
@@ -96,6 +101,8 @@ class AuthFailure {
 
 class AuthController extends ChangeNotifier {
   AuthController({required this.backend, required this.sessions}) {
+    _known = _readKnown();
+    _adopt(backend.server, first: true);
     backend.addListener(_onBackendChanged);
     backend.onUnauthorized = _onUnauthorized;
     _onBackendChanged();
@@ -104,13 +111,25 @@ class AuthController extends ChangeNotifier {
   final Backend backend;
   final SessionStore sessions;
 
+  static const _kKnown = 'np.auth.known';
   static const _checkTimeout = Duration(seconds: 15);
   static const _signInTimeout = Duration(seconds: 30);
+  static const _ladder = [
+    Duration(seconds: 5),
+    Duration(seconds: 30),
+    Duration(minutes: 5),
+  ];
 
-  AuthStatus _status = AuthStatus.unknown;
+  /// Per server: {open: it needs no accounts, user: who was signed in}.
+  late final Map<String, Object?> _known;
+
+  late AuthStatus _status;
   AuthConfig? _config;
   AuthUser? _user;
-  String? _server;
+  bool _confirmed = false;
+  late String _server;
+  Timer? _later;
+  int _failures = 0;
   String? _notice;
   String? _lastEmail;
   Future<void>? _checking;
@@ -125,11 +144,11 @@ class AuthController extends ChangeNotifier {
   /// The current server's sign-up rules (null until it answered).
   AuthConfig? get config => _config;
 
-  /// The signed-in account, when the server has told us (null offline).
+  /// The signed-in account: as the server said this time, or the last time.
   AuthUser? get user => _user;
 
   /// The base address [status] is about.
-  String? get server => _server;
+  String get server => _server;
 
   /// Why the sign-in screen is showing, when there is more to say than
   /// "sign in" (e.g. the session ended).
@@ -151,21 +170,63 @@ class AuthController extends ChangeNotifier {
 
   // ---- checking the server -------------------------------------------------
 
+  /// [server] is the one in use now: what this phone knows about it.
+  void _adopt(String server, {bool first = false}) {
+    final waiting = !first && _status == AuthStatus.signedOut;
+    _server = server;
+    _config = null;
+    _confirmed = false;
+    _notice = null;
+    _failures = 0;
+    final known = _known[server];
+    final user = known is Map ? known['user'] : null;
+    _user = user is Map ? AuthUser.fromJson(user.cast()) : null;
+    if (sessions.tokenFor(server) != null) {
+      _status = AuthStatus.signedIn;
+    } else if (known is Map && known['open'] == true) {
+      _status = AuthStatus.open;
+    } else {
+      _user = null;
+      // From the sign-in screen it stays the sign-in screen.
+      _status = first || waiting ? AuthStatus.signedOut : AuthStatus.unknown;
+    }
+    _lastEmail = _user?.email ?? _lastEmail;
+  }
+
+  Map<String, Object?> _readKnown() {
+    try {
+      final json = jsonDecode(backend.prefs.getString(_kKnown) ?? '');
+      return json is Map ? json.cast<String, Object?>() : {};
+    } on FormatException {
+      return {};
+    }
+  }
+
+  void _remember() {
+    if (hasAccess) {
+      _known[_server] = {
+        'open': _status == AuthStatus.open,
+        'user': ?_user?.toJson(),
+      };
+    } else if (_known.remove(_server) == null) {
+      return;
+    }
+    unawaited(backend.prefs.setString(_kKnown, jsonEncode(_known)));
+  }
+
   void _onBackendChanged() {
+    if (backend.server != _server) {
+      _adopt(backend.server);
+      _notify();
+    }
     final state = backend.state;
     if (state == BackendState.checking) return;
-    final back = state == BackendState.online && _settled == BackendState.offline;
+    final back =
+        state == BackendState.online && _settled != BackendState.online;
     _settled = state;
-    if (state != BackendState.online) return;
-    final base = backend.active!.base;
-    // A new server, or one we couldn't check yet: find out what it needs.
-    // A /me that didn't answer (who is signed in isn't known; day sync
-    // waits on it) is asked again when the server comes back — not on
-    // every re-probe: a failed request re-probes, so that would go round
-    // and round while /healthz answers and /me doesn't. (Day sync also
-    // asks when it wants to sync, lib/day/day_sync.dart.)
-    if (base != _server || _status == AuthStatus.unknown || (back && userUnknown)) {
-      unawaited(check());
+    // Now that it is there: find out what it needs, and who is signed in.
+    if (back || (state == BackendState.online && _config == null)) {
+      if (!_confirmed) unawaited(check());
     }
   }
 
@@ -173,32 +234,36 @@ class AuthController extends ChangeNotifier {
   /// hasn't said who this is yet: its /me didn't answer.
   bool get userUnknown => hasAccess && _user == null;
 
+  /// The server has answered about this session since the app started (or
+  /// since the server was changed).
+  bool get confirmed => _confirmed;
+
   /// Finds out what the active server needs and whether the saved session
-  /// still works. Concurrent calls share one check; if the active server
-  /// changed meanwhile, the new one is checked right after.
+  /// still works. Concurrent calls share one check.
   Future<void> check() {
+    final asked = _server;
     return _checking ??= _check().whenComplete(() {
       _checking = null;
       _notify();
-      final now = backend.isOnline ? backend.active?.base : null;
-      if (now != null && now != _server) unawaited(check());
+      _later?.cancel();
+      // Out of reach: it asks when the server is back.
+      if (_disposed || _confirmed || !backend.isOnline) return;
+      if (asked != _server) {
+        unawaited(check()); // another one was chosen meanwhile
+        return;
+      }
+      // The server is there, but these routes didn't answer. Not at once:
+      // that would go round and round.
+      final wait = _ladder[math.min(_failures, _ladder.length - 1)];
+      _later = Timer(wait, () {
+        if (!_confirmed) unawaited(check());
+      });
+      _failures += 1;
     });
   }
 
   Future<void> _check() async {
-    final base = backend.active?.base;
-    if (base == null) return; // nothing answers: keep what we know
-    if (base != _server) {
-      // Another server: its own rules, its own session.
-      _server = base;
-      _config = null;
-      _user = null;
-      _notice = null;
-      _status = sessions.tokenFor(base) != null
-          ? AuthStatus.signedIn
-          : AuthStatus.unknown;
-      _notify();
-    }
+    final base = _server;
 
     // 1. What does this server expect?
     AuthConfig? config;
@@ -239,6 +304,7 @@ class AuthController extends ChangeNotifier {
       }
       if (base != _server) return;
       _user = user ?? _user;
+      _confirmed = user != null;
       _setStatus(AuthStatus.open);
       return;
     }
@@ -246,6 +312,7 @@ class AuthController extends ChangeNotifier {
     // 2. Does the saved session still work?
     final token = sessions.tokenFor(base);
     if (token == null && config != null) {
+      _confirmed = true;
       _setStatus(AuthStatus.signedOut);
       return;
     }
@@ -266,6 +333,7 @@ class AuthController extends ChangeNotifier {
         await sessions.save(base, fresh);
       }
       _user = AuthUser.fromJson(me);
+      _confirmed = true;
       _lastEmail = _user!.email ?? _lastEmail;
       // Answered without any token = an older single-user server.
       _setStatus(
@@ -278,6 +346,7 @@ class AuthController extends ChangeNotifier {
       if (e.status == 401) {
         _endSession(base, token);
       } else if (e.status == 404 && token == null) {
+        _confirmed = true;
         _setStatus(AuthStatus.open); // a server without accounts at all
       }
       // Anything else (no answer, 5xx): keep the session, check later.
@@ -286,14 +355,14 @@ class AuthController extends ChangeNotifier {
 
   /// A data request was refused with 401.
   void _onUnauthorized(String server, String? token) {
-    if (_server != null && server != _server) return; // a server we left
+    if (server != _server) return; // a server we left
     if (_status == AuthStatus.signedOut) return; // already asking
     if (_status == AuthStatus.open) {
       // A server that didn't need accounts now does: ask it again.
+      _confirmed = false;
       unawaited(check());
       return;
     }
-    _server ??= server;
     _endSession(server, token);
   }
 
@@ -307,13 +376,14 @@ class AuthController extends ChangeNotifier {
     _notice = token != null
         ? 'Your session ended. Sign in again to carry on.'
         : null;
-    _status = AuthStatus.signedOut;
-    _notify();
+    _confirmed = true;
+    _setStatus(AuthStatus.signedOut);
   }
 
   void _setStatus(AuthStatus status) {
     _status = status;
     if (status != AuthStatus.signedOut) _notice = null;
+    _remember();
     _notify();
   }
 
@@ -346,10 +416,7 @@ class AuthController extends ChangeNotifier {
     String path,
     Map<String, Object?> body,
   ) async {
-    if (backend.active == null) await backend.probe();
-    final base = backend.active?.base;
-    if (base == null) return AuthFailure(backend.offlineMessage());
-
+    final base = backend.server;
     final Map<String, Object?> reply;
     try {
       reply = _map(
@@ -371,10 +438,10 @@ class AuthController extends ChangeNotifier {
     }
     await sessions.save(base, token);
     _lastEmail = body['email'] as String?;
-    if (backend.active?.base == base) {
+    if (_server == base) {
       final user = reply['user'];
-      _server = base;
       _user = user is Map ? AuthUser.fromJson(user.cast()) : null;
+      _confirmed = _user != null;
       _setStatus(AuthStatus.signedIn);
     }
     return null;
@@ -384,16 +451,35 @@ class AuthController extends ChangeNotifier {
   /// phone. (The server can't revoke tokens; this one is simply gone.)
   Future<void> signOut() async {
     if (_status == AuthStatus.open) return; // nothing to sign out of
-    final server = _server ?? backend.active?.base;
-    if (server == null) return;
-    final forgetting = sessions.clear(server);
-    _server = server;
+    final forgetting = sessions.clear(_server);
     _lastEmail = _user?.email ?? _lastEmail;
     _user = null;
     _notice = null;
-    _status = AuthStatus.signedOut;
-    _notify();
+    _setStatus(AuthStatus.signedOut);
     await forgetting;
+  }
+
+  /// Deletes the account and everything in it on the server. Null = gone
+  /// (and signed out here); otherwise why not.
+  Future<AuthFailure?> deleteAccount(String password) async {
+    try {
+      await backend.postJson(
+        '/api/auth/delete-account',
+        {'password': password},
+        server: _server,
+        timeout: _signInTimeout,
+      );
+    } on ApiException catch (e) {
+      return e.status == 403
+          ? const AuthFailure(
+              'That isn’t your password.',
+              field: AuthField.password,
+            )
+          : describeFailure(e);
+    }
+    await signOut();
+    _lastEmail = null;
+    return null;
   }
 
   /// The server's refusal, worded for the sign-in form.
@@ -445,6 +531,7 @@ class AuthController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _later?.cancel();
     backend.removeListener(_onBackendChanged);
     if (backend.onUnauthorized == _onUnauthorized) backend.onUnauthorized = null;
     super.dispose();

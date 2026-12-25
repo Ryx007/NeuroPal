@@ -50,7 +50,7 @@ function Calm({ page }) {
   const column = { width: "100%", maxWidth: 600, alignSelf: "center", paddingLeft: Math.max(edge, insets.left), paddingRight: Math.max(edge, insets.right) };
 
   return (
-    <View style={{ flex: 1, backgroundColor: palette.surface, paddingTop: insets.top + (short ? 0 : 8), paddingBottom: insets.bottom + (short ? 0 : 8) }}>
+    <View style={{ flex: 1, backgroundColor: palette.surface, paddingTop: insets.top + (short ? 4 : 8), paddingBottom: insets.bottom + (short ? 4 : 8) }}>
       <View style={[column, { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }]}>
         <IconButton icon="close" label="Close the calming steps" onPress={closeCalm} style={{ marginLeft: -12 }} />
         <Button

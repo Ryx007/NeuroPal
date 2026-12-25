@@ -116,7 +116,7 @@ export function VisualizerScreen() {
           </Rows>
         </Section>
       ) : null}
-      <Section title="Ready to turn">
+      <Section title="Ready to use">
         <T as="note">Checked physics, also without a connection.</T>
         <Rows>
           {VIZ_TEMPLATES.map((t) => (
