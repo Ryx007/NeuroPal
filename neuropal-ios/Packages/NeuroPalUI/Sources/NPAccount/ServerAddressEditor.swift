@@ -2,24 +2,23 @@ import NPCore
 import NPTheme
 import SwiftUI
 
-/// The server address, editable: checked before anything is sent, then the
-/// app connects to it (the sign-in screen's "Server" and Settings → Account).
-/// A new address is used only once a NeuroPal server answers there, and an
-/// http:// address says plainly, before it's saved, that the connection
-/// isn't encrypted. A wrong default is never a dead end.
+/// The server's address, to change: in sign-in, and in Settings under
+/// Advanced. Nothing changes until a NeuroPal server answers there; a plain
+/// http:// address says before it is used what that means. The first request to
+/// a server at home makes iOS ask about the local network, and fails until
+/// that is answered, so this goes on trying for a while and can be stopped.
 struct ServerAddressEditor: View {
     @Environment(AppSession.self) private var session
     @Environment(\.npTheme) private var theme
-    /// An address already typed in (screenshots); else the current one.
+    /// An address already typed in (screenshots).
     var preset: String?
-    /// True while the new address is being tried (the sign-in screen holds
-    /// its own button meanwhile).
+    /// True while the new address is tried: the sign-in screen holds its own button.
     @Binding var connecting: Bool
     var onDone: () -> Void
     @State private var text = ""
     @State private var filled = false
     @State private var problem: String?
-    @State private var toldUnencrypted = false
+    @State private var search: Task<Void, Never>?
     @FocusState private var focus: Field?
 
     enum Field: Hashable { case address }
@@ -32,18 +31,38 @@ struct ServerAddressEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LabeledField(
-                label: "Server address", text: $text, prompt: ServerAddress.defaultHost.absoluteString,
-                helper: "https:// for a server on the internet. Plain http:// works only on your own network.",
-                invalid: problem != nil, errorText: problem, contentType: .URL, keyboard: .URL, submitLabel: .go,
-                focus: $focus, id: .address, onSubmit: { Task { await connect() } })
-            ErrorLine(text: problem)
-            if unencrypted != nil {
-                unencryptedNote
+            LabeledField(label: "Server address", text: $text, prompt: ServerAddress.defaultHost.absoluteString, problem: problem,
+                         contentType: .URL, keyboard: .URL, submitLabel: .go, focus: $focus, id: .address, onSubmit: connect)
+                .disabled(connecting)
+            if notEncrypted {
+                Text("This address isn’t encrypted: anyone on the same network can read what the app sends, your password too. Use it only "
+                     + "on a network you trust.")
+                    .font(theme.secondLine).foregroundStyle(theme.onSurface)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { buttons }
-                VStack(alignment: .leading, spacing: 10) { buttons }
+            if connecting {
+                HStack(spacing: 12) {
+                    BusyLabel(text: "Looking for the server…", busy: true).font(theme.bodyFont).foregroundStyle(theme.onSurface)
+                    Spacer(minLength: 0)
+                    Button("Stop") { search?.cancel() }.buttonStyle(.npText)
+                }
+                if atHome {
+                    Text("If iOS asks whether NeuroPal may find devices on your local network, allow it.")
+                        .font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                NPFlowLayout(spacing: 16, lineSpacing: 8) {
+                    Button("Connect", action: connect).buttonStyle(.npSecondary)
+                    if AppSession.origin(session.host) != AppSession.origin(ServerAddress.defaultHost) {
+                        Button("Use \(ServerAddress.label(ServerAddress.defaultHost))") {
+                            text = ServerAddress.defaultHost.absoluteString
+                            connect()
+                        }
+                        .buttonStyle(.npText)
+                    }
+                }
+                .disabled(session.isAuthenticating)
             }
         }
         .onAppear {
@@ -52,107 +71,73 @@ struct ServerAddressEditor: View {
             text = preset ?? session.host.absoluteString
         }
         .onChange(of: text) { _, _ in problem = nil }
-        .onChange(of: unencrypted != nil) { _, on in
-            // Once per address typed: VoiceOver hears it without having to find it.
-            if on && !toldUnencrypted {
-                toldUnencrypted = true
-                Announce.say(Self.unencryptedSpoken)
-            } else if !on {
-                toldUnencrypted = false
-            }
-        }
+        .onChange(of: notEncrypted) { _, on in if on { Announce.say("This address isn’t encrypted.") } }
+        .onDisappear { search?.cancel() }
     }
 
-    /// The typed address when it's a plain http:// one to another device
-    /// (http:// to this device itself never crosses a network).
-    private var unencrypted: URL? {
-        guard let url = try? ServerAddress.parse(text), ServerAddress.isUnencrypted(url),
-              ServerAddress.kind(of: url) != .loopback else { return nil }
-        return url
-    }
+    private var typed: URL? { try? ServerAddress.parse(text) }
+    private var atHome: Bool { typed.map(ServerAddress.isOnLocalNetwork) == true }
+    /// http:// to this device itself never crosses a network.
+    private var notEncrypted: Bool { typed.map { ServerAddress.isUnencrypted($0) && ServerAddress.kind(of: $0) != .loopback } == true }
 
-    static let unencryptedTitle = "Not encrypted"
-    static let unencryptedBody = "With http://, anyone on the same network can read what the app sends to this server, your password too. Use it only on a network you trust, like your home Wi-Fi or Tailscale. If your server has an https:// address, use that instead."
-    static var unencryptedSpoken: String { "\(unencryptedTitle). \(unencryptedBody)" }
-
-    private var unencryptedNote: some View {
-        let shape = RoundedRectangle(cornerRadius: theme.isSignal ? min(theme.radiusMedium, 10) : 14, style: .continuous)
-        return Label {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Self.unencryptedTitle)
-                    .font(theme.font(.bodySemi, size: 15, relativeTo: .callout))
-                Text(Self.unencryptedBody)
-                    .font(theme.font(.body, size: 14, relativeTo: .footnote))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(theme.onSurface)
-        } icon: {
-            Image(systemName: "lock.open").foregroundStyle(theme.warn)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.warn.opacity(0.12), in: shape)
-        .overlay(shape.strokeBorder(theme.warn.opacity(0.5), lineWidth: 1))
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var buttons: some View {
-        Button {
-            Task { await connect() }
-        } label: {
-            HStack(spacing: 8) {
-                if connecting { ProgressView().tint(theme.accentInk) }
-                Text(connecting ? "Connecting…" : "Save and connect")
-            }
-        }
-        .buttonStyle(.npPrimary)
-        .disabled(connecting || session.isAuthenticating)
-        .accessibilityHint(unencrypted != nil ? "Not encrypted. Use it only on a network you trust." : "")
-        if AppSession.origin(session.host) != AppSession.origin(ServerAddress.defaultHost) {
-            Button("Use the default server") {
-                text = ServerAddress.defaultHost.absoluteString
-                Task { await connect() }
-            }
-            .buttonStyle(.npSecondary)
-            .disabled(connecting || session.isAuthenticating)
-            .accessibilityHint("Connects to \(ServerAddress.label(ServerAddress.defaultHost))")
-        }
-    }
-
-    private func connect() async {
+    private func connect() {
         guard !connecting, !session.isAuthenticating else { return }
         switch ServerAddress.validate(text) {
         case .failure(let p):
             problem = p.errorDescription
             focus = .address
         case .success(let url):
-            problem = nil
             text = url.absoluteString
+            problem = nil
             focus = nil
-            if url == session.host {
-                onDone()
-                return
-            }
+            if url == session.host { return onDone() }
             connecting = true
-            // Nothing changes until a NeuroPal server answers there (the
-            // built-in address is known to be one).
-            if !AppSession.isDefault(url) {
-                let answers = await session.serverAnswers(at: url)
-                guard answers else {
-                    connecting = false
-                    problem = "No NeuroPal server answered at \(ServerAddress.label(url)). Check the address, and that the server is on, then try again."
-                    focus = .address
-                    return
+            search = Task {
+                await reach(url)
+                connecting = false
+            }
+        }
+    }
+
+    private func reach(_ url: URL) async {
+        // The built-in address is known to be a NeuroPal server.
+        if !AppSession.isDefault(url), await !session.serverAnswers(at: url, patience: .seconds(20)) {
+            guard !Task.isCancelled else { return }
+            problem = "No NeuroPal server answered at \(ServerAddress.label(url)). "
+                + (ServerAddress.isOnLocalNetwork(url)
+                    ? "Check that it is on, and that NeuroPal is allowed under Settings, Privacy & Security, Local Network."
+                    : "Check the address.")
+            focus = .address
+            return
+        }
+        // A sign-in started meanwhile finishes on the server it began with.
+        guard !Task.isCancelled, !session.isAuthenticating else { return }
+        await session.switchHost(url)
+        onDone()
+    }
+}
+
+/// Settings, Advanced: which server the app talks to.
+public struct ServerSettingsView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.npTheme) private var theme
+    @State private var changing = false
+
+    public init() {}
+
+    public var body: some View {
+        NPSection("Server", trailing: {
+            Button(changing ? "Cancel" : "Change") { changing.toggle() }.buttonStyle(.npText)
+                .accessibilityLabel(changing ? "Cancel" : "Change the server")
+        }) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(ServerAddress.label(session.host)).font(theme.bodyFont).foregroundStyle(theme.onSurface).textSelection(.enabled)
+                if changing {
+                    ServerAddressEditor(onDone: { changing = false })
+                    Text("Another server has its own accounts: you sign in there.").font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // A sign-in started meanwhile: it finishes on the server it began with.
-            guard !session.isAuthenticating else {
-                connecting = false
-                return
-            }
-            await session.switchHost(url)
-            connecting = false
-            onDone()
         }
     }
 }

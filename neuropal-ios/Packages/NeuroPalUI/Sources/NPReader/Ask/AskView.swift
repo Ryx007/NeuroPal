@@ -1,4 +1,5 @@
 import NPCore
+import NPDayViews
 import NPReading
 import NPTheme
 import SwiftUI
@@ -47,8 +48,7 @@ struct AskView: View {
     private var starters: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Self.starters, id: \.self) { s in
-                Button { send(s) } label: { Text(s).frame(maxWidth: .infinity, alignment: .leading) }
-                    .buttonStyle(ChoiceStyle(chosen: false))
+                NPChip(s) { send(s) }
             }
         }
     }
@@ -63,7 +63,7 @@ struct AskView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(theme.chosen, in: RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
+                .background(theme.selected, in: theme.controlShape)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, 32)
                 .accessibilityLabel("You asked: \(item.text)")
@@ -76,10 +76,11 @@ struct AskView: View {
                     CopyButton(text: AnswerBlock.plain(item.text))
                 }
             }
+        case .care: CrisisAnswer(item.text)
         case .problem(let why):
             VStack(alignment: .leading, spacing: 4) {
                 Label(why, systemImage: "exclamationmark.circle").font(theme.bodyFont).foregroundStyle(theme.onSurface).fixedSize(horizontal: false, vertical: true)
-                Button("Try again") { Task { await model.retry(item, session.api) } }.buttonStyle(WordButtonStyle())
+                Button("Try again") { Task { await model.retry(item, session.api) } }.buttonStyle(.npText)
             }
         }
     }
@@ -103,7 +104,7 @@ struct AskView: View {
                     .focused($focused)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 13)
-                    .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
+                    .background(theme.surfaceHigh, in: theme.controlShape)
                     .disabled(!ready)
                 Button { send(model.input) } label: {
                     Image(systemName: "arrow.up").font(.system(size: 19, weight: .bold)).foregroundStyle(theme.accentInk).frame(width: 48, height: 48).background(theme.accentFill, in: Circle())

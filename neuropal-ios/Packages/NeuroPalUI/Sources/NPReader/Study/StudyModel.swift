@@ -1,5 +1,6 @@
 import Foundation
 import NPCore
+import NPDay
 import NPReading
 import Observation
 import SwiftUI
@@ -39,8 +40,8 @@ final class StudyModel {
         let text: String
         let citations: [Citation]
         let quiz: StudyQuiz?
-        /// Explain: the passage it is about.
-        let passage: String?
+        /// Not about the document but about the person: people to call come with it.
+        var care = false
     }
 
     struct Slot: Equatable {
@@ -102,7 +103,7 @@ final class StudyModel {
                     guard let self, !Task.isCancelled else { return }
                     guard !answer.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw APIError.server(status: 502, message: "") }
                     if t == .quiz { self.revealed = [] }
-                    self.slots[t] = Slot(result: Result(text: answer.answer, citations: answer.citations, quiz: t == .quiz ? StudyQuiz(answer.answer) : nil, passage: passage))
+                    self.slots[t] = Slot(result: Result(text: answer.answer, citations: answer.citations, quiz: t == .quiz ? StudyQuiz(answer.answer) : nil, care: answer.mode == "safety"))
                 } else {
                     let cards = try await api.flashcards(documentID: id, count: count)
                     guard let self, !Task.isCancelled else { return }
@@ -138,7 +139,13 @@ final class StudyModel {
         passage = words
         slots[.explain] = Slot()
         tool = .explain
-        make(.explain, in: session)
+        if PalLogic.soundsLikeOwnCrisis(words) {
+            // It never leaves this device.
+            slots[.explain] = Slot(result: Result(text: PalLogic.crisisReply, citations: [], quiz: nil, care: true))
+            AccessibilityNotification.Announcement(PalLogic.crisisReply).post()
+        } else {
+            make(.explain, in: session)
+        }
     }
 
     static func problem(_ error: any Error, _ noun: String) -> String {

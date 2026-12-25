@@ -1,5 +1,6 @@
 import Foundation
 import NPCore
+import NPDay
 import NPReading
 import Observation
 import SwiftUI
@@ -13,6 +14,8 @@ final class AskModel {
         enum Kind: Equatable {
             case question
             case answer
+            /// The person wrote about themselves: Pal's careful words and people to call.
+            case care
             /// The question wasn't answered; the message says why.
             case problem(String)
         }
@@ -60,11 +63,17 @@ final class AskModel {
         let question = quote.map { "About this passage: “\($0.prefix(1200))”\n\n\(typed)" } ?? typed
         quote = nil
         items.append(Item(id: UUID().uuidString, kind: .question, text: question, citations: []))
+        if PalLogic.soundsLikeOwnCrisis(typed) {
+            // It never leaves this device.
+            care(PalLogic.crisisReply)
+            return
+        }
         sending = true
         defer { sending = false }
         do {
             let answer = try await api.ask(documentID: documentID, question: question, threadID: threadID)
             threadID = answer.threadId ?? threadID
+            if answer.mode == "safety" { return care(answer.answer) }
             items.append(Item(id: UUID().uuidString, kind: .answer, text: answer.answer, citations: answer.citations))
             AccessibilityNotification.Announcement("Answer ready").post()
         } catch {
@@ -72,6 +81,11 @@ final class AskModel {
             items.append(Item(id: UUID().uuidString, kind: .problem(message), text: "", citations: [], question: question))
             AccessibilityNotification.Announcement("The question wasn’t answered. \(message)").post()
         }
+    }
+
+    private func care(_ words: String) {
+        items.append(Item(id: UUID().uuidString, kind: .care, text: words, citations: []))
+        AccessibilityNotification.Announcement(words).post()
     }
 
     /// Try a failed question again (its question and the problem go away first).

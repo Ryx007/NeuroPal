@@ -123,12 +123,12 @@ struct CoverCell: View {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(document.title).font(theme.font(.bodySemi, size: 15, relativeTo: .subheadline)).foregroundStyle(theme.onSurface).lineLimit(2)
-                    if !document.byline.isEmpty { Text(document.byline).font(theme.small).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
+                    if !document.byline.isEmpty { Text(document.byline).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
                     if document.status == .failed {
-                        Text(document.failureText).font(theme.small).foregroundStyle(theme.onSurface).lineLimit(3)
-                        if chosen == nil { Button("Try again") { act(.processAgain) }.buttonStyle(WordButtonStyle()) }
+                        Text(document.failureText).font(theme.footnote).foregroundStyle(theme.onSurface).lineLimit(3)
+                        if chosen == nil { Button("Try again") { act(.processAgain) }.buttonStyle(.npText) }
                     } else if document.isFinished {
-                        Label("Finished", systemImage: "checkmark").font(theme.small).foregroundStyle(theme.onSurfaceVariant)
+                        Label("Finished", systemImage: "checkmark").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
                     } else if !document.status.isProcessing, let part = document.readingProgress, part > 0 {
                         ProgressLine(part: part).padding(.top, 4)
                     }
@@ -163,7 +163,7 @@ struct DocumentRow: View {
                 Text(document.title).font(theme.font(.bodySemi, size: 16, relativeTo: .body)).foregroundStyle(theme.onSurface).lineLimit(3)
                 if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
                 Text(state).font(theme.secondLine).monospacedDigit().foregroundStyle(theme.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
-                if document.status == .failed, chosen == nil { Button("Try again") { act(.processAgain) }.buttonStyle(WordButtonStyle()) }
+                if document.status == .failed, chosen == nil { Button("Try again") { act(.processAgain) }.buttonStyle(.npText) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if chosen == nil { MoreButton(document: document, act: act) }
@@ -189,18 +189,20 @@ struct ContinueCard: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(AppPreferences.self) private var prefs
     let document: NPDocument
+    let chapter: String?
     let open: (NPDocument, Opening) -> Void
 
     var body: some View {
+        let place = [chapter, document.placeText(wordsPerMinute: prefs.wordsPerMinute)].compactMap { $0 }.joined(separator: ", ")
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         layout {
             CoverImage(document: document).frame(width: 96).onTapGesture { open(document, .read) }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Continue reading").font(theme.small).foregroundStyle(theme.onSurfaceVariant)
+                Text("Continue reading").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
                 Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lineLimit(3).accessibilityAddTraits(.isHeader)
                 if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(1) }
-                if let place = document.placeText(wordsPerMinute: prefs.wordsPerMinute) { Text(place).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant) }
-                FlowLayout(spacing: 10, lineSpacing: 8) {
+                if !place.isEmpty { Text(place).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lineLimit(2) }
+                NPFlowLayout(spacing: 10, lineSpacing: 8) {
                     Button("Read") { open(document, .read) }.buttonStyle(.npPrimary)
                     Button { open(document, .listen) } label: { Label("Listen", systemImage: "headphones") }.buttonStyle(.npSecondary)
                 }

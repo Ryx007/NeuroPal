@@ -35,7 +35,7 @@ struct ToastView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, toast.undo == nil ? 14 : 0)
-                .background(theme.onSurface, in: RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
+                .background(theme.onSurface, in: theme.controlShape)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 8)
                 .task(id: toast.id) {

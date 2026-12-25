@@ -14,22 +14,23 @@ public struct LibraryRootView: View {
     @Environment(\.scenePhase) private var scene
     @State private var model = LibraryModel()
     @State private var reading: ReaderSession?
-    @State private var listens = false
 
     public init() {}
 
     public var body: some View {
         LibraryView(model: model) { d, how in
-            listens = how == .listen
-            nav.askOpen = how == .ask
-            nav.openDocumentID = d.id
+            switch how {
+            case .read: nav.open(.reader(documentID: d.id))
+            case .listen: nav.open(.listen(documentID: d.id))
+            case .ask: nav.open(.ask(documentID: d.id))
+            }
         }
         .fullScreenCover(item: $reading) { book in
             ReaderView(session: book) { nav.openDocumentID = nil }.npTheme(theme)
         }
         .onChange(of: nav.openDocumentID, initial: true) { _, id in show(id) }
         // A link to another place in the app closes the book over it.
-        .onChange(of: nav.tab) { _, tab in if tab != .library { nav.openDocumentID = nil } }
+        .onChange(of: nav.tab) { _, tab in if tab != .library, tab != .calm { nav.openDocumentID = nil } }
         .task { UploadCenter.shared.resume() }
         // A file has arrived.
         .task(id: UploadCenter.shared.arrived) { if UploadCenter.shared.arrived > 0 { await model.refresh(session.api) } }
@@ -67,12 +68,11 @@ public struct LibraryRootView: View {
             if book.phase == .reading { model.wasRead(book.documentID, to: book.fraction) }
             PageReserve.prepare()
         }
-        reading = id.map {
-            let book = ReaderSession(documentID: $0, known: model.document($0), app: session, prefs: prefs)
-            book.listensWhenOpen = listens
-            listens = false
-            return book
-        }
+        let next = id.map { ReaderSession(documentID: $0, known: model.document($0), app: session, prefs: prefs) }
+        next?.listensWhenOpen = nav.takeListen()
+        var change = Transaction()
+        change.disablesAnimations = !theme.animates
+        withTransaction(change) { reading = next }
     }
 }
 
@@ -95,6 +95,7 @@ struct LibraryView: View {
     @State private var toDelete: [NPDocument] = []
     @State private var adding = false
     @State private var dropping = false
+    @FocusState private var searching: Bool
 
     private enum Sheet: Identifiable {
         case details(NPDocument), rename(NPDocument)
@@ -107,33 +108,24 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let problem = model.problem, session.phase != .offline { trouble(problem) }
-                    if !UploadCenter.shared.uploads.isEmpty { LibraryUploadList() }
-                    if !model.loaded { WaitingCovers() } else if model.documents.isEmpty { empty } else { documents }
-                }
-                .padding(.horizontal, width == .compact ? 16 : 28)
-                .padding(.vertical, 12)
-                .frame(maxWidth: 1200, alignment: .leading)
-                .frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                head
+                if let problem = model.problem, session.phase != .offline { trouble(problem) }
+                if !UploadCenter.shared.uploads.isEmpty { LibraryUploadList() }
+                if !model.loaded { WaitingCovers() } else if model.documents.isEmpty { empty } else { documents }
             }
-            .background(NPBackground())
-            .navigationTitle("Library")
-            .searchable(text: $model.query, prompt: "Title or author")
-            .scrollDismissesKeyboard(.immediately)
-            .refreshable { await model.refresh(session.api) }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { adding = true } label: { Label("Add a document", systemImage: "plus") }
-                        .keyboardShortcut("o", modifiers: .command)
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if let chosen = model.chosen { ChosenBar(count: chosen.count, act: actOnChosen) } }
-            .overlay { if dropping { DropHere() } }
-            .overlay { ToastView(toast: $model.toast) }
+            .padding(.horizontal, width == .compact ? 20 : 32)
+            .padding(.vertical, 24)
+            .frame(maxWidth: 1200, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .background(NPBackground())
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable { await model.refresh(session.api) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if let chosen = model.chosen { ChosenBar(count: chosen.count, act: actOnChosen) } }
+        .overlay { if dropping { DropHere() } }
+        .overlay { ToastView(toast: $model.toast) }
         .fileImporter(isPresented: $adding, allowedContentTypes: UploadFiles.types, allowsMultipleSelection: true) { result in
             if case .success(let files) = result { UploadCenter.shared.add(files, copied: false, api: session.api) }
         }
@@ -165,9 +157,30 @@ struct LibraryView: View {
 
     // MARK: What is there
 
+    private var head: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text("Library").font(theme.pageTitle(wide: width != .compact)).tracking(theme.displayTracking).foregroundStyle(theme.onSurface)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if width != .compact { search.frame(maxWidth: 340) }
+                NPRoundButton("plus", label: "Add a document") { adding = true }.keyboardShortcut("o", modifiers: .command)
+            }
+            if width == .compact { search }
+        }
+    }
+
+    @ViewBuilder
+    private var search: some View {
+        if !model.documents.isEmpty {
+            SearchField(prompt: "Title or author", text: $model.query, focused: $searching)
+                .background { Button("Search the library") { searching = true }.keyboardShortcut("f", modifiers: .command).opacity(0).accessibilityHidden(true) }
+        }
+    }
+
     @ViewBuilder
     private var documents: some View {
-        if let going = model.going, model.chosen == nil, !model.isNarrowed { ContinueCard(document: going, open: open) }
+        if let going = model.going, model.chosen == nil, !model.isNarrowed { ContinueCard(document: going, chapter: model.goingChapter, open: open) }
         LibraryControls(model: model)
         if model.shown.isEmpty {
             EmptyNote(text: model.query.isEmpty ? "Nothing here. Another filter shows more." : "Nothing has these words in its title or author.")
@@ -197,7 +210,7 @@ struct LibraryView: View {
         HStack(alignment: .center, spacing: 12) {
             Label(text, systemImage: "exclamationmark.circle").font(theme.secondLine).foregroundStyle(theme.onSurface).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Try again") { Task { await model.refresh(session.api) } }.buttonStyle(WordButtonStyle())
+            Button("Try again") { Task { await model.refresh(session.api) } }.buttonStyle(.npText)
         }
     }
 
@@ -245,11 +258,11 @@ private struct LibraryControls: View {
             HStack(spacing: 16) {
                 Text(chosen.isEmpty ? "Tap the ones you mean" : "\(chosen.count) chosen").font(theme.bodyFont).foregroundStyle(theme.onSurface)
                 Spacer(minLength: 0)
-                Button("All") { model.chosen = Set(model.shown.map(\.id)) }.buttonStyle(WordButtonStyle())
-                Button("Done") { model.chosen = nil }.buttonStyle(WordButtonStyle())
+                Button("All") { model.chosen = Set(model.shown.map(\.id)) }.buttonStyle(.npText)
+                Button("Done") { model.chosen = nil }.buttonStyle(.npText)
             }
         } else {
-            FlowLayout(spacing: 8, lineSpacing: 8) {
+            NPFlowLayout(spacing: 8, lineSpacing: 8) {
                 Menu {
                     Picker("Show", selection: $model.look.filter) { ForEach(LibraryFilter.allCases) { Text($0.title).tag($0) } }
                 } label: { word(model.look.filter.title) }
@@ -258,13 +271,13 @@ private struct LibraryControls: View {
                 Menu {
                     Picker("Sort by", selection: $model.look.sort) { ForEach(LibrarySort.allCases) { Text($0.title).tag($0) } }
                 } label: { word(model.look.sort.title) }
-                    .buttonStyle(ChoiceStyle(chosen: false))
+                    .buttonStyle(ChoiceStyle())
                     .accessibilityLabel("Sorted by \(model.look.sort.title.lowercased())")
                 if !textSize.isAccessibilitySize {
                     Button { model.look.asList.toggle() } label: { Label(model.look.asList ? "Show covers" : "Show a list", systemImage: model.look.asList ? "square.grid.2x2" : "list.bullet") }
                         .buttonStyle(BarButtonStyle())
                 }
-                Button("Select") { model.chosen = [] }.buttonStyle(ChoiceStyle(chosen: false))
+                Button("Select") { model.chosen = [] }.buttonStyle(ChoiceStyle())
             }
         }
     }
@@ -284,12 +297,12 @@ private struct ChosenBar: View {
     let act: (DocumentAction) -> Void
 
     var body: some View {
-        FlowLayout(spacing: 8, lineSpacing: 0) {
+        NPFlowLayout(spacing: 8, lineSpacing: 0) {
             Button("Keep on this device") { act(.keep(true)) }
             Button("Mark as finished") { act(.finished(true)) }
             Button("Delete", role: .destructive) { act(.delete) }
         }
-        .buttonStyle(ChoiceStyle(chosen: false))
+        .buttonStyle(ChoiceStyle())
         .disabled(count == 0)
         .opacity(count == 0 ? 0.5 : 1)
         .padding(.horizontal, 16)
@@ -367,7 +380,7 @@ private struct LibraryUploadList: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if case .failed = upload.state, center.canTryAgain(upload.id) {
-                Button("Try again") { center.tryAgain(upload.id, session.api) }.buttonStyle(WordButtonStyle())
+                Button("Try again") { center.tryAgain(upload.id, session.api) }.buttonStyle(.npText)
             }
             Button { center.cancel(upload.id) } label: { Label("Stop adding \(upload.name)", systemImage: "xmark") }.buttonStyle(BarButtonStyle())
         }

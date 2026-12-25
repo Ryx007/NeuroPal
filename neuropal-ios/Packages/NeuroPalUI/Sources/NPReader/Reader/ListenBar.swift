@@ -40,8 +40,8 @@ struct ListenBar: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
         .frame(maxWidth: 620)
-        .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: theme.isSignal ? theme.corner : 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: theme.isSignal ? theme.corner : 28, style: .continuous).strokeBorder(theme.hairline, lineWidth: 1))
+        .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: theme.isSignal ? min(20, theme.radiusControl) : 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: theme.isSignal ? min(20, theme.radiusControl) : 28, style: .continuous).strokeBorder(theme.hairline, lineWidth: 1))
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
         .accessibilityElement(children: .contain)
@@ -90,7 +90,7 @@ struct ListenBar: View {
                     Image(systemName: session.sleep == .chapter ? "moon.zzz.fill" : "moon.zzz").font(.system(size: 19, weight: .medium))
                 }
             }
-            .foregroundStyle(session.sleep == nil ? theme.onSurface : theme.chosenInk)
+            .foregroundStyle(session.sleep == nil ? theme.onSurface : theme.selectedInk)
             .frame(width: 48, height: 48)
             .contentShape(Rectangle())
         }
@@ -120,7 +120,7 @@ struct VoicePanel: View {
                     StepRow(title: "Speed", value: "\(Int(prefs.wordsPerMinute)) words a minute", spoken: "\(Int(prefs.wordsPerMinute)) words a minute",
                             number: $prefs.wordsPerMinute, range: AppPreferences.wordsPerMinuteRange, step: 10)
                     StepRow(title: "Pitch", value: String(format: "%.1f", prefs.pitch), spoken: String(format: "%.1f", prefs.pitch), number: $prefs.pitch, range: 0.5...2, step: 0.1)
-                    Choices(title: "Equations", options: [(SpokenText.Equations.name, "Say “equation”"), (.read, "Read them out"), (.skip, "Skip them")], value: $store.equations)
+                    NPChoiceRow("Equations", options: [(SpokenText.Equations.name, "Say “equation”"), (.read, "Read them out"), (.skip, "Skip them")], value: $store.equations)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Voice").font(theme.sectionTitle).foregroundStyle(theme.onSurface).accessibilityAddTraits(.isHeader)
                         ForEach(groups.filter { allLanguages || $0.id == language }) { group in
@@ -129,9 +129,9 @@ struct VoicePanel: View {
                         }
                         if groups.isEmpty { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
                         if groups.count > 1 {
-                            Button(allLanguages ? "Only this document’s language" : "Voices for other languages") { allLanguages.toggle() }.buttonStyle(WordButtonStyle())
+                            Button(allLanguages ? "Only this document’s language" : "Voices for other languages") { allLanguages.toggle() }.buttonStyle(.npText)
                         }
-                        Text("More voices: Settings, Accessibility, Read & Speak, Voices.").font(theme.small).foregroundStyle(theme.onSurfaceVariant)
+                        Text("More voices: Settings, Accessibility, Read & Speak, Voices.").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
                     }
                     if session.isListening {
                         Button("Stop listening") {
@@ -160,7 +160,7 @@ struct VoicePanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(voice.name).font(theme.bodyFont).foregroundStyle(theme.onSurface)
-                    Text([voice.region, voice.quality].filter { !$0.isEmpty }.joined(separator: ", ")).font(theme.small).foregroundStyle(theme.onSurfaceVariant)
+                    Text([voice.region, voice.quality].filter { !$0.isEmpty }.joined(separator: ", ")).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
                 }
                 Spacer()
                 if on { Image(systemName: "checkmark").foregroundStyle(theme.accentText) }

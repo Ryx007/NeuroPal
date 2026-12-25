@@ -16,6 +16,11 @@ public final class MockNeuroPalAPI: NeuroPalAPI, @unchecked Sendable {
     var chatStore: [String: [ChatMessage]] = [:]
     var palChatStore: [ChatMessage] = []
     var appearanceStore: JSONValue?
+    var userStore = MockFixtures.user
+    var logins = 0
+    var dayHook: (@Sendable (JSONValue) async throws -> JSONValue)?
+    /// Tests: runs before `authConfig` answers, and may throw in its place.
+    var onAuthConfig: (@Sendable () throws -> Void)?
 
     public var token: String? {
         get { lock.withLock { _token } }

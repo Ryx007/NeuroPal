@@ -8,148 +8,102 @@ import NPTheme
 import SwiftUI
 import UIKit
 
-/// The signed-in app. iPhone: a tab bar, with Pal's floating bubble over
-/// the tabs. iPad: a sidebar (TabView `.sidebarAdaptable`) where Pal is a
-/// place of its own, and Library splits into list + reader. Pal's sheet
-/// opens from anywhere (`nav.open(.pal(tool))`); opened offline, a slim
-/// banner says so.
+/// The signed-in app: the system's bar at the bottom of an iPhone, its sidebar
+/// on an iPad. Calm is always the last item; it opens over whatever is there.
+/// Pal's sheet opens from anywhere (`nav.open(.pal(tool))`).
 struct MainView: View {
     @Environment(AppNavigator.self) private var nav
     @Environment(AppSession.self) private var session
     @Environment(ThemeStore.self) private var themeStore
+    @Environment(\.npTheme) private var theme
 
     var body: some View {
         @Bindable var nav = nav
         TabView(selection: $nav.tab) {
-            Tab(NPTab.home.title, systemImage: NPTab.home.symbol, value: NPTab.home) {
-                HomeRootView().shellChrome(on: .home)
-            }
-            Tab(NPTab.library.title, systemImage: NPTab.library.symbol, value: NPTab.library) {
-                LibraryRootView().shellChrome(on: .library)
-            }
-            Tab(NPTab.pal.title, systemImage: NPTab.pal.symbol, value: NPTab.pal) {
-                PalAssistantView().shellChrome(on: .pal)
-            }
-            Tab(NPTab.settings.title, systemImage: NPTab.settings.symbol, value: NPTab.settings) {
-                SettingsRootView().shellChrome(on: .settings)
+            Tab(NPTab.home.title, systemImage: NPTab.home.symbol, value: NPTab.home) { HomeRootView().shell(.home) }
+            Tab(NPTab.library.title, systemImage: NPTab.library.symbol, value: NPTab.library) { LibraryRootView().shell(.library) }
+            Tab(NPTab.pal.title, systemImage: NPTab.pal.symbol, value: NPTab.pal) { PalAssistantView().shell(.pal) }
+            Tab(NPTab.settings.title, systemImage: NPTab.settings.symbol, value: NPTab.settings) { SettingsRootView().shell(.settings) }
+            Tab(value: NPTab.calm) {
+                Color.clear
+            } label: {
+                Label { Text(NPTab.calm.title) } icon: { Image(uiImage: leaf) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(.sidebar)
+        .tint(theme.selectedInk)
         .task(id: session.phase == .offline) {
-            // VoiceOver hears it once each time the app goes offline (each
-            // tab shows the banner; only this speaks), after the screen.
-            guard session.phase == .offline else { return }
-            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-            var text = AttributedString(OfflineBanner.message)
-            text.accessibilitySpeechAnnouncementPriority = .default
-            AccessibilityNotification.Announcement(text).post()
+            // VoiceOver hears it once each time the server is out of reach.
+            guard session.phase == .offline, (try? await Task.sleep(for: .milliseconds(700))) != nil else { return }
+            AccessibilityNotification.Announcement(OfflineNote.words).post()
         }
         .sheet(isPresented: $nav.palOpen) {
             ThemedRoot(store: themeStore) { PalAssistantView(initialTool: nav.palTool) }
-                // iPhone: half height first. iPad: a full form sheet (the
-                // assistant's tools don't fit a medium detent there).
                 .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.medium, .large])
                 .presentationSizing(.form)
                 .presentationDragIndicator(.visible)
         }
         .focusedSceneValue(\.npAppShowing, true)
     }
-}
 
-/// What the shell lays over each tab's content (inside the tab, so the tab
-/// bar — the iPad's floating one too — is never covered):
-/// - the offline banner at the top, while the app runs offline;
-/// - Pal's floating bubble (iPhone only — the iPad has Pal in its sidebar):
-///   not on the Pal tab itself and not over an open document (the reader's
-///   controls live there). "Hide the bubble" is PalBubble's own rule, so it
-///   can stay up during "Sit with me".
-private struct ShellChrome: ViewModifier {
-    let tab: NPTab
-    @Environment(AppNavigator.self) private var nav
-    @Environment(AppSession.self) private var session
-    @Environment(AppPreferences.self) private var prefs
-    @Environment(DayStore.self) private var day
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: bannerEdge, spacing: 0) {
-                if session.phase == .offline { OfflineBanner(edge: bannerEdge) }
-            }
-            // The last row can scroll clear of the bubble (52 pt + its 12 pt
-            // margin above the tab bar, and a little air). nil: the system's.
-            .contentMargins(.bottom, bubbleClearance, for: .scrollContent)
-            .overlay {
-                // PalBubble places itself from the safe area, follows
-                // "Hide the bubble", and stays up during "Sit with me".
-                if showsBubble { PalBubble() }
-            }
-    }
-
-    /// Room under the scrolling content while the bubble is there (at its
-    /// resting place by the tab bar; a bubble dragged higher is the
-    /// person's choice and can be moved back).
-    private var bubbleClearance: CGFloat? {
-        guard showsBubble, !prefs.palBubbleHidden || day.day.sit != nil else { return nil }
-        return 72
-    }
-
-    /// The iPad's floating tab bar sits at the top of the content: there the
-    /// banner goes to the bottom edge instead.
-    private var bannerEdge: VerticalEdge {
-        UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular ? .bottom : .top
-    }
-
-    private var showsBubble: Bool {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
-        if tab == .pal { return false }
-        if tab == .library && nav.openDocumentID != nil { return false }
-        return true
+    /// The leaf keeps its own colour; a bar tints every other symbol.
+    private var leaf: UIImage {
+        UIImage(systemName: NPTab.calm.symbol)?.withTintColor(UIColor(theme.calm), renderingMode: .alwaysOriginal) ?? UIImage()
     }
 }
 
 private extension View {
-    func shellChrome(on tab: NPTab) -> some View { modifier(ShellChrome(tab: tab)) }
+    func shell(_ tab: NPTab) -> some View { modifier(Shell(tab: tab)) }
 }
 
-/// "Offline — showing what's saved on this device". Quiet, at the top, said
-/// once by VoiceOver when it appears; a tap checks the server again.
-private struct OfflineBanner: View {
+/// What the shell lays over a tab's content, inside the tab, so the bar is
+/// never covered: the line that says the server is out of reach, and on an
+/// iPhone Pal's bubble while he sits with someone (or always, if they like).
+private struct Shell: ViewModifier {
+    let tab: NPTab
+    @Environment(\.npTheme) private var theme
+    @Environment(AppNavigator.self) private var nav
+    @Environment(AppSession.self) private var session
+    @Environment(AppPreferences.self) private var prefs
+    @Environment(DayStore.self) private var day
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { if session.phase == .offline { OfflineNote() } }
+            // The last row scrolls clear of the bubble. nil: the system's margin.
+            .contentMargins(.bottom, showsBubble ? 72 : nil, for: .scrollContent)
+            .overlay { if showsBubble { PalBubble() } }
+            .tint(theme.accentText)
+    }
+
+    private var showsBubble: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone, tab != .pal, !(tab == .library && nav.openDocumentID != nil) else { return false }
+        return !prefs.palBubbleHidden || day.day.sit != nil
+    }
+}
+
+/// The server can't be reached: what is on this device still works. A tap tries again.
+private struct OfflineNote: View {
+    static let words = "Can’t reach your server. You see what is saved on this device."
+
     @Environment(AppSession.self) private var session
     @Environment(\.npTheme) private var theme
-    var edge: VerticalEdge = .top
-    static let message = "Offline — showing what’s saved on this device"
 
     var body: some View {
-        Button {
-            Task { await session.refresh(force: true) }
-        } label: {
-            HStack(spacing: 8) {
-                if session.isChecking {
-                    ProgressView().controlSize(.small).tint(theme.onSurfaceVariant)
-                } else {
-                    Image(systemName: "icloud.slash")
-                        .foregroundStyle(theme.warn)
-                }
-                Text(Self.message)
-                    .font(theme.font(.bodyMedium, size: 14, relativeTo: .footnote))
-                    .foregroundStyle(theme.onSurface)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+        HStack(spacing: 12) {
+            Text(Self.words).font(theme.secondLine).foregroundStyle(theme.onSurface).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if session.isChecking {
+                ProgressView().frame(minWidth: 48, minHeight: 48)
+            } else {
+                Button("Try again") { Task { await session.refresh(force: true) } }.buttonStyle(.npText)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(theme.surfaceHigh, ignoresSafeAreaEdges: [])
-            .overlay(alignment: edge == .top ? .bottom : .top) {
-                Rectangle().fill(theme.line).frame(height: max(0.5, theme.border / 2))
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(session.isChecking)
-        .accessibilityLabel(Self.message)
-        .accessibilityHint("Checks the server again")
+        .padding(.horizontal, 20)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity)
+        .background(theme.surfaceContainer)
+        .overlay(alignment: .top) { NPHairline() }
     }
 }

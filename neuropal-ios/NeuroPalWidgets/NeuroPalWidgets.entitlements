@@ -2,12 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Shared with the widget extension: today's state, anchors and Pal
-	     (Packages/NeuroPalCore SharedStore). Register the group in the
-	     Apple Developer account before the first device build. -->
+	<!-- The day, the look and what is being read, shared by the app and its
+	     widgets (NPCore SharedContainer, which reads the same name from Info.plist). -->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.io.neuropal.ios</string>
+		<string>$(NP_APP_GROUP)</string>
 	</array>
 </dict>
 </plist>

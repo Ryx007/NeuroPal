@@ -57,11 +57,7 @@ struct RenameSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(name).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).accessibilityHidden(true)
             TextField(name, text: text, prompt: Text(""), axis: .vertical)
-                .font(theme.bodyFont)
-                .foregroundStyle(theme.onSurface)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 13)
-                .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
+                .npField()
         }
     }
 }

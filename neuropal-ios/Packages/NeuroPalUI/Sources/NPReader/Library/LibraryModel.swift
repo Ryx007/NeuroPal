@@ -13,6 +13,8 @@ final class LibraryModel {
     private(set) var shown: [NPDocument] = []
     /// The one to go on with.
     private(set) var going: NPDocument?
+    /// Where in it, when it was read on this device.
+    private(set) var goingChapter: String?
     /// Something is known: from this device or from the server.
     private(set) var loaded = false
     private(set) var problem: String?
@@ -54,7 +56,11 @@ final class LibraryModel {
     private func arrange() {
         shown = LibraryRules.arrange(documents, filter: look.filter, sort: look.sort, query: query)
         let next = LibraryRules.continueReading(documents)
-        if next != going { going = next }
+        if next != going {
+            going = next
+            let last = ReadingSnapshot.load()
+            goingChapter = last?.documentID == next?.id ? last?.chapter : nil
+        }
     }
 
     // MARK: Asking

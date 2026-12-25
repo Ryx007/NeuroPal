@@ -60,25 +60,3 @@ enum CoverLoader {
 
     static func forget() { memory.removeAllObjects() }
 }
-
-/// The drawn cover, until NPTheme's own is here.
-struct CoverView: View {
-    @Environment(\.npTheme) private var theme
-    let title: String
-    let author: String?
-    let picture: UIImage?
-
-    var body: some View {
-        Color.clear
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .overlay {
-                if let picture { Image(uiImage: picture).resizable().scaledToFill() } else {
-                    theme.surfaceHighest.overlay(alignment: .topLeading) {
-                        Text(title).font(theme.font(.displaySemi, size: 13, relativeTo: .footnote)).foregroundStyle(theme.onSurface).minimumScaleFactor(0.5).padding(10)
-                    }
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
