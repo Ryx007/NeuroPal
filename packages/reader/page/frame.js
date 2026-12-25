@@ -472,6 +472,7 @@
     L.rtl = !L.scroll && getComputedStyle(document.body).direction === "rtl";
     const show = () => {
       fitMath();
+      fitTables();
       measure();
       const first = !ready;
       ready = true;
@@ -507,6 +508,31 @@
     for (const [el, k] of wide) el.style.fontSize = `${Math.max(0.42, k * 0.97).toFixed(3)}em`;
   }
 
+  // A table wider than the column would lie over the next pages. It gets smaller
+  // type; if that isn't enough its words may break; and what can't break (formulas)
+  // gets smaller still.
+  function fitTables() {
+    const tables = [...document.querySelectorAll("table")].filter((t) => !t.parentElement.closest("table"));
+    for (const t of tables) {
+      t.style.fontSize = "";
+      t.removeAttribute("data-np-tight");
+    }
+    const room = (t) => {
+      const c = getComputedStyle(t.parentElement);
+      return t.parentElement.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
+    };
+    // (the widest piece: one that runs over a page break has a piece on each page)
+    const width = (t) => Math.max(0, ...[...t.getClientRects()].map((r) => r.width));
+    const wide = (list) => list.map((t) => [t, room(t) / width(t), parseFloat(getComputedStyle(t).fontSize)]).filter(([, k]) => k > 0 && k < 0.997);
+    const smaller = (list, least) => {
+      for (const [t, k, size] of list) t.style.fontSize = `${(size * Math.max(least, k * 0.97)).toFixed(2)}px`;
+      return wide(list.map(([t]) => t));
+    };
+    const left = smaller(wide(tables), 0.7);
+    for (const [t] of left) t.setAttribute("data-np-tight", "");
+    smaller(wide(left.map(([t]) => t)), 0.6);
+  }
+
   // Which paragraphs the publisher justifies, and which just start at the
   // left: the person's choice replaces only those (verse, titles and other
   // centred lines stay as they are).
@@ -537,6 +563,7 @@
       const before = pages;
       const keep = anchorWord >= 0 ? anchorWord : firstWordOn(page);
       fitMath();
+      fitTables();
       measure();
       if (TOKENS.length && !L.scroll) {
         const p = pageOf(keep);
