@@ -90,7 +90,8 @@ final class PageController: NSObject {
         box.appendChild(c);
         return c.firstChild;
       });
-      document.body.prepend(box);
+      const here = [...document.body.children].find((e) => !e.hasAttribute("data-np-ui") && e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().top < 300);
+      here.before(box);
       const frame = async () => { await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); await wait(120); };
       const word = (t, i) => { const m = [...t.data.matchAll(/\\S+/g)][i]; const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); return r; };
       const h = lines.map((t, k) => { const x = new Highlight(word(t, 1)); x.priority = 4; CSS.highlights.set("t" + k, x); return x; });
