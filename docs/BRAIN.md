@@ -55,7 +55,7 @@ call (Gemini free tier) for reasoning.
 |---|---|
 | Repo path | `/Users/ryx/Documents/Gitkraken/NeuroPal` (older MacBook path `…/App Dev/NeuroPal` is DEAD) |
 | LAN IP | **WiFi = `en1`**, currently `192.168.3.169` (`ipconfig getifaddr en1`). en0 is unplugged Ethernet. The `.213` seen in older notes is stale DHCP. Since P3 clients prefer the MagicDNS name; the LAN IP is a baked fallback. A router DHCP reservation (MAC below) is still worth doing. |
-| Tailscale | **MagicDNS `ryx-mac-mini.tail73ed8.ts.net`**, brought up 2026-07-11 — THE client-facing hostname (P3). GUI app at `/Applications/Tailscale.app` (CLI: `…/Contents/MacOS/Tailscale status`). The S24 (`samsung-sm-s928b`) is already enrolled in the tailnet. **Confirm "Start on login" in the menu-bar app** so it survives reboots. |
+| Tailscale | **MagicDNS `ryx-mac-mini.<tailnet>.ts.net`** (the tailnet's name is in the Tailscale app; this repo is public), brought up 2026-07-11 — THE client-facing hostname (P3). GUI app at `/Applications/Tailscale.app` (CLI: `…/Contents/MacOS/Tailscale status`). The S24 (`samsung-sm-s928b`) is already enrolled in the tailnet. **Confirm "Start on login" in the menu-bar app** so it survives reboots. |
 | Backend service | pm2 app `neuropal-api` (`pm2 logs neuropal-api`). `pm2 startup` RUN by owner 2026-07-12 (`com.PM2` launchd daemon enabled) + `pm2 save` — the API now survives reboots. |
 | neuropal2-api (DISABLED 2026-07-12) | A second API from a foreign checkout (`~/Documents/Codex/NeuroPal-2/neuropal-backend`, PORT=4100, same Mongo) — stopped + removed from pm2 on owner instruction (two code versions writing one DB caused confusion during the Jul-12 triage). **Re-enable if needed:** `cd ~/Documents/Codex/NeuroPal-2/neuropal-backend && pm2 start src/server.js --name neuropal2-api && pm2 save`. It reads its own `.env` (port 4100); make sure its schema expectations match the main checkout before letting it write. |
 | Boot persistence (Issue 1, 2026-07-12) | The Jul-11 reboot killed ingest silently (Ollama never came back → every upload failed at embedding with a bare AggregateError). Now: **Ollama runs as a LaunchAgent** (`~/Library/LaunchAgents/com.neuropal.ollama.plist`, RunAtLoad+KeepAlive — restarts on crash too), **Docker Desktop AutoStart=true + Login Item**, compose services `restart: unless-stopped`. Check everything at a glance: `curl 'localhost:4000/healthz?deps=1'` or Settings → Backend connection. |
@@ -294,7 +294,7 @@ the dev bundle on its own port (8081) while the API listens on 4000, so a
 relative path would 404 against Metro; this branch is a same-machine dev
 convenience only, irrelevant once you export + deploy for real. Both web
 branches fall through to `EXPO_PUBLIC_API_BASE_URL` (Tailscale MagicDNS
-`http://ryx-mac-mini.tail73ed8.ts.net:4000` — on-LAN + off-LAN, survives
+`http://ryx-mac-mini.<tailnet>.ts.net:4000` — on-LAN + off-LAN, survives
 DHCP drift) then `EXPO_PUBLIC_API_FALLBACK_URLS` (comma-sep; the LAN IP =
 "home WiFi, Tailscale off") as before — NATIVE (the APK) has no page origin
 to be relative to, so it always needs one of these baked absolute addresses
@@ -456,7 +456,7 @@ cd android && export JAVA_HOME=$(/usr/libexec/java_home) ANDROID_HOME=~/Library/
 # → app/build/outputs/apk/release/app-release.apk
 # Publish to the phone: just replace the file the backend serves —
 cp app/build/outputs/apk/release/app-release.apk ~/NeuroPal-APK/neuropal.apk
-# On the phone's browser:  http://ryx-mac-mini.tail73ed8.ts.net:4000/apk
+# On the phone's browser:  http://ryx-mac-mini.<tailnet>.ts.net:4000/apk
 # (or http://192.168.3.169:4000/apk on home WiFi)  → install
 # (the backend's GET /apk sets the Android package MIME type — a generic
 #  static server labels APKs as zip and the phone saves "neuropal.apk.zip")
@@ -466,7 +466,7 @@ cp app/build/outputs/apk/release/app-release.apk ~/NeuroPal-APK/neuropal.apk
 ```bash
 cd neuropal-expo-app && npx expo export -p web        # → dist/
 pm2 restart neuropal-web                               # picks up the new dist
-# App URL from ANY device (Tailscale on): http://ryx-mac-mini.tail73ed8.ts.net:8081/
+# App URL from ANY device (Tailscale on): http://ryx-mac-mini.<tailnet>.ts.net:8081/
 # or on home WiFi:                        http://192.168.3.169:8081/
 ```
 `neuropal-web` (src/webServer.js) serves `WEB_DIST` on `WEB_PORT` (8081) with
