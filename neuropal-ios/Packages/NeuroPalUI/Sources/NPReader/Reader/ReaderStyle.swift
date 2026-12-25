@@ -79,6 +79,7 @@ struct PanelHead: View {
                 .font(theme.sectionTitle)
                 .foregroundStyle(theme.onSurface)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 6)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button(action: close) { Label("Close", systemImage: "xmark") }

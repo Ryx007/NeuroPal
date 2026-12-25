@@ -321,6 +321,11 @@ struct SearchPanel: View {
         return (s.more ? "The first \(n) places" : n == 1 ? "1 place" : "\(n) places") + (s.isPartial ? ", in the chapters on this device" : "")
     }
 
+    /// The dots of a passage stay with the word beside them.
+    private func tied(_ words: String) -> String {
+        words.replacingOccurrences(of: "… ", with: "…\u{A0}").replacingOccurrences(of: " …", with: "\u{A0}…")
+    }
+
     private func row(_ hit: ReaderSearch.Hit) -> some View {
         let page = session.book?.pages.label(at: hit.start) ?? ""
         let chapter = session.book?.chapterTitle(at: hit.start)
@@ -332,7 +337,7 @@ struct SearchPanel: View {
             session.jump(to: hit.start, flash: hit.start...hit.end)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                (Text(hit.before + " ") + Text(hit.match).font(theme.font(.bodyBold, size: 16, relativeTo: .body)).foregroundColor(theme.accentText) + Text(" " + hit.after))
+                (Text(tied(hit.before) + " ") + Text(hit.match).font(theme.font(.bodyBold, size: 16, relativeTo: .body)).foregroundColor(theme.accentText) + Text(" " + tied(hit.after)))
                     .font(theme.bodyFont)
                     .foregroundStyle(theme.onSurface)
                     .multilineTextAlignment(.leading)
