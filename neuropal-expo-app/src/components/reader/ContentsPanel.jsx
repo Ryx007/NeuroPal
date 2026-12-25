@@ -90,7 +90,7 @@ const Chapter = memo(function Chapter({ row, here, read, onPress }) {
       onPress={onPress}
       disabled={row.position === null}
       accessibilityRole="button"
-      accessibilityLabel={`${row.title}, page ${row.page}${here ? ", you are here" : read ? ", read" : ""}`}
+      accessibilityLabel={`${row.title}${row.page ? `, page ${row.page}` : ""}${here ? ", you are here" : read ? ", read" : ""}`}
       accessibilityState={{ selected: here, disabled: row.position === null }}
       style={({ pressed }) => ({
         flexDirection: "row",

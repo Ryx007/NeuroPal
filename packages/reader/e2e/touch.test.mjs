@@ -85,6 +85,21 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("scrolling: a turn by a key or a button isn't taken back by the voice", async () => {
+      const page = await fresh();
+      await read(page, [textChapter(20)], { settings: { layout: "scroll" } });
+      const f = await inside(page, 0);
+      const speak = (word) => say(page, { type: "speak", chapter: 0, word, playing: true, follow: true });
+      await speak(0);
+      await say(page, { type: "turn", dir: 1 });
+      await page.waitForTimeout(700); // longer than what is on its way when the page is turned
+      await speak(1);
+      await page.waitForTimeout(700);
+      assert.ok((await f.evaluate(() => scrollY)) > 400, "still where the turn led");
+      assert.equal((await lastPage(page)).reason, "scroll", "and the app has heard of it");
+      await page.context().close();
+    });
+
     test("swipes follow the finger: a short one goes back, a real one turns, at the end into the next chapter", async () => {
       const page = await fresh();
       await read(page, [textChapter(5), textChapter(6)]);

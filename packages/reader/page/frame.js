@@ -383,6 +383,7 @@
       const y = window.pageYOffset;
       if (dir > 0 && y + L.height >= root.scrollHeight - 4) return send({ type: "edge", dir });
       if (dir < 0 && y < 4) return send({ type: "edge", dir });
+      lastUserScroll = performance.now(); // by a key or a button, as by hand: the voice doesn't scroll back
       setY(y + dir * L.height * 0.88, true);
       return undefined;
     }

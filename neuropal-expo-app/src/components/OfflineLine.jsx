@@ -17,12 +17,13 @@ export function OfflineLine() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { phone, edge } = useLayout();
-  const [status, setStatus] = useState(() => ({ down: getApiStatus().state === "down", checking: getApiStatus().checking }));
+  const [down, setDown] = useState(() => getApiStatus().state === "down");
   const [shown, setShown] = useState(false);
+  const [trying, setTrying] = useState(false); // the person asked (services/serverWatch.js asks quietly)
 
-  useEffect(() => subscribeApi((s) => setStatus({ down: s.state === "down", checking: s.checking })), []);
+  useEffect(() => subscribeApi((s) => setDown(s.state === "down")), []);
   useEffect(() => {
-    if (!status.down) {
+    if (!down) {
       setShown(false);
       return undefined;
     }
@@ -31,7 +32,7 @@ export function OfflineLine() {
       announce("Can’t reach your server. What you do here is kept on this phone.");
     }, PATIENCE_MS);
     return () => clearTimeout(t);
-  }, [status.down]);
+  }, [down]);
 
   if (!shown) return null;
   return (
@@ -53,7 +54,15 @@ export function OfflineLine() {
       <T as="note" style={{ flexGrow: 1, flexShrink: 1 }}>
         Can’t reach your server
       </T>
-      <Button kind="plain" label={status.checking ? "Trying…" : "Try again"} disabled={status.checking} onPress={() => recheckApi()} />
+      <Button
+        kind="plain"
+        label={trying ? "Trying…" : "Try again"}
+        disabled={trying}
+        onPress={() => {
+          setTrying(true);
+          recheckApi().then(() => setTrying(false));
+        }}
+      />
     </View>
   );
 }

@@ -4,7 +4,7 @@
 import { AppState } from "react-native";
 
 import { bookFileRequest, getBookText, getManifest, getText } from "../services/network";
-import { filesIn } from "./bookFiles";
+import { chapterText, filesIn } from "./bookFiles";
 import { KEEP_BYTES, readBookFile, removeDocument, saveBookFile, saveDocument, savedDocument } from "./offline";
 import { signedInStill } from "./person";
 
@@ -68,7 +68,7 @@ async function copyBook(record, manifest, go) {
       if (bytes > BOOK_BYTES) return false;
       let from;
       try {
-        from = readable ? { text: (text = await getBookText(record.id, path)) } : { ...(await bookFileRequest(record.id, path)), most: FILE_BYTES };
+        from = readable ? { text: (text = await (chapters.has(path) ? chapterText : getBookText)(record.id, path)) } : { ...(await bookFileRequest(record.id, path)), most: FILE_BYTES };
       } catch (e) {
         if (chapters.has(path)) throw e; // without a chapter it isn't complete
         continue; // a file the book names and doesn't have
