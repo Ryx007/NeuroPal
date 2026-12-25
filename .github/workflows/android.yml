@@ -110,7 +110,7 @@ jobs:
           path: neuropal-flutter/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
       # The same app for the emulator: its processor, and a server on the runner.
-      - run: flutter build apk --release --target-platform android-x64 --dart-define=NEUROPAL_SERVER=http://10.0.2.2:4400
+      - run: flutter build apk --release --target-platform android-x64 --dart-define=NEUROPAL_SERVER=http://10.0.2.2:4400 --dart-define=NEUROPAL_TRACE=true
       - uses: actions/upload-artifact@v4
         with:
           name: trial-flutter

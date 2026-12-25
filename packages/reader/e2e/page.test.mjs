@@ -229,10 +229,13 @@ for (const name of BROWSERS) {
       assert.equal(got.words.breaks, true);
       const { pages } = await lastPage(page);
       assert.ok(Math.abs((await f.evaluate(() => document.scrollingElement.scrollWidth)) - pages * 390) < 30, "no page beyond the words");
-      // Larger type: made to fit anew.
-      await say(page, { type: "style", settings: { size: 30 } });
-      await page.waitForTimeout(400);
-      assert.ok(Object.values(await measure()).every((t) => t.fits));
+      // Larger type: made to fit anew, however wide the machine's letters are.
+      for (const size of [30, 44]) {
+        await say(page, { type: "style", settings: { size } });
+        await page.waitForTimeout(400);
+        const now = await measure();
+        assert.deepEqual(Object.keys(now).filter((id) => !now[id].fits), [], `at ${size}: ${JSON.stringify(now)}`);
+      }
       await page.context().close();
     });
 

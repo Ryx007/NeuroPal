@@ -21,7 +21,7 @@ const decode = (s) => {
 };
 
 /** "../images/a.png" named in "Text/ch1.xhtml" → "images/a.png"; null when it leads out of the book. */
-export function pathFrom(from, ref) {
+function pathFrom(from, ref) {
   const path = String(ref).split(/[?#]/)[0];
   if (!path || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(ref)) return null;
   const parts = path.startsWith("/") ? [] : from.split("/").slice(0, -1);

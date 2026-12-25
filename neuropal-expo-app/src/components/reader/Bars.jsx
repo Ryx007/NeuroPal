@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
@@ -8,7 +7,7 @@ import { nextStatus, offsetOf, pageLabelAt, positionAt, statusText, WORDS_PER_PA
 import { changeSettings } from "../../reader/settings";
 import { useLayout } from "../../theme/layout";
 import { usePalette } from "../../theme/ThemeProvider";
-import { Icon, IconButton, T, withAlpha } from "../primitives";
+import { IconButton, T, withAlpha } from "../primitives";
 import { Slider } from "./controls";
 import { placeText, usePageColours, useReader, useReading, useSettings } from "./useReader";
 

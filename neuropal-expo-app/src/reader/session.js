@@ -109,7 +109,7 @@ const apart = (book, a, b) => Math.abs(offsetOf(book.timeline, a) - offsetOf(boo
 
 let made = 0;
 
-export class ReaderSession {
+class ReaderSession {
   constructor(id) {
     this.id = id;
     this.n = made += 1; // a document opened again is another session

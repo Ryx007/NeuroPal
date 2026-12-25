@@ -511,7 +511,7 @@
 
   // A table wider than the column would lie over the next pages. It gets smaller
   // type; if that isn't enough its words may break; and what can't break (formulas)
-  // gets smaller still.
+  // gets smaller until it fits.
   function fitTables() {
     const tables = [...document.querySelectorAll("table")].filter((t) => !t.parentElement.closest("table"));
     for (const t of tables) {
@@ -531,7 +531,8 @@
     };
     const left = smaller(wide(tables), 0.7);
     for (const [t] of left) t.setAttribute("data-np-tight", "");
-    smaller(wide(left.map(([t]) => t)), 0.6);
+    let rest = wide(left.map(([t]) => t));
+    for (let i = 0; i < 4 && rest.length; i++) rest = smaller(rest, 0.6);
   }
 
   // Which paragraphs the publisher justifies, and which just start at the

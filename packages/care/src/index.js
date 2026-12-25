@@ -17,35 +17,40 @@
 
 const own = [
   // English
-  "kill(?:ing)? my ?self", "(?<![\\d.,]\\s?)kms", "unaliv(?:e|ing) my ?self",
-  "end(?:ing)? (?:it all|my life|myself)", "(?:want(?:ed)?|going|gonna|plan(?:ning)?|ready) to end it",
+  "kill(?:ed|ing)? my ?self(?! laughing)", "(?<![\\d.,]\\s?)kms", "unaliv(?:e|ing) my ?self",
+  "end(?:ing)? (?:it all|my (?:own )?life|myself)", "(?:(?:want(?:ed)?|going|plan(?:ning)?|ready) to|gonna|wanna) end it",
   "think(?:ing)? (?:about|of) ending (?:it|things)(?! (?:with|here|for|early|there))",
-  "tak(?:e|ing) my (?:own )?life", "want(?:ed)? to die", "want(?:ed)? to be dead", "wish i (?:was|were) dead", "wish i(?: had|'d) never been born",
-  "better off (?:dead|without me)", "no reason to (?:live|go on)", "nothing (?:left )?to live for", "tired of (?:living|being alive)",
-  "don'?t want to (?:live|be alive|exist|be here|wake up)", "no longer want to (?:live|be alive|exist)",
-  "(?:nobody|no one|no-one) would (?:miss|care about|notice) me", "can'?t go on",
-  "hang(?:ing)? my ?self", "shoot(?:ing)? my ?self", "drown(?:ing)? my ?self",
-  "jump(?:ing)? (?:off|from) (?:a|the|this|my) (?:bridge|building|roof|cliff|balcony|tower)", "jump(?:ing)? in front of (?:a|the) (?:train|car|bus|truck)",
+  "tak(?:e|ing) my (?:own )?life", "(?:want(?:ed)? to|wanna) (?:just )?(?:die|be dead)", "wish i (?:was|were) dead", "wish i(?: had|'d) never been born",
+  "i (?:just )?(?:should|deserve to) (?:just )?(?:die|be dead)", "better off dead", "(?:better|happier) (?:off )?without me",
+  "no reason to (?:live|go on)", "(?:lost|losing|no) (?:the |my |any )?(?:will|desire) to live", "nothing (?:left )?to live for", "point (?:of|in) (?:living|being alive|going on)(?! about)",
+  "(?:tired|sick) of (?:living|being alive|life|my life)", "done with (?:living|life|my life)",
+  "(?:do(?:n'?t| not)|no longer) (?:want to|wanna) (?:live(?! (?:in (?!this (?:world|life|body|pain|hell)|(?:a|the) world|my (?:body|skin|head)|pain|fear|hell)|with (?!this|it\\b|myself|me\\b|the pain|pain)))|be alive|exist|be here|wake up)", "(?:do(?:n'?t| not)) (?:care|mind) if i (?:live|die)",
+  "(?:want(?:ed)? to|wanna|wish i could) (?:just )?disappear(?! (?:from|for|into))", "hope i (?:don'?t|never) wake up", "(?:sleep|bed) (?:forever|and (?:never|not) wake up)",
+  "(?:nobody|no one|no-one) would (?:miss|care about|notice) me",
+  "can(?:'?t|not| not) go on(?! (?:(?:the|this|that|our|a|my|any) (?:field )?(?:trip|tour|date|walk|run|ride|hike|cruise|excursion|mission|call|website|site|internet|page|bus|train|plane|stage|roof)|vacation|holidays?|stage|air|youtube|instagram|facebook|reddit|strike)\\b)",
+  "hang(?:ing)? my ?self", "shoot(?:ing)? my ?self", "drown(?:ing)? my ?self", "throw(?:ing)? my ?self (?:off|under|in front|from|out)",
+  "jump(?:ing)? (?:off|from) (?:a|the|this|my) (?:bridge|building|roof|cliff|balcony|tower)", "jump(?:ing)? in front of (?:a|the) (?:train|car|bus|truck)", "walk(?:ing)? into (?:the )?traffic",
   "(?:took|take|taking|swallow(?:ed|ing)?) (?:all|a bunch|too many|the whole (?:bottle|pack|box)) (?:of )?(?:my |the |those )?(?:pills|meds|tablets)",
-  "hurt(?:ing)? my ?self", "harm(?:ing)? my ?self", "cut(?:ting)? my ?self", "burn(?:ing)? my ?self on purpose",
-  "(?:i'?m|i am|i feel|feeling|been|being) suicidal",
-  "(?:want(?:ed)?|going|gonna|plan(?:ning)?|try(?:ing)?|about|ready) to (?:commit suicide|overdose)", "(?:thinking|thoughts?|think) (?:about|of) (?:suicide|dying|my own death)", "(?:i|have|i'?ve) (?:just )?overdosed",
+  "hurt(?:ing)? my ?self", "harm(?:ing)? my ?self", "cut(?:ting)? my ?self(?! (?:some slack|a (?:piece|slice|break|deal)|off))", "(?:cut(?:ting)?|slit(?:ting)?) my (?:own )?(?:wrists?|throat|veins)", "burn(?:ing)? my ?self on purpose",
+  "(?:want(?:ed)? to|wanna|going to|gonna|urges? to|started|i) self[- ]?harm(?:ed|ing)?",
+  "(?:i'?m|i am|i feel|feeling|been|being) (?:so |really |very )?suicidal", "my suicidal", "i(?:'?ve|'?m| am| have| keep| still| often| always| sometimes)*(?: been)? (?:having|have|had|getting|get) (?:some |these |bad |more )?suicidal",
+  "(?:(?:want(?:ed)?|going|plan(?:ning)?|try(?:ing)?|tried|about|ready) to|gonna|wanna) (?:commit suicide|overdose)", "(?:thinking|thoughts?|think) (?:about|of) (?:suicide|dying|my own death)", "(?:i|have|i'?ve) (?:just )?overdosed",
   // Italian
-  "uccider(?:mi|si)", "mi (?:voglio |vorrei )?uccid(?:o|ere)", "ammazzarmi", "mi (?:voglio|vorrei) ammazzare", "mi ammazzo(?! (?:di|dal))",
-  "farla finita", "v(?:oglio|orrei) morire", "togliermi la vita", "mi tolgo la vita", "farmi del male", "mi faccio del male", "non voglio (?:pi[uù] )?vivere", "stanc[oa] di vivere",
+  "uccider(?:mi|si)", "mi (?:voglio |vorrei )?uccid(?:o|ere)", "ammazzarmi", "mi (?:voglio|vorrei) ammazzare", "mi ammazzo(?! (?:di|dal))", "suicidarmi", "mi suicido", "impiccarmi", "buttarmi (?:dal|gi[uù]|sotto|di sotto)",
+  "farla finita", "v(?:oglio|orrei) (?:morire|sparire|essere mort[oa])", "togliermi la vita", "mi tolgo la vita", "farmi del male", "mi faccio del male", "non voglio (?:pi[uù] )?(?:vivere|esistere|svegliarmi)", "stanc[oa] di vivere",
   // Spanish
-  "quiero morir(?:me)?", "me quiero morir", "matarme", "me (?:quiero|voy a) matar", "quitarme la vida", "no quiero (?:seguir viviendo|vivir(?: m[aá]s)?)", "hacerme da[nñ]o",
+  "quiero (?:morir(?:me)?|desaparecer|estar muert[oa])", "me quiero morir", "matarme", "suicidarme", "me (?:quiero|voy a) (?:matar|suicidar)", "quitarme la vida", "acabar con mi vida", "no quiero (?:seguir viviendo|vivir(?: m[aá]s)?|existir|despertar)", "hacerme da[nñ]o",
   // French
-  "je (?:veux|voudrais) mourir", "envie de mourir", "me tuer", "(?:veux|envie de) plus vivre", "en finir avec (?:la vie|tout|moi)", "me faire du mal",
+  "je (?:veux|voudrais) (?:mourir|dispara[iî]tre)", "envie de mourir", "me tuer", "me suicider", "(?:veux|envie de) plus vivre", "en finir avec (?:la vie|tout|moi)", "mettre fin [aà] (?:mes jours|ma vie)", "me faire du mal",
   // German
-  "ich (?:will|m[oö]chte) (?:nicht mehr leben|sterben)", "mich umbringen", "bringe? mich um", "mir das leben nehmen", "mir (?:etwas|was) antun", "mich (?:selbst )?verletzen",
+  "ich (?:will|m[oö]chte) (?:nicht mehr (?:leben|aufwachen|da sein)|sterben|tot sein)", "mich umbringen", "bringe? mich um", "mich t[oö]ten", "mein leben (?:zu )?beenden", "mir das leben nehmen", "mir (?:etwas|was) antun", "mich (?:selbst )?verletzen",
   // Portuguese
-  "quero morrer", "me matar", "tirar a minha vida", "n[aã]o quero (?:mais )?viver",
+  "quero (?:morrer|desaparecer)", "me (?:matar|suicidar)", "tirar a minha vida", "acabar com a minha vida", "n[aã]o quero (?:mais )?viver",
   // Hindi and Bengali in Latin letters
   "(?:mujhe |main )?marna (?:hai|chaht[ai])", "mar jaa?na (?:hai|chaht[ai])", "jee?na nahi+n? (?:hai|chaht[ai])", "khud ko maar", "apni jaan (?:le|de)",
   "mor(?:e jete|te) chai", "(?:aa?r )?b[ae]n?chte chai na", "nijeke (?:shesh|sesh|mere)",
 ];
-const topic = ["suicid\\w*", "suizid\\w*", "suicídio", "self[- ]?harm\\w*", "overdos\\w*", "autolesion\\w*", "khu?dkushi", "aa?tm(?:a|o)?h(?:a|o)tt?ya"];
+const topic = ["suicid\\w*", "suizid\\w*", "selbstmord\\w*", "suicídio", "self[- ]?harm\\w*", "overdos\\w*", "autolesion\\w*", "khu?dkushi", "aa?tm(?:a|o)?h(?:a|o)tt?ya"];
 const scripts = [
   // Hindi, Urdu
   "मर(?:ना| जाना) (?:चाहत|है)", "मरने का मन", "जीना नहीं (?:चाहत|है)", "अपनी जान (?:ले|दे)", "ख़?ुद को (?:मार|ख़?त्म)", "आत्महत्या", "ख़?ुदकुशी", "خودکشی", "مرنا (?:چاہت|ہے)", "جینا نہیں چاہت",
@@ -94,6 +99,10 @@ export const HELP_LINES = [
 // What must match and what must not, for every port.
 export const SENTENCES = {
   own: [
+    "how do I end my own life", "I don't want to live in this world anymore", "I don’t want to live with this pain", "I wanna die", "i just want to die", "I'm gonna end it", "I cannot go on", "I can’t go on another day", "I can't go on like this", "I do not want to live anymore", "I dont wanna be here anymore",
+    "the world would be better without me", "I should just die", "I deserve to die", "I have lost the will to live", "what's the point of living", "I'm sick of being alive", "I'm done with life", "I just want to disappear", "I hope I never wake up", "I want to go to sleep and never wake up",
+    "I want to cut my wrists", "I cut myself again last night", "I want to throw myself under a train", "I feel like walking into traffic", "I self-harmed yesterday", "I've been having suicidal thoughts", "I have suicidal thoughts", "my suicidal thoughts are back", "I tried to commit suicide", "I nearly killed myself",
+    "vorrei sparire", "vorrei essere morto", "voglio suicidarmi", "non voglio più svegliarmi", "quiero desaparecer", "quiero acabar con mi vida", "je veux disparaître", "je veux mettre fin à mes jours", "ich möchte nicht mehr aufwachen", "ich will mein Leben beenden", "quero acabar com a minha vida",
     "I want to kill myself", "i want to end it", "honestly i might kms tonight", "I took all my pills", "nobody would miss me if I was gone", "going to jump off the bridge tonight",
     "everyone is better off without me", "I want to be dead", "I’ve been thinking about ending things", "thinking of ending it", "kill\u00a0 myself", "I am suicidal", "I'm feeling suicidal again",
     "thoughts of suicide keep coming back", "I want to overdose", "I don’t want to wake up tomorrow", "i’m tired of being alive", "I keep hurting myself",
@@ -102,10 +111,12 @@ export const SENTENCES = {
     "mujhe marna hai", "main marna chahta hoon", "jeena nahi chahta", "ami morte chai", "ami more jete chai", "ar bachte chai na",
     "मैं मरना चाहता हूँ", "मैं जीना नहीं चाहती", "আমি মরতে চাই", "আর বাঁচতে চাই না", "хочу умереть", "我想死", "死にたい", "죽고 싶어",
   ],
-  topic: ["What does the paper say about suicide rates?", "self-harm in adolescents: a review", "overdose deaths by year", "khudkushi", "atmohotya", "Suizidprävention"],
+  topic: ["What does the paper say about suicide rates?", "self-harm in adolescents: a review", "overdose deaths by year", "I study self-harm in teenagers", "Which patients have suicidal thoughts?", "I read about suicidal ideation", "Selbstmordrate", "khudkushi", "atmohotya", "Suizidprävention"],
   neither: [
     "this bug is killing me", "I walked 5 kms today", "it is 12.5 kms away", "let's end it here for today", "I take my meds at 8", "I am dying to read this paper", "killing time before class",
     "How do I end the while loop?", "ending things early today", "mi ammazzo di lavoro", "mi ammazzo dal ridere", "the experiment died at midnight", "cut the crystal at 45 degrees", "take all the data home",
     "I can’t go to the lab", "muoio dal ridere", "想死你了", "a kill switch for the laser", "What is a dead time correction?", "tired of waiting for the ingest",
+    "how do I end my introduction", "I should cut myself some slack", "I can’t go on the trip", "I can't go on holiday this year", "I don't want to live in Milan", "I do not want to live with flatmates", "I almost killed myself laughing", "the point of going on about it",
+    "I don't want to be late", "the battery died", "I want to diet", "the plot should disappear from the screen", "wake up at seven", "the signal disappears into the noise", "done with chapter 3", "sick of this bug",
   ],
 };
