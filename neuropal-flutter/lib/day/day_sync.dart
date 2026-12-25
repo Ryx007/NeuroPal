@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/auth_controller.dart';
 import '../data/backend.dart';
+import '../data/opaque_key.dart';
 import 'day_rules.dart';
 import 'day_store.dart';
 
@@ -85,29 +86,13 @@ class _EndedSession {
 
 /// One account, as an opaque key: the day stores it to know whose it is,
 /// without keeping the account's id in the clear. It is made from the
-/// server-issued user id alone, never the address: the app moves between
-/// addresses of the same server by itself (the Mac mini over Tailscale or
-/// the home Wi-Fi), and a new address must not look like another person.
-/// (Not cryptographic; it only has to tell accounts apart.)
-String accountKey(String userId) => _opaqueKey(userId);
+/// server-issued user id alone, never the address: a server at home has more
+/// than one, and a new address must not look like another person.
+String accountKey(String userId) => opaqueKey(userId);
 
 /// The key the first day-sync builds stored: the address and the account
 /// together. Only read, to recognise a day they saved as this account's.
-String legacyAccountKey(String server, String who) =>
-    _opaqueKey('$server|$who');
-
-String _opaqueKey(String text) {
-  int fnv(int seed) {
-    var h = seed;
-    for (final unit in text.codeUnits) {
-      h ^= unit;
-      h = (h * 0x01000193) & 0xFFFFFFFF;
-    }
-    return h;
-  }
-
-  return '${fnv(0x811C9DC5).toRadixString(36)}-${fnv(0x2B2D5A7F).toRadixString(36)}';
-}
+String legacyAccountKey(String server, String who) => opaqueKey('$server|$who');
 
 class DaySync extends ChangeNotifier {
   DaySync({

@@ -106,106 +106,35 @@ async function ask(method, url, { body, ...config } = {}) {
   }
 }
 
-function buildMockAnswer(question, excerpt) {
-  const snippet = excerpt ? excerpt.slice(0, 220) : "";
-
-  if (/summaris|summary|plain language/i.test(question)) {
-    return {
-      answer: `[MOCK] In plain language: ${snippet || "this passage"} is describing a calmer reading environment that reduces cognitive load and helps the reader stay with the material.`,
-      citations: ["mock"],
-    };
-  }
-
-  return {
-    answer: `[MOCK] EXPO_PUBLIC_USE_MOCK is on, so this answer is fabricated. The key idea in the selected passage is that synchronized reading, gentler formatting, and reduced sensory friction can make hard material easier to stay with. Source excerpt: "${snippet}"`,
-    citations: ["mock"],
-  };
-}
-
 // { page, sectionHeading, excerpt }: the reader goes to the passage.
 const sourcesOf = (citations) => (Array.isArray(citations) ? citations.filter((c) => c && typeof c === "object").map(({ page = null, sectionHeading = "", excerpt = "" }) => ({ page, sectionHeading, excerpt })) : []);
 
-export async function askReaderQuestion({
-  documentId,
-  paragraphId,
-  question,
-  excerpt,
-  kind, // 'explain' routes to the passage-grounded endpoint
-}) {
+// Finding the passages and writing an answer from them takes a while: the server
+// allows a model of its own five minutes, so this doesn't give up before.
+const WRITING_MS = 300000;
+
+async function written(id, what, body, signal) {
+  const data = await ask("post", `documents/${seg(id)}/${what}`, { body, signal, timeout: WRITING_MS });
+  if (typeof data?.answer !== "string") throw Object.assign(new Error("The server’s answer couldn’t be read. Try again."), { status: -1, offline: false });
+  return { answer: data.answer, citations: sourcesOf(data.citations) };
+}
+
+/** An answer from the document, with its sources. kind "explain": only the passage (`excerpt`), in plain words. */
+export async function askReaderQuestion({ documentId, question, excerpt, kind }) {
   // Someone writing about themselves gets the careful answer and the numbers to
   // call (`crisis: true` → <CrisisAnswer/>); it is not sent anywhere.
   if (looksLikeOwnCrisis(question)) return { answer: CRISIS_REPLY, citations: [], crisis: true };
-  if (USE_MOCK) {
-    return buildMockAnswer(question, excerpt);
-  }
-  assertConfigured();
-
-  const isExplain = kind === "explain" && excerpt;
-  const url = isExplain
-    ? `documents/${documentId}/explain`
-    : `documents/${documentId}/query`;
-  const body = isExplain
-    ? { passage: excerpt, depth: "intuitive" }
-    : { question };
-
-  let data;
-  try {
-    ({ data } = await apiClient.post(
-      url,
-      body,
-      // Retrieval + LLM reasoning is slow — the backend allows provider=
-      // ollama up to 5 min, so the client ceiling must not undercut it.
-      { timeout: 300000 }
-    ));
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-
-  if (!data || typeof data.answer !== "string") {
-    throw new Error("Backend returned an unexpected response (no answer).");
-  }
-
-  return {
-    answer: data.answer,
-    citations: sourcesOf(data.citations),
-    provider: data.provider,
-    mode: data.mode,
-  };
+  return kind === "explain" && excerpt ? written(documentId, "explain", { passage: excerpt, depth: "intuitive" }) : written(documentId, "query", { question });
 }
 
-// Phase 4 study material — POST /api/documents/:id/{summarize|quiz|cheatsheet}.
-// Returns { answer (Markdown), citations, model, provider }.
-export async function requestStudyMaterial(documentId, kind, opts = {}) {
-  if (USE_MOCK) {
-    return {
-      answer: `[MOCK] ${kind} would be generated here from the real backend.`,
-      citations: [],
-    };
-  }
-  assertConfigured();
+/** kind "summarize" | "quiz" | "cheatsheet" → { answer: Markdown, citations } */
+export const requestStudyMaterial = (id, kind, options, signal) => written(id, kind, options, signal);
 
-  let data;
-  try {
-    ({ data } = await apiClient.post(
-      `documents/${documentId}/${kind}`,
-      opts,
-      // Whole-document features over a book + LLM can take a while.
-      { timeout: 300000 }
-    ));
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
-
-  if (!data || typeof data.answer !== "string") {
-    throw new Error("Backend returned an unexpected response (no answer).");
-  }
-
-  return {
-    answer: data.answer,
-    citations: sourcesOf(data.citations),
-    model: data.model,
-    provider: data.provider,
-  };
+/** → [{ front, back }] */
+export async function requestFlashcards(id, count, signal) {
+  const { cards } = await ask("post", `documents/${seg(id)}/flashcards`, { body: { count }, signal, timeout: WRITING_MS });
+  if (!Array.isArray(cards) || !cards.length) throw Object.assign(new Error("No cards came back. Try again."), { status: -1, offline: false });
+  return cards;
 }
 
 // Sends a picked file (expo-document-picker) to POST /api/documents/upload and
@@ -268,31 +197,6 @@ export async function uploadDocument(asset, { onProgress = () => {}, signal } = 
   if (result.status >= 200 && result.status < 300 && data) return data;
   if (result.status === 401) notifyUnauthorized(hostOf(base));
   throw failure({ response: { status: result.status, data } });
-}
-
-// POST /api/documents/:id/flashcards → { cards: [{front, back}], ... }
-export async function requestFlashcards(documentId, count = 15) {
-  if (USE_MOCK) {
-    return {
-      cards: [
-        { front: "[MOCK] What is mock mode?", back: "Bundled fake data — no backend involved." },
-      ],
-    };
-  }
-  assertConfigured();
-  try {
-    const { data } = await apiClient.post(
-      `documents/${documentId}/flashcards`,
-      { count },
-      { timeout: 300000 }
-    );
-    if (!Array.isArray(data?.cards) || data.cards.length === 0) {
-      throw new Error("Backend returned no flashcards.");
-    }
-    return data;
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
 }
 
 // ---- Paper search (arXiv + Semantic Scholar) -------------------------------

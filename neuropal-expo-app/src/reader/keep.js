@@ -1,6 +1,8 @@
 // Keeping an opened document on this phone, quietly, after it is on the screen:
 // a text at once, a book chapter by chapter with the pictures and styles its
 // chapters name.
+import { AppState } from "react-native";
+
 import { bookFileRequest, getBookText, getManifest, getText } from "../services/network";
 import { filesIn } from "./bookFiles";
 import { KEEP_BYTES, readBookFile, saveBookFile, saveDocument, savedDocument } from "./offline";
@@ -9,7 +11,8 @@ import { KEEP_BYTES, readBookFile, saveBookFile, saveDocument, savedDocument } f
 const BOOK_BYTES = KEEP_BYTES / 4;
 const FILE_BYTES = 8 * 1024 * 1024;
 
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// (With the screen off Android runs no timers, and nobody is disturbed then.)
+const pause = (ms) => (AppState.currentState === "active" ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 /** what: { id, doc, stamp, text | manifest } */
 async function keep(what, signal, pinned = false) {

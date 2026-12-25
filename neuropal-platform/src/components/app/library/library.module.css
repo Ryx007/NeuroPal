@@ -186,7 +186,13 @@
   text-underline-offset: 0.2em;
 }
 
+/* Not ready yet: without colour, its words as clear as ever. */
 .dimmed {
+  filter: grayscale(1);
+}
+
+.dimmed > img,
+.dimmed > svg {
   opacity: 0.45;
 }
 

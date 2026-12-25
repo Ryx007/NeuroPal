@@ -9,6 +9,7 @@ import { USE_MOCK, apiClient, clearDocTickets, describeNetworkError } from "./ne
 import { apiHost, apiReady, clearSession, forgetSignOut, getApiStatus, getSession, hostOf, isCurrentSession401, onUnauthorized, recheckApi, saveSession, subscribeApi, wasSignedOut } from "../store/ApiLink";
 import { allHere } from "../store/reducer";
 import { hydrateUser, resetAuth, updateLogin } from "../store/slices/authSlice";
+import { forgetShared } from "../utils/shareFile";
 
 // The built-in user of a single-user server (LOCAL_MODE): there is no account.
 export const HOME_SERVER_USER = "local@neuropal.app";
@@ -150,6 +151,7 @@ export async function deleteAccount({ password }) {
   const response = await ask("auth/delete-account", { password });
   if (!response.data?.deleted) throw new Error("The server didn’t confirm it. Your account is still there.");
   await phone.forget();
+  await forgetShared().catch(() => {});
   await signedOutBy(hostOf(response.config.baseURL));
   store.dispatch(allHere());
 }

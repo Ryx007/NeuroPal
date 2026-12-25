@@ -48,7 +48,7 @@ void main() {
 
     test('LOCAL_MODE with /me not answering: still no sign-in; asked again when the server is back', () async {
       var restarting = true;
-      final reachable = {tailscaleHost};
+      final reachable = {cloudHost};
       final (backend, auth) = await setUpAuth(
         fakeBackend(
           reachableHosts: reachable,
@@ -66,7 +66,7 @@ void main() {
       restarting = false;
       reachable.clear();
       await backend.probe(); // gone for a moment...
-      reachable.add(tailscaleHost);
+      reachable.add(cloudHost);
       await backend.probe(); // ...and back
       await pumpEventQueue();
       expect(auth.user!.id, 'local');
@@ -314,7 +314,7 @@ void main() {
       final server = FakeAccountsServer();
       final sessions = SessionStore.memory({
         cloudBase: server.issue('ryx@example.com'),
-        tailscaleBase: 'mac-token',
+        homeBase: 'mac-token',
       });
       final (_, auth) = await setUpAuth(server.client(), sessions: sessions);
       expect(auth.status, AuthStatus.signedIn);
@@ -323,7 +323,7 @@ void main() {
       expect(auth.needsSignIn, isTrue);
       expect(auth.notice, isNull); // the user's own choice: nothing to explain
       expect(sessions.tokenFor(cloudBase), isNull);
-      expect(sessions.tokenFor(tailscaleBase), 'mac-token');
+      expect(sessions.tokenFor(homeBase), 'mac-token');
     });
 
     test('signing out while /me is under way stays signed out', () async {
@@ -355,7 +355,7 @@ void main() {
         email: 'ryx@example.com',
         password: 'correct horse',
       );
-      expect(failure!.message, startsWith('Can’t reach the NeuroPal backend'));
+      expect(failure!.message, startsWith('Can’t reach api.ryx007.work'));
     });
   });
 }

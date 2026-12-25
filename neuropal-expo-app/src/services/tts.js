@@ -78,8 +78,9 @@ function weightOf(word) {
 export class ReadAloud {
   /**
    * onWord(i)            the word being spoken
-   * onState(state, why)  "idle" | "playing" | "paused" | "ended" | "error"
-   * onEnd("end"|"limit") the last word was spoken, or the one before the limit
+   * onState(state, why)  "idle" | "playing" | "paused" | "error"
+   * onEnd("end"|"limit") the last word was spoken, or the one before the limit; it
+   *                      counts as playing until the owner goes on, pauses or stops
    */
   constructor({ onWord, onState, onEnd }) {
     this.tell = { onWord, onState, onEnd };
@@ -105,9 +106,10 @@ export class ReadAloud {
     this.limit = i === null ? null : Math.max(i, end);
   }
 
+  /** Other words; play() starts them. */
   setStream(stream) {
     if (stream === this.stream) return;
-    this.stop();
+    this.halt();
     this.stream = stream;
     this.total = stream ? stream.speech.length : 0;
     this.word = 0;
@@ -199,9 +201,8 @@ export class ReadAloud {
       if (turn !== this.turn) return;
     }
     if (this.sent.length) return;
-    const why = this.next < this.total ? "limit" : "end";
-    this.set(why === "end" ? "ended" : "paused");
-    this.tell.onEnd(why);
+    this.halt();
+    this.tell.onEnd(this.next < this.total ? "limit" : "end");
   }
 
   pieceFrom(first) {

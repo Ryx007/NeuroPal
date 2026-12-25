@@ -19,7 +19,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException, TlsException;
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -351,7 +350,7 @@ class Backend extends ChangeNotifier {
       return res;
     } on Object catch (e) {
       // No answer at all: find out whether the server is there.
-      if (base == this.server) unawaited(probe());
+      if (base == server) unawaited(probe());
       throw _unreachable(base, e, limit);
     }
   }

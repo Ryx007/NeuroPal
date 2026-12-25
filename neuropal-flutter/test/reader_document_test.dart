@@ -2,14 +2,19 @@
 // index that karaoke, tap-to-seek and the saved resume point share.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:neuropal/data/models.dart';
+import 'package:neuropal/reader/core/reader_text.dart';
 import 'package:neuropal/reader/math_text.dart';
 import 'package:neuropal/reader/reader_document.dart';
+
+ReaderDocument _doc(
+  String text, {
+  List<({String title, int? paragraph, int? page})> toc = const [],
+}) => ReaderDocument.fromText(TextSource(text: text, toc: toc));
 
 void main() {
   group('paragraphs and words', () {
     test('splits on blank lines and collapses whitespace', () {
-      final doc = ReaderDocument.fromText(
+      final doc = _doc(
         'First  line\nstill first.\n\n\n Second para \n\n',
       );
       expect(doc.paragraphs.length, 2);
@@ -20,7 +25,7 @@ void main() {
     });
 
     test('speech gets a pause after paragraphs without punctuation', () {
-      final doc = ReaderDocument.fromText('Introduction\n\nThe text ends.');
+      final doc = _doc('Introduction\n\nThe text ends.');
       expect(doc.speechWords.first, 'Introduction.');
       expect(doc.speechWords.last, 'ends.'); // already punctuated
       // Display is unchanged.
@@ -29,14 +34,14 @@ void main() {
 
     test('long paragraphs split at 180 words without losing words', () {
       final words = List.generate(400, (i) => 'w$i').join(' ');
-      final doc = ReaderDocument.fromText(words);
+      final doc = _doc(words);
       expect(doc.paragraphs.length, 3); // 180 + 180 + 40
       expect(doc.wordCount, 400);
       expect(doc.paragraphs.map((p) => p.origin).toSet(), {0});
     });
 
     test('paragraphIndexForWord finds the right paragraph', () {
-      final doc = ReaderDocument.fromText('a b c\n\nd e\n\nf');
+      final doc = _doc('a b c\n\nd e\n\nf');
       expect(doc.paragraphIndexForWord(0), 0);
       expect(doc.paragraphIndexForWord(2), 0);
       expect(doc.paragraphIndexForWord(3), 1);
@@ -47,7 +52,7 @@ void main() {
 
   group('equations', () {
     test(r'inline $…$ is ONE token, shown prettified, spoken "equation"', () {
-      final doc = ReaderDocument.fromText(
+      final doc = _doc(
         r'Energy adds up, $\omega_s + \omega_i = \omega_p$, always.',
       );
       final tokens = doc.paragraphs.single.tokens;
@@ -62,12 +67,12 @@ void main() {
     });
 
     test(r'a $$…$$ paragraph is one equation card', () {
-      final doc = ReaderDocument.fromText(
+      final doc = _doc(
         r'Before.' '\n\n' r'$$R_{\mathrm{meas}} = \frac{R}{1 + R\,\tau_d}$$' '\n\nAfter.',
       );
       expect(doc.paragraphs.length, 3);
       final eq = doc.paragraphs[1];
-      expect(eq.kind, ParagraphKind.equation);
+      expect(eq.kind, ReaderParagraphKind.equation);
       expect(eq.tokens.single.display, 'Rₘₑₐₛ = R/(1 + R τ_d)');
       expect(doc.speechWords, ['Before.', 'equation.', 'After.']);
     });
@@ -75,7 +80,7 @@ void main() {
     test('a long paragraph never splits inside an equation', () {
       final prose = List.generate(178, (i) => 'w$i').join(' ');
       final text = '$prose \$a + b + c\$ tail words here';
-      final doc = ReaderDocument.fromText(text);
+      final doc = _doc(text);
       final mathTokens = doc.paragraphs
           .expand((p) => p.tokens)
           .where((t) => t.isMath)
@@ -88,7 +93,7 @@ void main() {
     });
 
     test('punctuation written against math stays attached on screen', () {
-      final doc = ReaderDocument.fromText(
+      final doc = _doc(
         r'never exceed $1/\tau_d$, however (see $x$).',
       );
       final p = doc.paragraphs.single;
@@ -116,12 +121,12 @@ void main() {
     });
   });
 
-  test('big books tokenize on a background isolate', () async {
+  test('big books', () {
     final text = List.generate(2000, (i) => 'Paragraph $i has a few words.')
         .join('\n\n');
-    final doc = await readerDocumentInBackground(text, const [
-      TocEntry(title: 'Start', startParagraph: 0),
-      TocEntry(title: 'Middle', startParagraph: 1000),
+    final doc = _doc(text, toc: const [
+      (title: 'Start', paragraph: 0, page: null),
+      (title: 'Middle', paragraph: 1000, page: null),
     ]);
     expect(doc.paragraphs.length, 2000);
     expect(doc.wordCount, 12000);
@@ -130,11 +135,11 @@ void main() {
 
   group('chapters from the backend TOC', () {
     test('maps TOC paragraphs to word indexes', () {
-      final doc = ReaderDocument.fromText(
+      final doc = _doc(
         'One\n\nalpha beta\n\nTwo\n\ngamma',
         toc: const [
-          TocEntry(title: 'One', startParagraph: 0),
-          TocEntry(title: 'Two', startParagraph: 2),
+          (title: 'One', paragraph: 0, page: null),
+          (title: 'Two', paragraph: 2, page: null),
         ],
       );
       expect(doc.chapters.map((c) => c.wordIndex), [0, 3]);
@@ -143,9 +148,9 @@ void main() {
     });
 
     test('fewer than two usable anchors means no chapters', () {
-      final doc = ReaderDocument.fromText(
+      final doc = _doc(
         'a\n\nb',
-        toc: const [TocEntry(title: 'Only', startParagraph: 0)],
+        toc: const [(title: 'Only', paragraph: 0, page: null)],
       );
       expect(doc.chapters, isEmpty);
     });

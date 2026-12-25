@@ -128,6 +128,7 @@ class AuthController extends ChangeNotifier {
   AuthUser? _user;
   bool _confirmed = false;
   late String _server;
+  int _session = 0;
   Timer? _later;
   int _failures = 0;
   String? _notice;
@@ -149,6 +150,10 @@ class AuthController extends ChangeNotifier {
 
   /// The base address [status] is about.
   String get server => _server;
+
+  /// Another number for every session: signed in, signed out, or another
+  /// server. What the last one showed must go.
+  int get session => _session;
 
   /// Why the sign-in screen is showing, when there is more to say than
   /// "sign in" (e.g. the session ended).
@@ -173,6 +178,7 @@ class AuthController extends ChangeNotifier {
   /// [server] is the one in use now: what this phone knows about it.
   void _adopt(String server, {bool first = false}) {
     final waiting = !first && _status == AuthStatus.signedOut;
+    _session += 1;
     _server = server;
     _config = null;
     _confirmed = false;
@@ -381,6 +387,7 @@ class AuthController extends ChangeNotifier {
   }
 
   void _setStatus(AuthStatus status) {
+    if (needsSignIn != (status == AuthStatus.signedOut)) _session += 1;
     _status = status;
     if (status != AuthStatus.signedOut) _notice = null;
     _remember();

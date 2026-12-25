@@ -157,6 +157,9 @@ class PlaceState {
   PlaceState backDone() => _with(back: (to: null), settled: 3);
   PlaceState backTo(int position) => _with(back: (to: position));
 
+  /// This phone's place never reached the server the last time.
+  PlaceState stillUnsent() => _with(unsent: true);
+
   /// What the server should be told, or null when there is nothing: never a
   /// place nobody knows, never one that only was loaded.
   PlaceBody? toSend() {

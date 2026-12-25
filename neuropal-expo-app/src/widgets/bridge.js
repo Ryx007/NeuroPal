@@ -21,7 +21,10 @@ export function createWidgetBridge({ store, getPalette }) {
   let lastKey = ""; // last snapshot written (minus updatedAt)
 
   async function flush({ forceRefresh = false } = {}) {
-    const { home, look } = store.getState();
+    const { home: all, look, onboarding, opening } = store.getState();
+    if (opening) return; // someone else's things are being read
+    // The anchors a new phone starts with are examples until the first steps are done.
+    const home = onboarding.completed ? all : { ...all, anchors: [] };
     const now = new Date();
     const state = home.nervousState;
     let stateAt = null;
@@ -61,6 +64,7 @@ export function createWidgetBridge({ store, getPalette }) {
   // the history, each at the time it was tapped. The newest becomes the state,
   // unless the app has a newer check-in of its own.
   async function consumeCheckins() {
+    if (store.getState().opening) return; // they wait for the next time
     const taps = [...(await takeCheckins())].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const latest = taps.at(-1);
     if (!latest) return;

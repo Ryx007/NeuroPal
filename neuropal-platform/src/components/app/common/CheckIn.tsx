@@ -11,26 +11,28 @@ import { CheckInSlider } from "./CheckInSlider";
 import { LeafIcon } from "./icons";
 import styles from "./checkin.module.css";
 
+/** A word was pressed. Kept out here: Home may lay itself out anew and start this over. */
+const refocus = { wanted: false };
+
 export function CheckIn({ day, now }: { day: DayData; now: Date }) {
   const id = useId();
   const [changing, setChanging] = useState(false);
   const change = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
   const state = currentState(day, now);
   const folded = state !== null && !changing;
   const at = new Date(lastCheckin(day)?.at ?? now);
 
   // What was pressed goes away when this folds: the focus moves on to Change.
   useEffect(() => {
-    if (!folded || !refocus.current) return;
-    refocus.current = false;
+    if (!folded || !refocus.wanted) return;
+    refocus.wanted = false;
     change.current?.focus();
   }, [folded]);
 
   const commit = (s: NervousState, level: number, byKeys: boolean) => {
     // Stepping with the keys isn't over yet: it folds when the focus leaves.
     setChanging(byKeys);
-    refocus.current = !byKeys;
+    refocus.wanted = !byKeys;
     recordCheckin(s, level);
     announce(`Checked in: ${STATE_INFO[s].word}.`);
   };

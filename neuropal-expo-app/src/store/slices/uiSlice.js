@@ -15,8 +15,10 @@ const initialState = {
   // P1 — how TTS handles equations: 'off' (skip silently), 'placeholder'
   // (say "equation"), 'aloud' (rule-based LaTeX→speech).
   speakEquations: "placeholder",
-  // System TTS voice identifier (from Speech.getAvailableVoicesAsync).
-  // null = platform default. Distinct from `voice` (the tone/pitch preset).
+  // The phone's voices chosen for reading: language → voice identifier, like
+  // { en: "…", it: "…" }. A language that isn't here has the phone's own voice.
+  voices: {},
+  // Up to version 4: one voice for every language. VoicePicker puts it under its own.
   voiceId: null,
   // "Reduce motion" (Settings), for either skin. On,
   // every motion level becomes Still, exactly like the phone's own
@@ -58,8 +60,12 @@ const uiSlice = createSlice({
     setVoice(state, action) {
       state.voice = action.payload;
     },
-    setVoiceId(state, action) {
-      state.voiceId = action.payload;
+    // { lang, id }; no id: that language has the phone's own voice again.
+    pickVoice(state, action) {
+      const { lang, id } = action.payload;
+      if (id) state.voices[lang] = id;
+      else delete state.voices[lang];
+      if (id === state.voiceId) state.voiceId = null;
     },
     setSpeakEquations(state, action) {
       state.speakEquations = action.payload;
@@ -72,6 +78,7 @@ const uiSlice = createSlice({
 
 export const {
   hydrateUi,
+  pickVoice,
   setAccent,
   setFontSize,
   setLineSpacing,
@@ -81,7 +88,6 @@ export const {
   setReduceMotion,
   setTheme,
   setVoice,
-  setVoiceId,
   setSpeakEquations,
   setWpm,
 } = uiSlice.actions;

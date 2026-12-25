@@ -10,7 +10,7 @@ import { closeUp, colorOn, pathOf, tilesOf } from "../../utils/ink";
 // allows. Only the tiles near the window exist, and a new stroke redraws only
 // the tile it is in.
 
-export const TILE = 800;
+export const TILE = 400;
 const ROUND = { strokeLinecap: "round", strokeLinejoin: "round", fill: "none" };
 
 const Tile = memo(

@@ -1,6 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Children, forwardRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useLayout } from "../theme/layout";
 import { usePalette } from "../theme/ThemeProvider";
@@ -367,6 +367,7 @@ export function Choices({ label, value, options, onChange, hideLabel = false, st
 /** On or off: the whole row switches. */
 export function Toggle({ title, note, value, onChange }) {
   const palette = usePalette();
+  const round = (r) => (palette.skin === "signal" ? Math.min(r, palette.shape.radiusControl) : r);
   return (
     <Pressable
       onPress={() => onChange(!value)}
@@ -382,16 +383,21 @@ export function Toggle({ title, note, value, onChange }) {
         <Text style={{ color: palette.onSurface, fontFamily: palette.fonts.bodyMedium, fontSize: 16, lineHeight: 22 }}>{title}</Text>
         {note ? <T as="note">{note}</T> : null}
       </View>
-      {/* The row is the control; the switch only shows its state. */}
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" aria-hidden>
-        <Switch
-          value={value}
-          tabIndex={-1}
-          trackColor={{ false: withAlpha(palette.outline, 0.5), true: palette.selectedLine }}
-          thumbColor={value ? palette.surfaceLowest : palette.dark ? palette.onSurface : palette.surfaceLowest}
-          activeThumbColor={palette.surfaceLowest}
-          ios_backgroundColor={withAlpha(palette.outline, 0.4)}
-        />
+      {/* The row is the control; this only shows its state. */}
+      <View
+        pointerEvents="none"
+        style={{
+          width: 50,
+          height: 30,
+          padding: 4,
+          alignItems: value ? "flex-end" : "flex-start",
+          borderRadius: round(15),
+          borderWidth: 2,
+          borderColor: value ? palette.selectedLine : palette.control,
+          backgroundColor: value ? palette.selectedLine : "transparent",
+        }}
+      >
+        <View style={{ width: 18, height: 18, borderRadius: round(9), backgroundColor: value ? palette.surface : palette.control }} />
       </View>
     </Pressable>
   );

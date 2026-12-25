@@ -14,11 +14,11 @@ import 'package:neuropal/data/settings_controller.dart';
 import 'package:neuropal/library/document_picker.dart';
 import 'package:neuropal/reader/speech_engine.dart';
 
-/// The default backend addresses, as hosts and base URLs.
+/// The server a build starts with, and one at home that a person typed.
 const cloudHost = 'api.ryx007.work';
 const cloudBase = 'https://api.ryx007.work';
-const tailscaleHost = 'ryx-mac-mini.tail73ed8.ts.net';
-const tailscaleBase = 'http://ryx-mac-mini.tail73ed8.ts.net:4000';
+const homeHost = 'mac-mini.local';
+const homeBase = 'http://mac-mini.local:4000';
 
 /// A speech engine the test drives by hand: it records what it was asked
 /// to say, and the test fires the engine's events (start, ranges, done).
@@ -84,7 +84,7 @@ final Map<String, Handler> localModeAuth = {
 /// and refuses connections to every other host. [requests] (if given)
 /// records every request that reached a host.
 http.Client fakeBackend({
-  Set<String> reachableHosts = const {tailscaleHost},
+  Set<String> reachableHosts = const {cloudHost},
   Map<String, Handler> routes = const {},
   Duration delay = Duration.zero,
   List<http.Request>? requests,
@@ -604,7 +604,7 @@ class FakeUploadServer {
   /// Completes when the server has paused (pauseAfter reached).
   Completer<void> paused = Completer<void>();
 
-  http.Client client({Set<String> reachableHosts = const {tailscaleHost}}) {
+  http.Client client({Set<String> reachableHosts = const {homeHost}}) {
     return MockClient.streaming((request, body) async {
       if (!reachableHosts.contains(request.url.host)) {
         throw http.ClientException('Connection refused', request.url);

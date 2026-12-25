@@ -22,7 +22,8 @@ const PAIRS = [
   ["selectedInk", "selected", 4.5],
   ["control", "surface", 3],
   ["control", "surfaceContainer", 3],
-  ["selectedLine", "surface", 3],
+  ["selectedLine", "surface", 3], // also the switch's knob on its track
+  ["selectedLine", "surfaceContainer", 3],
 ];
 
 test("every text and every control can be made out in every look", () => {

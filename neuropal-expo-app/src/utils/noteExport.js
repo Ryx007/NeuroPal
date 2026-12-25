@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 
 import { boxWidth, colorOn, strokePath } from "./ink";
+import { download, shareFile, shareText } from "./shareFile";
 
 // A note as a file to share. The page is drawn anew from its strokes and text as
 // an SVG, on white paper whatever the app looks like; on a phone the picture is
@@ -76,36 +77,9 @@ export function noteMarkdown({ blocks, strokes }) {
     .join("\n\n");
 }
 
-const fileName = (title, ext) => `${title.replace(/[^\p{L}\p{N}._-]+/gu, "-").slice(0, 60) || "note"}.${ext}`;
+export const shareAsSvg = (note) => shareText(noteSvg(note), { title: note.title, ext: "svg", mimeType: "image/svg+xml" });
 
-function download(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
-
-async function shareFile(uri, mimeType, title) {
-  const Sharing = require("expo-sharing");
-  await Sharing.shareAsync(uri, { mimeType, dialogTitle: title });
-}
-
-async function shareText(text, mimeType, title, ext) {
-  if (Platform.OS === "web") {
-    download(new Blob([text], { type: `${mimeType};charset=utf-8` }), fileName(title, ext));
-    return;
-  }
-  const FileSystem = require("expo-file-system/legacy");
-  const path = `${FileSystem.cacheDirectory}${fileName(title, ext)}`;
-  await FileSystem.writeAsStringAsync(path, text);
-  await shareFile(path, mimeType, title);
-}
-
-export const shareAsSvg = (note) => shareText(noteSvg(note), "image/svg+xml", note.title, "svg");
-
-export const shareAsMarkdown = (note) => shareText(`# ${note.title}\n\n${noteMarkdown(note)}\n`, "text/markdown", note.title, "md");
+export const shareAsMarkdown = (note) => shareText(`# ${note.title}\n\n${noteMarkdown(note)}\n`, { title: note.title, ext: "md", mimeType: "text/markdown" });
 
 export async function shareAsPdf(note) {
   const Print = require("expo-print");
@@ -115,13 +89,13 @@ export async function shareAsPdf(note) {
     return;
   }
   const { uri } = await Print.printToFileAsync({ html });
-  await shareFile(uri, "application/pdf", note.title);
+  await shareFile(uri, { title: note.title, mimeType: "application/pdf" });
 }
 
 export async function shareAsPicture(note) {
   if (Platform.OS !== "web") {
     const { captureRef } = require("react-native-view-shot");
-    await shareFile(await captureRef(note.view, { format: "png", quality: 1 }), "image/png", note.title);
+    await shareFile(await captureRef(note.view, { format: "png", quality: 1 }), { title: note.title, mimeType: "image/png" });
     return;
   }
   const url = URL.createObjectURL(new Blob([noteSvg(note)], { type: "image/svg+xml" }));
@@ -133,8 +107,7 @@ export async function shareAsPicture(note) {
     canvas.width = picture.width * 2;
     canvas.height = picture.height * 2;
     canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("too big"))), "image/png"));
-    download(blob, fileName(note.title, "png"));
+    download(await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("too big"))), "image/png")), note.title, "png");
   } finally {
     URL.revokeObjectURL(url);
   }

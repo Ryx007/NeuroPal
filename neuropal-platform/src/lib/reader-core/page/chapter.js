@@ -81,6 +81,8 @@ function parseBook(xhtml) {
   return doc;
 }
 
+const KNOWN_NAMESPACE = /^http:\/\/www\.w3\.org\/(?:2000\/svg|1998\/Math\/MathML|1999\/xhtml)$/;
+
 // (names compared in lower case: <META> read as XML is no <meta>, and then
 // written out as HTML it is)
 const GONE = /^(?:script|base|meta|iframe|frame|frameset|object|embed|applet|portal|noscript)$/i;
@@ -98,18 +100,28 @@ function cleanBook(xhtml) {
   const html = document.implementation.createHTMLDocument("");
   html.replaceChild(html.importNode(parsed.documentElement, true), html.documentElement);
   const gone = [];
+  const prefixed = [];
   const walker = html.createTreeWalker(html.documentElement, NodeFilter.SHOW_ELEMENT);
   for (let el = walker.currentNode; el; el = walker.nextNode()) {
     if (GONE.test(el.localName) || (/^link$/i.test(el.localName) && !/(?:^|\s)stylesheet(?:\s|$)/i.test(el.getAttribute("rel") || ""))) {
       gone.push(el);
       continue;
     }
+    if (el.prefix && KNOWN_NAMESPACE.test(el.namespaceURI)) prefixed.push(el);
     for (const name of el.getAttributeNames()) {
       if (/^on/i.test(name) || /^(?:srcdoc|ping|autofocus|autoplay|contenteditable|nonce|target)$/i.test(name) || /^data-np-/i.test(name)) el.removeAttribute(name);
       else if (ADDRESS.test(name) && ACTS.test(el.getAttribute(name) || "")) el.removeAttribute(name);
     }
   }
   for (const el of gone) el.remove();
+  // <svg:svg> and <m:math>: Chrome and WebKit would write the prefix out, and as
+  // HTML that is an unknown element with the drawing's text in it.
+  for (const el of prefixed) {
+    const plain = html.createElementNS(el.namespaceURI, el.localName);
+    for (const a of [...el.attributes]) plain.setAttributeNS(a.namespaceURI, a.name, a.value);
+    plain.append(...el.childNodes);
+    el.replaceWith(plain);
+  }
   return html.documentElement.outerHTML;
 }
 

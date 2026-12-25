@@ -18,7 +18,7 @@ import Toast from "../components/toast";
 import {
   deleteDocument,
   describeNetworkError,
-  reingestDocumentApi,
+  reingestDocument,
   renameDocument,
   uploadDocument,
   USE_MOCK,
@@ -455,7 +455,7 @@ export function LibraryScreen() {
                 onLongPress={() => setActionDoc(document)}
                 onRetry={async () => {
                   try {
-                    await reingestDocumentApi(document.id);
+                    await reingestDocument(document.id);
                     Toast.show({ type: "info", text1: "Reingest started", text2: document.title });
                     refresh();
                   } catch (error) {
@@ -632,7 +632,7 @@ function DocActionsSheet({ document, onClose, onChanged, onEdit }) {
     if (busy) return;
     setBusy(true);
     try {
-      await reingestDocumentApi(document.id, forceMath);
+      await reingestDocument(document.id, forceMath);
       Toast.show({
         type: "info",
         text1: forceMath ? "Nougat reingest started" : "Reingest started",

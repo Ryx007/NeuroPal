@@ -12,7 +12,7 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Toast from "../toast";
 
-import { fetchRawDocumentApi, saveRawDocumentApi } from "../../services/network";
+import { getSource, saveSource } from "../../services/network";
 import { usePalette } from "../../theme/ThemeProvider";
 import { withAlpha } from "../primitives";
 
@@ -33,7 +33,7 @@ export function MarkdownEditorModal({ document, onClose, onSaved }) {
     setError(null);
     setSaving(false);
     let stale = false;
-    fetchRawDocumentApi(document.id)
+    getSource(document.id)
       .then((data) => {
         if (stale) return;
         setText(data.text);
@@ -54,7 +54,7 @@ export function MarkdownEditorModal({ document, onClose, onSaved }) {
     if (!dirty || saving) return;
     setSaving(true);
     try {
-      await saveRawDocumentApi(document.id, text);
+      await saveSource(document.id, text);
       Toast.show({
         type: "success",
         text1: "Saved",

@@ -11,7 +11,10 @@ const { rootReducer } = await import("../src/store/reducer.js");
 const F = await import("../src/store/slices/focusSlice.js");
 const { startFocusClock } = await import("../src/services/focusClock.js");
 const { createWidgetBridge } = await import("../src/widgets/bridge.js");
-const { recordCheckin } = await import("../src/widgets/storage.js");
+const { readSnapshot, recordCheckin } = await import("../src/widgets/storage.js");
+const { completeOnboarding } = await import("../src/store/slices/onboardingSlice.js");
+const { allHere, startOver } = await import("../src/store/reducer.js");
+const { resolveClassicPalette } = await import("../src/theme/tokens/index.js");
 
 const newStore = () => configureStore({ reducer: rootReducer, middleware: (g) => g({ immutableCheck: false, serializableCheck: false }) });
 const MIN = 60000;
@@ -64,4 +67,26 @@ test("every check-in tapped on the widget joins the history at its own time", as
   assert.deepEqual(checkins.map((c) => [c.state, c.at.slice(11, 16)]), [["green", "08:00"], ["yellow", "12:00"], ["green", "17:00"]]);
   assert.equal(nervousState, "green");
   assert.equal(await AsyncStorage.getItem("neuropal-widget-checkins"), null);
+});
+
+test("the widget: no example anchors before the first steps, nothing while someone else's things are read", async () => {
+  kv.clear();
+  const store = newStore();
+  const bridge = createWidgetBridge({ store, getPalette: () => resolveClassicPalette({ theme: "dark", accent: "ruby" }) });
+  await bridge.queueFlush();
+  assert.deepEqual((await readSnapshot()).anchorsToday, []);
+  store.dispatch(completeOnboarding());
+  await bridge.queueFlush();
+  const mine = await readSnapshot();
+  assert.ok(mine.anchorsToday.length);
+
+  store.dispatch(startOver());
+  await recordCheckin("green", "2026-12-23T08:00:00.000Z");
+  await bridge.queueFlush();
+  await bridge.consumeCheckins();
+  assert.deepEqual(await readSnapshot(), mine, "it keeps what it shows");
+  assert.deepEqual(store.getState().home.checkins, []);
+  store.dispatch(allHere());
+  await bridge.consumeCheckins();
+  assert.equal(store.getState().home.checkins.length, 1, "the tap was only waiting");
 });

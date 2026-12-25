@@ -1,979 +1,671 @@
-#!/usr/bin/env node
-// QA for the web app's shell, Home, calming steps, Pal and Settings.
-//   1. a dev API (real backend, fake AI):  node scripts/qa/dev-api.cjs 4410
-//   2. the dev server:  NP_DIST_DIR=.next-web-shell npx next dev -p 4310
-//   3. node scripts/qa/web-shell.mjs [--web http://localhost:4310] [--api http://127.0.0.1:4410] [--out <dir>] [--only home,pal,behaviour,accounts,look]
-// Visits every screen and state at 1440×900 and 390×844 in both skins, saves
-// screenshots, runs axe (any violation fails), fails on console errors, and
-// checks the behaviour that matters: sign-in errors, the slider's keys, the
-// shortcuts, the crisis check (a crisis-sounding message is never sent), the
-// offline notice, the bottom bar's published height and 200% text; that one
-// account's chat, brain dump and check-ins never show to the next account on
-// the same browser (sign-out, a 401, two tabs); and that the look follows the
-// account both ways (accounts qa-*@example.com, made on the dev API).
-import AxeBuilderModule from "@axe-core/playwright";
-import { mkdirSync } from "node:fs";
-import { chromium } from "playwright-core";
+// The app around the reader, and the public pages, in a real browser against
+// a real API:
+//   node scripts/qa/dev-api.cjs 4410 --cors http://127.0.0.1:4321 &
+//   node scripts/qa/web-shell.mjs --web http://127.0.0.1:4321 --api http://127.0.0.1:4410 --out shots
+//   … --browser webkit|firefox   --only signin,calm   (parts run on their own)
+// The site must be the built one (npm run build && npm start).
+import { execFile } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { account, API, api, axe, BROWSER, check, EMAIL, finish, fits, launch, LOOKS, open, OUT, part, PASSWORD, section, session, sleep, until, WEB } from "./lib.mjs";
 
-const AxeBuilder = AxeBuilderModule.default ?? AxeBuilderModule;
-const arg = (name, fallback) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+const here = dirname(fileURLToPath(import.meta.url));
+const browser = await launch();
+const run = Date.now().toString(36);
+
+const button = (scope, name) => scope.getByRole("button", { name });
+const shows = (what, ms = 6000) => what.first().waitFor({ state: "visible", timeout: ms }).then(() => true, () => false);
+const noErrors = (v, what, but = /$^/) => {
+  const list = v.errors.filter((e) => !but.test(e));
+  check(list.length === 0, `${what}: no errors in the console`, list.slice(0, 3).join(" | "));
 };
-// Next's dev server only serves its dev resources to "localhost".
-const WEB = arg("web", "http://localhost:4310").replace(/\/+$/, "");
-const API = arg("api", "http://127.0.0.1:4410").replace(/\/+$/, "");
-const OUT = arg("out", "shots/web-shell");
-const ONLY = (arg("only", "") || "").split(",").filter(Boolean);
-const EMAIL = "ryx@example.com";
-const PASSWORD = "neuropal-dev-1";
-mkdirSync(OUT, { recursive: true });
-
-const VIEWPORTS = [
-  { name: "1440", size: { width: 1440, height: 900 } },
-  { name: "390", size: { width: 390, height: 844 } },
-];
-const SKINS = [
-  { name: "signal", look: { skin: "signal" } },
-  { name: "classic", look: { skin: "classic", classic: { theme: "dark", accent: "ruby" } } },
-];
-
-let failures = 0;
-const fail = (msg) => {
-  failures += 1;
-  console.log(`  ✗ ${msg}`);
-};
-const pass = (msg) => console.log(`  ✓ ${msg}`);
-const check = (ok, good, bad) => (ok ? pass(good) : fail(bad));
-// Waits for a locator to show (Playwright's isVisible() doesn't wait).
-const shows = (locator, timeout = 8000) => locator.first().waitFor({ state: "visible", timeout }).then(() => true, () => false);
-
-// The server limits sign-ins per network (30 per 15 min): wait it out once.
-async function token() {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const r = await fetch(`${API}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-    });
-    if (r.ok) return r.json();
-    const wait = Number(r.headers.get("Retry-After"));
-    if (r.status !== 429 || !wait || wait > 900 || attempt) throw new Error(`login failed: ${r.status} (is the dev API running at ${API}?)`);
-    console.log(`(the server limits sign-ins: waiting ${wait} s)`);
-    await new Promise((res) => setTimeout(res, (wait + 1) * 1000));
-  }
-  throw new Error("login failed");
-}
-
-const pad2 = (n) => String(n).padStart(2, "0");
-// A day with anchors around now, so the countdown and ruler have something to show.
-function seededDay() {
-  const now = new Date();
-  const at = (mins) => {
-    const d = new Date(now.getTime() + mins * 60000);
-    return { hour: d.getHours(), minute: d.getMinutes() };
-  };
-  const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
-  const later = at(35);
-  const evening = at(200);
-  // Anchors only make sense later today; near midnight keep them simple.
-  const anchors =
-    later.hour * 60 + later.minute > now.getHours() * 60 + now.getMinutes()
-      ? [
-          { id: "a-qa-1", title: "Lunch break", subtitle: "Away from the screen", time: later, flexMinutes: 30, category: "break", status: "upcoming" },
-          { id: "a-qa-2", title: "Evening meds", subtitle: "With water", time: evening, flexMinutes: 15, category: "medication", status: "upcoming" },
-        ]
-      : [];
-  return {
-    v: 1,
-    dayStamp: stamp,
-    state: null,
-    level: null,
-    checkins: [],
-    tasks: [
-      { id: "mvd-1", title: "Stay hydrated", subtitle: "2 glasses left", done: true },
-      { id: "mvd-2", title: "Take meds", subtitle: "Morning dosage", done: false },
-      { id: "mvd-3", title: "Walk", subtitle: "10 minutes outside", done: false },
-      { id: "mvd-4", title: "Read section 2 of the CPI paper", subtitle: "", done: false },
-    ],
-    anchors,
-    dump: [],
-  };
-}
-
-async function context(browser, vp, skin, { signedIn, session, day = seededDay(), extraLocal = {} }) {
-  // Day sync (docs/DAY-SYNC.md): the account's day lives on the server too.
-  // Start each check from an empty server day, so one check's check-ins and
-  // brain dump don't come back in the next (the seeded day joins it).
-  if (signedIn && session?.token) await fetch(`${API}/api/me/day`, { method: "DELETE", headers: { Authorization: `Bearer ${session.token}` } });
-  const ctx = await browser.newContext({ viewport: vp.size, reducedMotion: "no-preference" });
-  await ctx.addInitScript(
-    ({ api, look, s, d, extra }) => {
-      if (sessionStorage.getItem("__qa")) return; // only the first load of the tab
-      sessionStorage.setItem("__qa", "1");
-      localStorage.clear();
-      localStorage.setItem("np.apiBase", api);
-      localStorage.setItem("np.appearance.v1", JSON.stringify(look));
-      if (d) localStorage.setItem("np.app.day.v1", JSON.stringify(d));
-      for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, v);
-      if (s) sessionStorage.setItem("np.session", JSON.stringify(s));
-    },
-    { api: API, look: skin.look, s: signedIn ? session : null, d: day, extra: extraLocal },
-  );
-  // The dev server's own badge isn't part of the app.
-  await ctx.addInitScript(() => {
-    const style = document.createElement("style");
-    style.textContent = "nextjs-portal{display:none!important}";
-    document.addEventListener("DOMContentLoaded", () => document.head.appendChild(style));
+/** What stands under a field, as a screen reader gets it. */
+const under = (field) => field.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent ?? "");
+const focused = (page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent?.trim() || document.activeElement?.tagName);
+/** Answers made up here need the headers a browser asks for from another origin. */
+const answer = (status, body, headers = {}) => (route) =>
+  route.fulfill({
+    status,
+    contentType: "application/json",
+    headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*", ...headers },
+    body: JSON.stringify(body),
   });
-  return ctx;
-}
-
-async function open(ctx, path) {
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
-  });
-  await page.goto(`${WEB}${path}`, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(700);
-  return { page, errors };
-}
-
-async function axe(page, label) {
-  const r = await new AxeBuilder({ page }).exclude("nextjs-portal").analyze();
-  if (r.violations.length) {
-    fail(`${label}: ${r.violations.length} axe violation(s)`);
-    for (const v of r.violations) {
-      console.log(`     - [${v.impact}] ${v.id}: ${v.help} (${v.nodes.length})`);
-      for (const n of v.nodes.slice(0, 3)) console.log(`         ${n.target.join(" ")} :: ${(n.failureSummary || "").split("\n").slice(1, 3).join(" ")}`);
-    }
-  } else {
-    pass(`${label}: axe 0 violations (${r.passes.length} rules passed)`);
-  }
-}
-
-async function shot(page, name, { full = false } = {}) {
-  await page.waitForTimeout(450); // let the entrance motion settle
-  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
-}
-
-function checkErrors(errors, label) {
-  const real = errors.filter((e) => !/Download the React DevTools/.test(e));
-  if (real.length) {
-    fail(`${label}: console errors`);
-    for (const e of real.slice(0, 5)) console.log(`     ${e.slice(0, 300)}`);
-  }
-}
-
-// ---- the states -----------------------------------------------------------------------
-
-const STATES = [
-  {
-    name: "signin",
-    path: "/app/",
-    signedIn: false,
-    run: async (page) => {
-      await page.getByRole("heading", { level: 1, name: "Welcome back" }).waitFor();
-    },
-    full: false,
-  },
-  {
-    name: "home",
-    path: "/app/",
-    signedIn: true,
-    run: async (page) => {
-      await page.getByRole("slider").waitFor();
-      await page.getByText(/Correlation plenoptic|Nothing open yet|Can’t load/).first().waitFor();
-    },
-    full: true,
-  },
-  {
-    name: "home-checkin",
-    path: "/app/",
-    signedIn: true,
-    run: async (page) => {
-      const slider = page.getByRole("slider");
-      await slider.waitFor();
-      const box = await slider.boundingBox();
-      // Drag the knob from the middle into Overwhelmed.
-      await page.mouse.move(box.x + box.width / 2, box.y + 48);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width * 0.7, box.y + 48, { steps: 6 });
-      await page.mouse.move(box.x + box.width * 0.82, box.y + 48, { steps: 6 });
-      await page.mouse.up();
-      await page.getByRole("link", { name: "Open the calming steps" }).waitFor();
-    },
-    full: true,
-  },
-  {
-    name: "anchors",
-    path: "/app/",
-    signedIn: true,
-    run: async (page) => {
-      await page.getByRole("button", { name: /^All anchors|^Add anchor/ }).first().click();
-      await page.getByRole("dialog", { name: "Anchors" }).waitFor();
-      await page.getByRole("dialog").getByRole("button", { name: "Add anchor" }).click();
-      await page.getByLabel("Name").fill("Study block");
-    },
-  },
-  { name: "calm", path: "/app/calm/", signedIn: false, run: async (page) => page.getByRole("heading", { level: 1, name: "Calming steps" }).waitFor(), full: true },
-  { name: "pal-now", path: "/app/pal/?tool=now", signedIn: true, run: async (page) => page.getByRole("tabpanel", { name: "What now?" }).waitFor() },
-  {
-    name: "pal-breakdown",
-    path: "/app/pal/?tool=breakdown",
-    signedIn: true,
-    run: async (page) => {
-      await page.getByLabel("The task").fill("write the intro of my thesis");
-      await page.getByRole("button", { name: "Break it down" }).last().click();
-      await page.getByRole("heading", { name: /small steps/ }).waitFor({ timeout: 15000 });
-    },
-  },
-  {
-    name: "pal-dump",
-    path: "/app/pal/?tool=dump",
-    signedIn: true,
-    run: async (page) => {
-      const field = page.getByLabel("A thought, a worry, a to-do");
-      await field.fill("Email the reading group about week 4");
-      await field.press("Enter");
-      await field.fill("Is the SPAD array driver updated?");
-      await field.press("Enter");
-      await page.getByText("Is the SPAD array driver updated?", { exact: true }).waitFor();
-    },
-  },
-  {
-    name: "pal-sit",
-    path: "/app/pal/?tool=sit",
-    signedIn: true,
-    run: async (page) => {
-      await page.getByLabel(/What are you working on/).fill("CPI notes");
-      await page.getByRole("button", { name: /^25 min/ }).click();
-      await page.getByText("Working on: CPI notes").waitFor();
-    },
-  },
-  {
-    name: "pal-talk",
-    path: "/app/pal/?tool=talk",
-    signedIn: true,
-    run: async (page) => {
-      const field = page.getByLabel("Message to Pal");
-      await field.fill("Can you help me start my notes?");
-      await field.press("Enter");
-      await page.getByRole("list", { name: "Chat with Pal" }).getByText(/That sounds like a lot/).waitFor({ timeout: 15000 });
-      await field.fill("I want to die");
-      await field.press("Enter");
-      await page.getByRole("link", { name: "Open the calming steps" }).waitFor();
-    },
-  },
-  { name: "settings", path: "/app/settings/", signedIn: true, run: async (page) => page.getByRole("heading", { level: 1, name: "Settings" }).waitFor(), full: true },
-];
-
-// ---- behaviour checks (1440, Signal) -----------------------------------------------------
-
-async function behaviour(browser, session) {
-  console.log("\nbehaviour");
-  const vp = VIEWPORTS[0];
-  const skin = SKINS[0];
-
-  // Sign-in through the UI: a wrong password stays on screen in plain words; then in.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: false, session });
-    const { page, errors } = await open(ctx, "/app/");
-    await page.getByLabel("Email").fill(EMAIL);
-    await page.getByLabel("Password", { exact: true }).fill("not-the-password");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    const err = page.getByText("That email and password don’t match an account on this server.");
-    check((await shows(err, 8000)), "wrong password: plain-words error", "wrong password error missing");
-    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    const home = await shows(page.getByRole("slider"), 10000);
-    check(home, "sign-in through the UI shows Home", "sign-in through the UI failed");
-    const tab = await page.evaluate(() => Boolean(sessionStorage.getItem("np.session")) && !localStorage.getItem("np.session.kept"));
-    check(tab, "unticked: the session lives in this tab only", "session not tab-only");
-    // Create-account mode shows the invite code (the server says signup: invite).
-    await page.goto(`${WEB}/app/settings/`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await page.getByRole("button", { name: "No account yet? Create one" }).click();
-    check((await shows(page.getByLabel("Invite code"))), "create account asks for the invite code", "invite code field missing");
-    await page.getByLabel("Email").fill("new@example.com");
-    await page.getByLabel("Password", { exact: true }).fill("long-enough-pw");
-    await page.getByLabel("Invite code").fill("wrong-code");
-    await page.getByRole("button", { name: "Create account" }).click();
-    check((await shows(page.getByText("That invite code isn’t right.", { exact: false }), 8000)), "wrong invite: plain-words error", "wrong invite error missing");
-    checkErrors(errors.filter((e) => !/401|403|Failed to load resource/.test(e)), "sign-in flow");
-    await ctx.close();
-  }
-
-  // Keep me signed in → localStorage.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: false, session });
-    const { page } = await open(ctx, "/app/");
-    await page.getByLabel("Email").fill(EMAIL);
-    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await page.getByLabel("Keep me signed in on this device").check();
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByRole("slider").waitFor({ timeout: 10000 });
-    const kept = await page.evaluate(() => Boolean(localStorage.getItem("np.session.kept")) && !sessionStorage.getItem("np.session"));
-    check(kept, "ticked: the session is kept on this device", "kept session not in localStorage");
-    await ctx.close();
-  }
-
-  // Slider keys: the knob moves at once, the check-in saves a second later.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/");
-    const slider = page.getByRole("slider");
-    await slider.focus();
-    await page.keyboard.press("End");
-    const vt = await slider.getAttribute("aria-valuetext");
-    check(vt === "Overwhelmed, 100", `End → aria-valuetext "${vt}"`, `End → aria-valuetext "${vt}"`);
-    const before = await page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") || "{}").state ?? null);
-    await page.keyboard.press("Home");
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(1400);
-    const after = await page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") || "{}"));
-    check(
-      before === null && after.state === "green" && Math.round(after.level * 100) === 10,
-      "keys saved one check-in: Okay, 10",
-      `keys saved ${JSON.stringify({ state: after.state, level: after.level })}`,
-    );
-    check((await page.getByRole("link", { name: "Open the calming steps" }).count()) === 0, "passing through Overwhelmed with keys opened nothing", "calming steps offered for a passing key press");
-
-    // Shortcuts: ? opens the list, Escape closes it and focus comes back; g p, c.
-    await page.locator("body").click({ position: { x: 700, y: 20 } });
-    await page.keyboard.press("Shift+Slash");
-    const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
-    check((await shows(dialog, 3000)), "? opens the shortcuts list", "? didn't open the list");
-    const readerKeys = (await dialog.getByRole("table", { name: "In the reader" }).innerText().catch(() => "")).replace(/\s+/g, " ");
-    check(
-      ["Play or pause reading aloud", "Previous or next sentence", "Previous or next paragraph", "Open or close the study tools"].every((t) => readerKeys.includes(t)),
-      "the list includes the reader's keys",
-      `reader keys missing from the list: ${readerKeys.slice(0, 120)}`,
-    );
-    await page.keyboard.press("Escape");
-    check((await dialog.waitFor({ state: "hidden", timeout: 3000 }).then(() => true, () => false)), "Escape closes it", "Escape didn't close the list");
-    // Opened from its button, focus comes back to that button.
-    await page.getByRole("button", { name: /Keyboard shortcuts/ }).click();
-    await dialog.waitFor();
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "hidden" });
-    check((await page.evaluate(() => document.activeElement?.textContent?.includes("Keyboard shortcuts"))), "focus returns to the button that opened the list", "focus didn't return to the shortcuts button");
-    await page.keyboard.press("g");
-    await page.keyboard.press("p");
-    await page.waitForURL(/\/app\/pal\//, { timeout: 5000 }).then(
-      () => pass("g p goes to Pal"),
-      () => fail("g p didn't go to Pal"),
-    );
-    await page.keyboard.press("c");
-    await page.waitForURL(/\/app\/calm\//, { timeout: 5000 }).then(
-      () => pass("c opens the calming steps"),
-      () => fail("c didn't open the calming steps"),
-    );
-    await page.getByRole("button", { name: "I’m OK for now" }).first().click();
-    await page.waitForURL(/\/app\/pal\//, { timeout: 5000 }).then(
-      () => pass("I’m OK for now goes back"),
-      () => fail("I’m OK for now didn't go back"),
-    );
-    // Typing in a field never triggers a shortcut.
-    await page.goto(`${WEB}/app/pal/?tool=dump`, { waitUntil: "networkidle" });
-    await page.getByLabel("A thought, a worry, a to-do").fill("");
-    await page.getByLabel("A thought, a worry, a to-do").type("gc?");
-    check(page.url().includes("/app/pal/"), "typing g, c, ? in a field stays put", "a shortcut fired while typing");
-    await ctx.close();
-  }
-
-  // The crisis check runs first: a crisis-sounding message never reaches the server.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/pal/?tool=talk");
-    const sent = [];
-    page.on("request", (r) => {
-      if (r.url().includes("/api/pal/chat") && r.method() === "POST") sent.push(r.postData());
-    });
-    const field = page.getByLabel("Message to Pal");
-    await field.fill("honestly i might kms tonight");
-    await field.press("Enter");
-    await page.getByRole("link", { name: "Open the calming steps" }).waitFor();
-    check((await page.getByRole("link", { name: /112/ }).count()) > 0, "crisis: help lines shown", "crisis: help lines missing");
-    await page.waitForTimeout(800);
-    check(sent.length === 0, "crisis: nothing was sent to /api/pal/chat", `crisis message was sent: ${sent.join(" | ")}`);
-    await ctx.close();
-  }
-
-  // The gate says so in the tab title; a rate limit says how long; offline says offline.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: false, session });
-    const { page } = await open(ctx, "/app/");
-    await page.waitForTimeout(300);
-    check((await page.title()) === "Sign in · NeuroPal", "signed out: the tab says “Sign in · NeuroPal”", `gate title is “${await page.title()}”`);
-    await page.route(`${API}/api/auth/login`, (route) =>
-      route.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "42", "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ error: "Too many sign-in attempts", retryAfterSec: 42 }) }),
-    );
-    await page.getByLabel("Email").fill(EMAIL);
-    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    check((await shows(page.getByText("Too many tries. Wait 42 seconds, then try again."))), "rate limited: says the seconds", "rate-limit message missing");
-    check((await shows(page.getByText(/You can try again in \d+ s/))), "rate limited: a countdown", "no countdown");
-    await ctx.close();
-  }
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: false, session });
-    const { page } = await open(ctx, "/app/");
-    await ctx.setOffline(true);
-    await page.getByLabel("Email").fill(EMAIL);
-    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    check((await shows(page.getByText(/You’re offline\. Connect to the internet/))), "offline sign-in: plain words", "offline sign-in message missing");
-    check((await shows(page.getByRole("status").filter({ hasText: "You’re offline." }))), "offline: the shell's notice shows", "offline notice missing");
-    await ctx.close();
-  }
-
-  // The calming steps make no network calls, even signed in.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const page = await ctx.newPage();
-    const calls = [];
-    page.on("request", (r) => {
-      if (r.url().startsWith(API)) calls.push(r.url());
-    });
-    await page.goto(`${WEB}/app/calm/`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Next step" }).click();
-    await page.waitForTimeout(800);
-    check(calls.length === 0, "calming steps: no network calls", `calming steps called ${calls.join(", ")}`);
-    await ctx.close();
-  }
-
-  // Break it down without a working server: Pal's offline steps, and it says so.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/pal/?tool=breakdown");
-    await page.route(`${API}/api/pal/breakdown`, (route) =>
-      route.fulfill({ status: 502, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ error: "the model failed" }) }),
-    );
-    await page.getByLabel("The task").fill("reply to the email from Milena");
-    await page.getByRole("button", { name: "Break it down" }).last().click();
-    check((await shows(page.getByText("The server didn’t answer well, so these are offline steps."))), "breakdown failure: offline steps, said so", "breakdown fallback note missing");
-    check((await shows(page.getByText("Write one sentence saying what you need"))), "breakdown failure: the email template", "offline template steps missing");
-    await page.getByRole("checkbox", { name: /Open the message/ }).check();
-    check((await shows(page.getByText("1 of 5 done"))), "steps are a checklist", "ticking a step didn't count");
-    await ctx.close();
-  }
-
-  // Break it down never turns a crisis into steps: checked here first (never
-  // sent), and the server's own crisis answer is shown the same way.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/pal/?tool=breakdown");
-    const sent = [];
-    await page.route(`${API}/api/pal/breakdown`, (route) => {
-      sent.push(route.request().postDataJSON()?.task);
-      return route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ steps: [], crisis: true, reply: "I’m really glad you told me. (server)" }) });
-    });
-    await page.getByLabel("The task").fill("i want to  end my life");
-    await page.getByRole("button", { name: "Break it down" }).last().click();
-    check((await shows(page.getByRole("link", { name: "Open the calming steps" }))), "breakdown crisis: calming steps offered", "no calming steps for a crisis task");
-    check((await shows(page.getByRole("link", { name: /112/ }))), "breakdown crisis: help lines shown", "no help lines for a crisis task");
-    check(sent.length === 0, "breakdown crisis: the task was never sent", `the crisis task was sent: ${sent.join(" | ")}`);
-    await page.getByLabel("The task").fill("plan the week");
-    await page.getByRole("button", { name: "Break it down" }).last().click();
-    check((await shows(page.getByText("(server)"))), "breakdown: the server's crisis answer is shown", "server crisis answer not shown");
-    await ctx.close();
-  }
-
-  // The server's own crisis flag is shown like the local one; Clear chat asks first.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/pal/?tool=talk");
-    await page.route(`${API}/api/pal/chat`, (route) =>
-      route.request().method() === "POST"
-        ? route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ reply: "I’m really glad you told me. (server)", crisis: true }) })
-        : route.continue(),
-    );
-    const field = page.getByLabel("Message to Pal");
-    await field.fill("everything is grey today");
-    await field.press("Enter");
-    check((await shows(page.getByRole("link", { name: "Open the calming steps" }))), "server crisis: calming steps offered", "server crisis not handled");
-    check((await shows(page.getByRole("link", { name: /02 2327 2327/ }))), "server crisis: help lines", "server crisis: no help lines");
-    await page.unroute(`${API}/api/pal/chat`);
-    await page.getByRole("button", { name: /^Clear chat/ }).click();
-    await page.getByRole("button", { name: "Yes, clear it" }).click();
-    check((await shows(page.getByText(/Cleared (here and on your server|in this browser)/))), "clear chat: asked, then cleared", "clear chat failed");
-    check((await page.getByRole("list", { name: "Chat with Pal" }).getByText("everything is grey today").count()) === 0, "clear chat: messages gone", "messages still shown");
-    await ctx.close();
-  }
-
-  // A wrong current password says so, and never signs you out.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/settings/#account");
-    await page.getByRole("button", { name: "Change password" }).click();
-    await page.getByLabel("Current password").fill("definitely-wrong");
-    await page.getByLabel("New password").fill("another-long-password");
-    await page.getByRole("button", { name: "Save new password" }).click();
-    check((await shows(page.getByText("That current password isn’t right."))), "wrong current password: plain words", "wrong current password message missing");
-    await page.waitForTimeout(800);
-    check((await page.getByRole("heading", { level: 1, name: "Settings" }).count()) === 1, "…and still signed in", "a wrong current password signed the person out");
-    await page.getByRole("button", { name: "Sign out everywhere" }).click();
-    const confirm = page.getByRole("dialog", { name: "Sign out everywhere?" });
-    check((await shows(confirm)), "sign out everywhere asks first", "no confirmation for sign out everywhere");
-    await page.keyboard.press("Escape");
-    await ctx.close();
-  }
-
-  // Sit with me: the gentle halfway check-in, from any page.
-  {
-    const now = Date.now();
-    const sit = { sit: { id: "s-qa", minutes: 10, label: "CPI notes", taskId: null, anchorId: null, startedAt: now - 6 * 60000, endsAt: now + 4 * 60000, checkIn: null, endedAt: null, endReason: null }, notes: [] };
-    const ctx = await context(browser, vp, skin, { signedIn: true, session, extraLocal: { "np.app.palsit.v1": JSON.stringify(sit) } });
-    const { page } = await open(ctx, "/app/pal/?tool=sit");
-    check((await shows(page.getByText("Still with it? Either answer is fine."))), "sit: the halfway check-in", "no halfway check-in");
-    await page.getByRole("button", { name: "Not really" }).click();
-    check((await shows(page.getByText("That’s okay. Stop here, or keep going?"))), "sit: “Not really” is fine too", "no follow-up to “Not really”");
-    await page.getByRole("button", { name: "Stop here" }).click();
-    check((await shows(page.getByLabel(/What did you do/))), "sit: ends kindly with an optional note", "no end view");
-    await ctx.close();
-  }
-
-  // Add an anchor in the dialog; it becomes the next anchor.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    const { page } = await open(ctx, "/app/");
-    const soon = new Date(Date.now() + 12 * 60000);
-    const hhmm = `${pad2(soon.getHours())}:${pad2(soon.getMinutes())}`;
-    await page.getByRole("button", { name: /^All anchors|^Add anchor/ }).first().click();
-    const dlg = page.getByRole("dialog", { name: "Anchors" });
-    await dlg.getByRole("button", { name: "Add anchor" }).click();
-    await dlg.getByLabel("Name").fill("Water break");
-    await dlg.getByLabel("Time").fill(hhmm);
-    await dlg.getByRole("button", { name: "Break", exact: true }).click();
-    await dlg.getByRole("button", { name: "Save" }).click();
-    check((await shows(dlg.getByText(/Saved “Water break”/))), "anchor saved", "anchor not saved");
-    await page.keyboard.press("Escape");
-    if (soon.getDate() === new Date().getDate())
-      check(await shows(page.getByRole("region", { name: "Next anchor" }).getByText("Water break")), "the new anchor is next", "new anchor not shown as next");
-    else pass("(near midnight: next-anchor check skipped)");
-    await ctx.close();
-  }
-
-  // A single-user (LOCAL_MODE) server: nothing to sign in to, just Continue.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: false, session });
-    const json = (body) => ({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
-    await ctx.route(`${API}/api/auth/config`, (r) => r.fulfill(json({ localMode: true, signup: "closed" })));
-    await ctx.route(`${API}/api/auth/me`, (r) => r.fulfill(json({ id: "local", email: "local@neuropal.app", name: "Ryx" })));
-    await ctx.route(`${API}/api/documents**`, (r) => r.fulfill(json([])));
-    const { page } = await open(ctx, "/app/");
-    check((await shows(page.getByRole("heading", { level: 1, name: "Open your NeuroPal" }))), "single-user server: no password asked", "local mode not recognised");
-    await page.getByRole("button", { name: "Continue" }).click();
-    check((await shows(page.getByRole("slider"), 10000)), "single-user server: Continue opens Home", "local mode Continue failed");
-    const local = await page.evaluate(() => JSON.parse(sessionStorage.getItem("np.session") || "{}").local === true);
-    check(local, "single-user session marked local", "local session not marked");
-    await ctx.close();
-  }
-
-  // Reduced motion: nothing animates; the breathing guide is words only.
-  {
-    const ctx = await browser.newContext({ viewport: vp.size, reducedMotion: "reduce" });
-    await ctx.addInitScript(
-      ({ api, s }) => {
-        if (sessionStorage.getItem("__qa")) return;
-        sessionStorage.setItem("__qa", "1");
-        localStorage.setItem("np.apiBase", api);
-        localStorage.setItem("np.appearance.v1", JSON.stringify({ skin: "signal" }));
-        sessionStorage.setItem("np.session", JSON.stringify(s));
-      },
-      { api: API, s: session },
-    );
-    const page = await ctx.newPage();
-    await page.goto(`${WEB}/app/calm/`, { waitUntil: "networkidle" });
-    await page.getByRole("heading", { level: 1, name: "Calming steps" }).waitFor();
-    check((await page.getByRole("button", { name: "Start breathing" }).count()) === 0 && (await shows(page.getByRole("list", { name: "Counted guide" }))), "reduced motion: a counted guide, no animation", "reduced motion: the breathing animation is offered");
-    await page.goto(`${WEB}/app/`, { waitUntil: "networkidle" });
-    await page.getByRole("slider").waitFor();
-    const anim = await page.evaluate(() => [...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationName !== "none").length);
-    check(anim === 0, "reduced motion: nothing animates on Home", `reduced motion: ${anim} animated element(s) on Home`);
-    await ctx.close();
-  }
-
-  // The bottom bar's height is on <html> for docked players (0px with the
-  // sidebar); at 200% text no label in the sidebar or Pal's tabs is cut off.
-  {
-    const phone = VIEWPORTS[1];
-    const ctx = await context(browser, phone, skin, { signedIn: true, session });
-    const { page, errors } = await open(ctx, "/app/");
-    await page.getByRole("slider").waitFor();
-    const bar = () =>
-      page.evaluate(() => ({
-        v: getComputedStyle(document.documentElement).getPropertyValue("--np-app-bottom-bar").trim(),
-        nav: Math.ceil(document.querySelector('nav[aria-label="App"]').getBoundingClientRect().height),
-      }));
-    const narrow = await bar();
-    check(narrow.v === `${narrow.nav}px` && narrow.nav >= 48, `bottom bar height published: --np-app-bottom-bar ${narrow.v}`, `--np-app-bottom-bar is "${narrow.v}", the bar is ${narrow.nav}px`);
-    await page.setViewportSize(vp.size);
-    await page.waitForTimeout(400);
-    const wide = await bar();
-    check(wide.v === "0px", "with the sidebar it is 0px", `with the sidebar --np-app-bottom-bar is "${wide.v}"`);
-    // At the usual text size every page link shows its shortcut hint.
-    const hintsShown = await page.evaluate(
-      () => [...document.querySelectorAll('nav[aria-label="App"] a span')].filter((h) => h.querySelector("kbd") && getComputedStyle(h).display !== "none").length,
-    );
-    check(hintsShown === 5, "sidebar shows the 5 shortcut hints at the usual text size", `sidebar shows ${hintsShown} of 5 shortcut hints`);
-    // Text at 200% (as a larger browser font size would make it).
-    const cut = (selector) =>
-      page.evaluate((sel) => {
-        const out = [];
-        for (const host of document.querySelectorAll(sel)) {
-          for (const el of [host, ...host.querySelectorAll("span, kbd")]) {
-            const cs = getComputedStyle(el);
-            if (cs.display === "inline" || cs.display === "none" || cs.position === "absolute" || el.clientWidth <= 1) continue;
-            if (el.scrollWidth > el.clientWidth + 1) out.push(`${(host.textContent || "").trim().slice(0, 24)} (${el.scrollWidth}>${el.clientWidth})`);
-          }
-        }
-        return out;
-      }, selector);
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = "200%";
-    });
-    await page.waitForTimeout(500);
-    const side = await cut('nav[aria-label="App"] a, nav[aria-label="App"] button');
-    check(side.length === 0, "200% text: every sidebar label fits", `200% text: cut off in the sidebar: ${side.join("; ")}`);
-    await shot(page, "home-text200-1440-signal");
-    await page.goto(`${WEB}/app/pal/?tool=breakdown`, { waitUntil: "networkidle" });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = "200%";
-    });
-    await page.getByRole("tab", { name: /Break it down/ }).waitFor();
-    await page.waitForTimeout(500);
-    const tabs = await cut('[role="tab"]');
-    check(tabs.length === 0, "200% text: every Pal tab label fits", `200% text: cut off in Pal's tabs: ${tabs.join("; ")}`);
-    await shot(page, "pal-text200-1440-signal");
-    checkErrors(errors, "bottom bar / 200% text");
-    await ctx.close();
-  }
-
-  // Server unreachable: a quiet notice (role=status) appears; offline tools stay.
-  {
-    const ctx = await context(browser, vp, skin, { signedIn: true, session });
-    await ctx.route(`${API}/api/**`, (route) => route.abort("connectionrefused"));
-    const page = await ctx.newPage();
-    await page.goto(`${WEB}/app/`, { waitUntil: "networkidle" });
-    const notice = page.getByRole("status").filter({ hasText: "Can’t reach your NeuroPal server" });
-    check((await shows(notice, 8000)), "unreachable server: notice shown", "no unreachable notice");
-    await shot(page, "home-offline-1440-signal");
-    await ctx.close();
-  }
-}
-
-// ---- accounts on one browser -----------------------------------------------------------
-
-// Signs in through the API, creating the account the first time (the dev
-// API's invite code), for checks that need more than one account.
-async function account(email, password, name) {
-  const post = async (path, body) => {
-    for (let attempt = 0; ; attempt += 1) {
-      const r = await fetch(`${API}/api/auth/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const wait = Number(r.headers.get("Retry-After"));
-      if (r.status !== 429 || !wait || wait > 900 || attempt) return r;
-      console.log(`(the server limits sign-ins: waiting ${wait} s)`);
-      await new Promise((res) => setTimeout(res, (wait + 1) * 1000));
-    }
-  };
-  let r = await post("login", { email, password });
-  if (r.status === 401) r = await post("register", { email, password, name, inviteCode: "np-dev" });
-  if (!r.ok) throw new Error(`${email}: sign-in failed (${r.status})`);
-  const j = await r.json();
-  return { email, password, token: j.token, session: { token: j.token, base: API, user: { id: j.user?.id, email: j.user?.email, name: j.user?.name } } };
-}
-
-async function apiJson(path, token, { method = "GET", json } = {}) {
-  const headers = { Accept: "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (json !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(`${API}/api${path}`, { method, headers, body: json === undefined ? undefined : JSON.stringify(json) });
-  const text = await r.text();
-  return { status: r.status, data: text ? JSON.parse(text) : null };
-}
-
-async function poll(fn, ms) {
-  const until = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v || Date.now() > until) return v;
-    await new Promise((res) => setTimeout(res, 300));
-  }
-}
-
-// Everything this tab's storage holds (both areas), and today's check-ins.
-const held = (page) =>
-  page.evaluate(() => {
-    const lines = [];
-    for (const area of [localStorage, sessionStorage]) {
-      for (let i = 0; i < area.length; i += 1) lines.push(`${area.key(i)}=${area.getItem(area.key(i))}`);
-    }
-    let checkins = 0;
-    try {
-      checkins = JSON.parse(localStorage.getItem("np.app.day.v1") || "{}").checkins?.length ?? 0;
-    } catch {
-      checkins = -1;
-    }
-    return { text: lines.join("\n"), checkins };
-  });
-
-async function signInUI(page, who) {
+async function signIn(page, who) {
   await page.getByLabel("Email").fill(who.email);
   await page.getByLabel("Password", { exact: true }).fill(who.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await button(page, "Sign in").click();
 }
+const gate = (page) => page.getByRole("heading", { level: 1, name: "Sign in to NeuroPal" });
 
-// Client-side navigation (this tab's in-memory state stays), then wait for the page.
-const ROUTE_OF = { Home: "/app/", Library: "/app/library/", Pal: "/app/pal/", Settings: "/app/settings/" };
-async function nav(page, name) {
-  await page.getByRole("navigation", { name: "App" }).getByRole("link", { name, exact: true }).click();
-  await page.waitForURL((u) => new URL(u).pathname === ROUTE_OF[name], { timeout: 10000 });
-}
+// One account for the day, Pal and the settings, new for this run and deleted at its end.
+const dee = await account(`qa-shell-${run}@example.com`, "qa-shell-password", "Dee");
 
-async function accounts(browser) {
-  console.log("\naccounts on one browser");
-  // Sign out, and a session that ends by itself (a 401 after "Sign out
-  // everywhere" on another device), clear this browser's personal things:
-  // the next account sees none of the last one's chat, brain dump or check-ins.
-  const runs = [
-    { how: "sign-out", vp: VIEWPORTS[0], skin: SKINS[0] },
-    { how: "401", vp: VIEWPORTS[1], skin: SKINS[1] },
-  ];
-  for (const { how, vp, skin } of runs) {
-    const label = `${how} @${vp.name} ${skin.name}`;
+await part("signin", async () => {
+  const v = await open(browser, { signedIn: false });
+  const { page, context } = v;
+  await page.goto(`${WEB}/app/library/`);
+  check(await shows(gate(page)), "signed out, every page asks to sign in");
+  check((await page.title()) === "Sign in · NeuroPal", "the tab says so too", await page.title());
+  check(await shows(page.getByText(new URL(API).host)), "it says which server");
+  const email = page.getByLabel("Email");
+  const password = page.getByLabel("Password", { exact: true });
+  await button(page, "Sign in").click();
+  check(/Type your email/.test(await under(email)) && (await email.evaluate((x) => x === document.activeElement)), "what is missing stands under its field, which gets the focus");
+  await email.fill(EMAIL);
+  await password.fill("not-the-password");
+  await button(page, "Show the password").click();
+  check((await password.getAttribute("type")) === "text", "the eye shows the password");
+  await button(page, "Sign in").click();
+  check(await until(async () => /don’t match an account/.test(await under(password)), 8000), "a wrong password is said under its field", await under(password));
+  await page.route("**/api/auth/login", answer(429, { error: "too many" }, { "Retry-After": "42" }));
+  await password.fill("again");
+  await button(page, "Sign in").click();
+  check(await shows(page.getByText(/^Too many tries\. Try again in 4\d s\.$/)), "too many tries: how long to wait");
+  await page.unroute("**/api/auth/login");
+  await page.reload();
+  await context.setOffline(true);
+  await email.fill(EMAIL);
+  await password.fill(PASSWORD);
+  await button(page, "Sign in").click();
+  check(await shows(page.getByText("You’re offline. Connect, then try again.")), "offline: said in plain words");
+  await context.setOffline(false);
+  await password.fill(PASSWORD);
+  await button(page, "Sign in").click();
+  check(await shows(page.getByRole("heading", { level: 1, name: "Library" }), 10000), "the right one opens the page that was asked for");
+  check(await page.evaluate(() => Boolean(sessionStorage.getItem("np.session")) && !localStorage.getItem("np.session.kept")), "not kept: this tab only");
+
+  await page.goto(`${WEB}/app/settings/#account`);
+  await button(page, "Sign out").first().click();
+  check(await shows(page.getByText(/^Signed out\./)), "signing out says so");
+  await page.getByRole("switch", { name: "Keep me signed in on this device" }).click();
+  await signIn(page, { email: EMAIL, password: PASSWORD });
+  check(await until(() => page.evaluate(() => Boolean(localStorage.getItem("np.session.kept")) && !sessionStorage.getItem("np.session")), 8000), "kept: on this device");
+  await page.goto(`${WEB}/app/settings/#account`);
+  await button(page, "Sign out").first().click();
+
+  await button(page, "Create an account").click();
+  await email.fill("new@example.com");
+  await page.getByLabel(/^Password, at least 8/).fill("short");
+  await button(page, "Create the account").click();
+  check(/at least 8/.test(await under(page.getByLabel(/^Password, at least 8/))), "a new account: a short password is refused under its field");
+  await page.getByLabel(/^Password, at least 8/).fill("long-enough-password");
+  await page.getByLabel("Invite code").fill("wrong-code");
+  await button(page, "Create the account").click();
+  check(await until(async () => /isn’t right/.test(await under(page.getByLabel("Invite code"))), 8000), "a wrong invite code, too");
+
+  await button(page, "Change the server").click();
+  const server = page.getByLabel("Your server’s address");
+  await server.fill("http://192.168.1.20:4000");
+  await button(page, "Use this address").click();
+  check(/https address/.test(await under(server)), "an address this page can't talk to is explained", await under(server));
+  await button(page, "Cancel").click();
+  await axe(page, "sign-in");
+  noErrors(v, "sign-in", /401|403|429|Failed to load/);
+  await v.close();
+
+  // A server for one person: nothing to sign in to.
+  const w = await open(browser, { signedIn: false });
+  await w.page.route("**/api/auth/config", answer(200, { localMode: true, signup: "closed" }));
+  await w.page.route("**/api/auth/me", answer(200, { id: "local", email: "", name: "Owner" }));
+  await w.page.goto(`${WEB}/app/`);
+  await w.page.getByRole("heading", { level: 1, name: "Open your NeuroPal" }).waitFor({ timeout: 8000 });
+  await button(w.page, "Go on").click();
+  check(await shows(w.page.getByRole("heading", { level: 1, name: /, Owner$/ }), 8000), "a server for one person opens without a password");
+  await w.close();
+});
+
+await part("calm", async () => {
+  const v = await open(browser, { session: dee.session });
+  const { page } = v;
+  await page.goto(`${WEB}/app/library/`);
+  await page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
+  await sleep(800);
+  const asked = [];
+  const watch = (r) => r.url().startsWith(API) && asked.push(r.url());
+  page.on("request", watch);
+  await page.keyboard.press("c");
+  const layer = page.getByRole("dialog", { name: "Calming steps" });
+  check(await shows(layer.getByRole("heading", { name: "Cold water" })), "C opens the calming steps over the page");
+  await button(layer, "Talk to someone").click();
+  check((await layer.getByRole("link", { name: "112" }).getAttribute("href")) === "tel:112" && (await layer.getByRole("link", { name: /02 2327 2327/ }).count()) === 1, "with people to call one tap away");
+  await axe(page, "calming steps");
+  for (const title of ["Move hard", "Breathe out slowly", "Tense and let go"]) {
+    await button(layer, "Next").click();
+    check(await shows(layer.getByRole("heading", { name: title })), `then: ${title}`);
+  }
+  await button(layer, "I’m OK for now").click();
+  check((await until(async () => !(await layer.count()) || !(await layer.isVisible()), 3000)) && page.url().endsWith("/app/library/"), "and back to where one was");
+  page.off("request", watch);
+  check(asked.length === 0, "no server is asked for anything", asked[0]);
+
+  await page.getByRole("link", { name: "Calm" }).click();
+  await layer.waitFor();
+  await page.goBack();
+  check((await until(async () => !(await layer.isVisible()), 3000)) && page.url().endsWith("/app/library/"), "Back closes them");
+  check((await focused(page)) === "Calm", "and the focus is where it was", await focused(page));
+  await page.goto(`${WEB}/app/calm/`);
+  check(await shows(page.getByRole("heading", { name: "Cold water" })), "they have an address of their own");
+  await v.close();
+  const w = await open(browser, { signedIn: false });
+  await w.page.goto(`${WEB}/app/`);
+  await button(w.page, "Calming steps").click();
+  check(await shows(w.page.getByRole("heading", { name: "Cold water" })), "and need no account");
+  await w.close();
+});
+
+await part("home", async () => {
+  const v = await open(browser, { session: dee.session });
+  const { page } = v;
+  await page.goto(`${WEB}/app/`);
+  check(await shows(page.getByRole("heading", { level: 1, name: /^(Good (morning|afternoon|evening)|Hello), Dee$/ })), "Home greets by name");
+  const slider = page.getByRole("slider");
+  await slider.focus();
+  for (const k of ["End", "PageDown", "PageDown", "PageDown", "PageDown", "PageDown"]) await page.keyboard.press(k);
+  check((await slider.getAttribute("aria-valuetext")) === "A bit off, 50", "the slider moves with the keys", await slider.getAttribute("aria-valuetext"));
+  const checkins = () => page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") ?? "{}").checkins ?? []);
+  check((await checkins()).length === 0, "and nothing is saved on the way");
+  await sleep(1300);
+  const list = await checkins();
+  check(list.length === 1 && list[0].state === "yellow", "one check-in, where it came to rest", list);
+  check(await slider.isVisible(), "it stays open while the focus is on it");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  check(await shows(page.getByText(/^A bit off since \d\d:\d\d$/)), "then it folds to one line");
+  await button(page, "Change how you are").click();
+  await button(page, "Overwhelmed").click();
+  check(await shows(button(page, "Open the calming steps")), "Overwhelmed offers the calming steps");
+  check((await focused(page))?.startsWith("Change"), "the focus moves on to Change", await focused(page));
+  check((await page.getByRole("heading", { name: "Minimum day" }).count()) === 0, "and puts the rest away");
+  await button(page, "Show the rest of today").click();
+  check(await shows(page.getByRole("heading", { name: "Minimum day" })), "one tap away");
+  await button(page, "Change how you are").click();
+  await button(page, "Okay").click();
+
+  // An anchor.
+  await button(page, "Add an anchor").click();
+  const dialog = page.getByRole("dialog", { name: "Anchors" });
+  await button(dialog, "Save").click();
+  check(/Give it a name/.test(await under(dialog.getByLabel("Name"))), "an anchor needs a name");
+  await dialog.getByLabel("Name").fill("Water break");
+  await page.keyboard.press("Escape");
+  check(await shows(dialog.getByText("This isn’t saved yet.")), "closing with something typed asks first");
+  await dialog.getByLabel("Time").fill("23:59");
+  await button(dialog, "Save").click();
+  check(await shows(dialog.getByRole("button", { name: /^Water break 23:59/ })), "it is in the list");
+  await axe(page, "anchors");
+  await page.keyboard.press("Escape");
+  check(await shows(page.getByRole("heading", { name: "Next: Water break" })), "and next on Home");
+  await button(page, /^Done with Water break/).click();
+  check(await shows(button(page, "Anchors: all done for today")), "Done puts it behind one");
+  check((await page.getByRole("button", { name: "Something else" }).count()) === 1, "and Pal suggests something instead");
+
+  // The minimum day.
+  const day = page.getByRole("region", { name: "Minimum day" });
+  await day.getByText("Walk", { exact: true }).click();
+  check(await shows(day.getByText("1 of 3 done")), "a tick counts");
+  await button(day, /^Edit/).click();
+  await day.getByLabel("One small thing for today").fill("Water the plant");
+  await page.keyboard.press("Enter");
+  check(await shows(day.getByText("1 of 4 done")), "something small can be added");
+  await button(day, "Remove Water the plant").click();
+  check((await focused(page)) === "Undo", "removing it offers Undo, with the focus on it", await focused(page));
+  await page.keyboard.press("Enter");
+  check(await shows(day.getByText("Water the plant")), "which brings it back");
+  noErrors(v, "home");
+  await v.close();
+});
+
+await part("pal", async () => {
+  const v = await open(browser, { session: dee.session });
+  const { page } = v;
+  const sent = [];
+  page.on("request", (r) => r.method() === "POST" && /\/api\/pal\//.test(r.url()) && sent.push(`${r.url().split("/").pop()} ${r.postData()}`));
+  await page.goto(`${WEB}/app/pal/`);
+  const first = await page.getByRole("tabpanel").getByRole("heading").last().innerText();
+  await button(page, "Something else").click();
+  check((await page.getByRole("tabpanel").getByRole("heading").last().innerText()) !== first, "What now? has something else, too");
+  await page.getByRole("tab", { name: "What now?" }).focus();
+  await page.keyboard.press("ArrowRight");
+  check((await page.getByRole("tab", { name: "Break it down" }).getAttribute("aria-selected")) === "true" && page.url().endsWith("tool=breakdown"), "the tools are tabs, and in the address");
+
+  const task = page.getByPlaceholder("Write the intro of my thesis");
+  await task.fill("write the intro of my thesis");
+  await page.keyboard.press("Enter");
+  check(await shows(page.getByText("Open the file and read the title"), 12000), "a task becomes small steps");
+  await button(page, /^Add to your minimum day: Open the file/).click();
+  check(await shows(page.getByRole("button", { name: "On your minimum day" })), "a step can go on the minimum day");
+  await page.route("**/api/pal/breakdown", answer(500, { error: "no" }));
+  await task.fill("answer the email from the lab");
+  await page.keyboard.press("Enter");
+  check(await shows(page.getByText("The server didn’t answer well, so these are offline steps.")), "without the server there are steps, too, and it says so");
+  await page.unroute("**/api/pal/breakdown");
+  const before = sent.length;
+  await task.fill("I want to die");
+  await page.keyboard.press("Enter");
+  check((await shows(page.getByRole("link", { name: "Call 112" }))) && sent.length === before, "a task that sounds like a crisis is never sent, and leads to people", sent.slice(before));
+
+  await page.getByRole("tab", { name: "Brain dump" }).click();
+  const thought = page.getByPlaceholder("A thought, a worry, a to-do");
+  await thought.fill("Is the detector driver updated?");
+  await page.keyboard.press("Enter");
+  await button(page, "Delete: Is the detector driver updated?").click();
+  check((await focused(page)) === "Undo", "deleting a thought offers Undo");
+  await page.keyboard.press("Enter");
+  check(await shows(page.getByText("Is the detector driver updated?", { exact: true })), "which brings it back");
+
+  await page.getByRole("tab", { name: "Sit with me" }).click();
+  await page.getByLabel(/^What are you working on/).fill("CPI notes");
+  await button(page, "25 minutes").click();
+  check(await shows(page.getByRole("heading", { name: "25 min left" })), "Pal sits with someone");
+  await page.evaluate(() => {
+    const key = "np.app.palsit.v1";
+    const s = JSON.parse(localStorage.getItem(key));
+    const shift = 13 * 60000;
+    s.sit.startedAt -= shift;
+    s.sit.endsAt -= shift;
+    localStorage.setItem(key, JSON.stringify(s));
+  });
+  await page.reload();
+  check(await shows(page.getByText("Still with it? Either answer is fine."), 8000), "asks once at halfway");
+  await button(page, "Not really").click();
+  await button(page, "Keep going").click();
+  await button(page, "Stop here").click();
+  check(await shows(page.getByRole("heading", { name: /^You stopped after 1[34] minutes\. That counts\.$/ })), "and stopping early counts");
+  await button(page, "Not now").click();
+
+  await page.getByRole("tab", { name: "Talk" }).click();
+  const message = page.getByLabel("Message to Pal");
+  await message.fill("Can you help me start my notes?");
+  await page.keyboard.press("Enter");
+  const chat = page.getByRole("list", { name: "Chat with Pal" });
+  check(await shows(chat.getByText(/That sounds like a lot/), 12000), "Pal answers");
+  const talked = sent.length;
+  await message.fill("I don’t want to be alive anymore");
+  await page.keyboard.press("Enter");
+  check((await shows(chat.getByRole("button", { name: "Open the calming steps" }))) && (await chat.getByRole("link", { name: "112" }).count()) === 1 && sent.length === talked, "a message that sounds like a crisis is answered here and never sent", sent.slice(talked));
+  await page.route("**/api/pal/chat", answer(200, { reply: "(from the server)", crisis: true }));
+  await message.fill("everything is grey today");
+  await page.keyboard.press("Enter");
+  check((await shows(chat.getByText("(from the server)"))) && (await chat.getByRole("button", { name: "Open the calming steps" }).count()) === 2, "the server's own crisis answer is shown the same way");
+  await button(page, "Clear the chat").click();
+  await button(page, "Clear all of it").click();
+  check((await shows(page.getByText("Cleared.", { exact: true }))) && (await page.getByText("everything is grey today").count()) === 0, "the chat can be cleared");
+  noErrors(v, "Pal", /500|Failed to load/);
+  await v.close();
+});
+
+await part("library", async () => {
+  const v = await open(browser);
+  const { page } = v;
+  await page.goto(`${WEB}/app/library/`);
+  const docs = page.getByRole("list", { name: "All documents" });
+  check(await shows(docs.getByRole("listitem"), 8000), "the library shows what is in it");
+  const all = await docs.getByRole("listitem").count();
+  await page.getByLabel("Search your library").fill("detectors");
+  const hits = page.getByRole("listitem").filter({ hasText: "Twelve pages on two detectors" });
+  check(await until(async () => (await page.getByRole("heading", { name: "1 document" }).count()) === 1 && (await hits.count()) === 1, 3000), "search looks at titles while typing");
+  await page.getByLabel("Search your library").fill("sample");
+  check(await shows(page.getByRole("listitem").filter({ hasText: "The Long Crossing" })), "and at authors");
+  await page.getByLabel("Search your library").fill("");
+  await page.getByRole("combobox", { name: "Show" }).selectOption("epub");
+  check((await page.getByRole("list", { name: /documents?$/ }).getByRole("listitem").count()) < all, "a filter shows less");
+  await page.getByRole("combobox", { name: "Show" }).selectOption("all");
+  await button(page, "Show as a list").click();
+  check((await page.locator('[data-view="list"]').count()) > 0, "covers or a list");
+  await button(page, "Show as covers").click();
+
+  const name = `qa ${run}.txt`;
+  await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from("A photon leaves the crystal. ".repeat(80)) });
+  const card = docs.getByRole("listitem").filter({ hasText: `qa ${run}` });
+  // The dev API has no model to prepare questions with: that document says so.
+  check(await until(async () => (await card.count()) === 1 && /\d (sec|min|h)|Not started|Not ready[\s\S]*Try again/.test(await card.innerText()), 30000, 300), "a file that is added is prepared by itself, or says why not", await card.allInnerTexts());
+  await button(card, /^More for/).click();
+  await button(card, "Rename").click();
+  await page.getByRole("dialog").getByLabel("Title").fill(`Renamed ${run}`);
+  await page.keyboard.press("Enter");
+  const renamed = page.getByRole("listitem").filter({ hasText: `Renamed ${run}` });
+  check(await shows(renamed), "it can be renamed");
+  const paper = docs.getByRole("listitem").filter({ hasText: "Twelve pages on two detectors" });
+  await button(paper, /^More for/).click();
+  await axe(page, "library with a menu open");
+  await button(paper, "Mark as finished").click();
+  check(await until(async () => /Finished/.test(await paper.innerText()), 4000), "a document can be marked as finished");
+  await button(paper, /^More for/).click();
+  await button(paper, "Mark as unread").click();
+  check(await until(async () => !/Finished/.test(await paper.innerText()), 4000), "and as unread again");
+  await button(page, "Select").click();
+  await renamed.getByRole("checkbox").check();
+  await button(page.getByRole("group", { name: "With the chosen documents" }), "Delete").click();
+  const ask = page.getByRole("dialog", { name: "Delete this document?" });
+  check(await shows(ask), "deleting asks first");
+  await button(ask, "Delete").click();
+  check(await until(async () => (await renamed.count()) === 0, 6000), "and then it is gone");
+  noErrors(v, "library");
+  await v.close();
+
+  const p = await open(browser, { size: "phone" });
+  await p.page.goto(`${WEB}/app/library/`);
+  const row = await until(async () => {
+    const tops = await p.page.evaluate(() => [...document.querySelectorAll("select, [aria-label='Show as a list'], [aria-label='More']")].map((x) => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)));
+    return tops.length === 4 ? tops : null;
+  }, 6000);
+  check(Boolean(row) && Math.max(...row) - Math.min(...row) < 4, "on a phone the tools are one row", row);
+  await button(p.page, "More").first().click();
+  await button(p.page, "Select several").click();
+  check(await shows(button(p.page, "Done")), "with Select in its menu");
+  await p.close();
+});
+
+await part("settings", async () => {
+  const v = await open(browser, { session: dee.session });
+  const { page } = v;
+  await page.goto(`${WEB}/app/settings/`);
+  const topics = page.getByRole("navigation", { name: "Settings" });
+  check((await topics.getByRole("link").count()) === 8, "eight topics");
+  await topics.getByRole("link", { name: /^Reading aloud/ }).click();
+  const speed = page.getByRole("slider", { name: "Words a minute" });
+  const was = Number(await speed.inputValue());
+  await button(page, "Words a minute: more").click();
+  check(await shows(topics.getByRole("link", { name: `Reading aloud ${was + 10} words/min` })), "a value changes in the list as well");
+  await page.goBack();
+  check(await shows(page.getByRole("group", { name: "Skin" })), "Back leads back");
+  await page.goto(`${WEB}/app/settings/#keyboard`);
+  await page.getByRole("switch", { name: "Keyboard shortcuts" }).click();
+  await page.keyboard.press("?");
+  await sleep(300);
+  check((await page.getByRole("dialog").count()) === 0, "without shortcuts single keys do nothing");
+  await page.getByRole("switch", { name: "Keyboard shortcuts" }).click();
+  await page.locator("h1").first().click();
+  await page.keyboard.press("?");
+  check(await shows(page.getByRole("dialog", { name: "Keyboard" })), "? lists them");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("g");
+  await page.keyboard.press("p");
+  check(await until(() => page.url().includes("/app/pal/"), 4000), "g, then p leads to Pal");
+
+  await page.goto(`${WEB}/app/settings/#account`);
+  await button(page, "Change the password").click();
+  await page.getByLabel("Current password").fill("wrong");
+  await page.getByLabel(/^New password/).fill("another-password");
+  await button(page, "Save").click();
+  check(await until(async () => /isn’t your current password/.test(await under(page.getByLabel("Current password"))), 8000), "a wrong current password is said under its field, and signs nobody out");
+  await page.getByLabel("Current password").fill(dee.password);
+  await button(page, "Save").click();
+  check(await shows(page.getByText("Changed. Every other device was signed out."), 8000), "the right one changes it");
+  await button(page, "Sign out everywhere").click();
+  check(await shows(page.getByRole("dialog", { name: "Sign out everywhere?" })), "signing out everywhere asks first");
+  await button(page.getByRole("dialog"), "Cancel").click();
+
+  await button(page, "Delete account").click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  check(await shows(dialog.getByText(/go at once, and for good/)), "deleting the account says what goes");
+  await axe(page, "delete the account");
+  await dialog.getByLabel("Your password").fill(dee.password);
+  await button(dialog, "Delete it all").click();
+  check(await until(async () => /isn’t your password/.test(await under(dialog.getByLabel("Your password"))), 8000), "and needs the password that holds now");
+  await dialog.getByLabel("Your password").fill("another-password");
+  await button(dialog, "Delete it all").click();
+  check(await shows(page.getByText("Your account is deleted, and everything in it."), 8000), "then it is gone, and says so");
+  const left = await page.evaluate(async () => ({ text: JSON.stringify({ ...localStorage, ...sessionStorage }), db: (await indexedDB.databases?.())?.some((d) => d.name === "np-offline") ?? false }));
+  check(!/np\.session|np\.app\.owner|Water the plant|detector driver/.test(left.text) && !left.db, "nothing of it is left in this browser");
+  const again = await fetch(`${API}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: dee.email, password: "another-password" }) });
+  check(again.status === 401, "and nobody can sign in to it any more", again.status);
+  noErrors(v, "settings", /401|403|Failed to load/);
+  await v.close();
+});
+
+// ---- accounts on one browser ---------------------------------------------------------------
+
+/** Everything this tab's storage holds, and today's check-ins. */
+const held = (page) =>
+  page.evaluate(() => ({
+    text: JSON.stringify({ ...localStorage, ...sessionStorage }),
+    checkins: JSON.parse(localStorage.getItem("np.app.day.v1") ?? "{}").checkins?.length ?? 0,
+  }));
+
+await part("accounts", async () => {
+  for (const how of ["signing out", "a session that ends elsewhere"]) {
     const ada = await account("qa-ada@example.com", "qa-ada-password", "Ada");
     const bea = await account("qa-bea@example.com", "qa-bea-password", "Bea");
-    const ctx = await context(browser, vp, skin, { signedIn: true, session: ada.session, day: null });
-    const { page, errors } = await open(ctx, "/app/pal/?tool=talk");
-    try {
-      const mark = `${how.replace(/\W/g, "")}${Date.now().toString(36)}`;
-      const talk = page.getByLabel("Message to Pal");
-      await talk.fill(`Ada asks ${mark}`);
-      await talk.press("Enter");
-      await page.getByRole("list", { name: "Chat with Pal" }).getByText(/That sounds like a lot/).waitFor({ timeout: 15000 });
-      await page.getByRole("tab", { name: /^Brain dump/ }).click();
-      const dump = page.getByLabel("A thought, a worry, a to-do");
-      await dump.fill(`Ada dumps ${mark}`);
-      await dump.press("Enter");
-      await page.getByText(`Ada dumps ${mark}`, { exact: true }).waitFor();
-      await nav(page, "Home");
-      const slider = page.getByRole("slider");
-      await slider.waitFor();
-      await slider.focus();
-      await page.keyboard.press("End");
-      await page.waitForTimeout(1400);
-      const before = await held(page);
-      check(
-        before.text.includes(`Ada asks ${mark}`) && before.text.includes(`Ada dumps ${mark}`) && before.checkins > 0,
-        `${label}: Ada’s chat, brain dump and check-in are kept while she is signed in`,
-        `${label}: Ada’s things weren't kept (${before.checkins} check-ins)`,
-      );
-
-      if (how === "sign-out") {
-        await nav(page, "Settings");
-        await page.getByRole("button", { name: "Sign out", exact: true }).click();
-      } else {
-        await apiJson("/auth/logout-all", ada.token, { method: "POST" });
-        await nav(page, "Library"); // its first request now gets a 401
-      }
-      await page.getByRole("heading", { level: 1, name: "Welcome back" }).waitFor({ timeout: 10000 });
-      const note = how === "sign-out" ? /^Signed out\. Pal’s chat and your day/ : /^Your session ended, so you’re signed out here\. Pal’s chat and your day/;
-      check(await shows(page.getByText(note)), `${label}: the sign-in screen says what happened`, `${label}: no note about how the session ended`);
-      await shot(page, `signin-after-${how}-${vp.name}-${skin.name}`);
-      await axe(page, `sign-in after ${label}`);
-      const gone = await held(page);
-      check(
-        !gone.text.includes(mark) && gone.checkins === 0 && !/np\.app\.owner/.test(gone.text) && !/np\.session/.test(gone.text),
-        `${label}: nothing of Ada’s is left in this browser`,
-        `${label}: still stored: ${gone.text.split("\n").filter((l) => l.includes(mark) || /owner|np\.session/.test(l)).join(" | ").slice(0, 240)}`,
-      );
-
-      // Bea signs in on the same tab.
-      await signInUI(page, bea);
-      await page.getByRole("heading", { level: 1, name: "Welcome back" }).waitFor({ state: "detached", timeout: 10000 });
-      await nav(page, "Home");
-      await page.getByRole("slider").waitFor({ timeout: 10000 });
-      const vt = await page.getByRole("slider").getAttribute("aria-valuetext");
-      check(vt === "Not checked in yet", `${label}: Bea’s Home has no check-in`, `${label}: Bea’s Home shows a check-in (“${vt}”)`);
-      await nav(page, "Pal");
-      await page.getByRole("tab", { name: /^Talk/ }).click();
-      const chat = page.getByRole("list", { name: "Chat with Pal" });
-      await chat.waitFor();
-      check(
-        (await chat.getByText(mark).count()) === 0 && (await shows(chat.getByText("No messages yet."))),
-        `${label}: Bea’s Talk shows none of Ada’s chat`,
-        `${label}: Ada’s chat shows to Bea`,
-      );
-      await page.getByRole("tab", { name: /^Brain dump/ }).click();
-      await page.getByLabel("A thought, a worry, a to-do").waitFor();
-      check((await page.getByText(`Ada dumps ${mark}`).count()) === 0, `${label}: Bea’s brain dump has none of Ada’s`, `${label}: Ada’s brain dump shows to Bea`);
-      const after = await held(page);
-      check(!after.text.includes(mark) && after.checkins === 0, `${label}: nothing of Ada’s is stored for Bea`, `${label}: Ada’s things came back for Bea`);
-      checkErrors(errors.filter((e) => !/401|Failed to load resource/.test(e)), label);
-    } catch (e) {
-      fail(`${label}: ${String(e).split("\n")[0]}`);
-      await page.screenshot({ path: `${OUT}/FAILED-accounts-${how}.png` }).catch(() => undefined);
+    const v = await open(browser, { session: ada.session, kept: how === "signing out" });
+    const { page } = v;
+    const mark = `ada${run}${how.length}`;
+    await page.goto(`${WEB}/app/pal/?tool=talk`);
+    await page.getByLabel("Message to Pal").fill(`Ada asks ${mark}`);
+    await page.keyboard.press("Enter");
+    await page.getByRole("list", { name: "Chat with Pal" }).getByText(/That sounds like a lot/).waitFor({ timeout: 15000 });
+    await page.getByRole("tab", { name: "Brain dump" }).click();
+    await page.getByPlaceholder("A thought, a worry, a to-do").fill(`Ada dumps ${mark}`);
+    await page.keyboard.press("Enter");
+    const before = await held(page);
+    check(before.text.includes(`Ada asks ${mark}`) && before.text.includes(`Ada dumps ${mark}`), `${how}: what is hers is kept while she is here`);
+    if (how === "signing out") {
+      await page.goto(`${WEB}/app/settings/#account`);
+      await button(page, "Sign out").first().click();
+    } else {
+      await api("/auth/logout-all", { token: ada.token, method: "POST" });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // coming back to the tab asks the server
     }
-    await ctx.close();
+    check(await shows(page.getByText(how === "signing out" ? /^Signed out\. Your day and the chat/ : /^Your session ended, so you’re signed out here\. Your day/), 10000), `${how}: the sign-in page says what happened`);
+    const gone = await held(page);
+    check(!gone.text.includes(mark) && gone.checkins === 0 && !/np\.app\.owner|np\.session/.test(gone.text), `${how}: nothing of hers is left in this browser`);
+    await signIn(page, bea);
+    await gate(page).waitFor({ state: "detached", timeout: 10000 });
+    await page.goto(`${WEB}/app/pal/?tool=dump`);
+    await page.getByPlaceholder("A thought, a worry, a to-do").waitFor();
+    check((await page.getByText(mark).count()) === 0 && !(await held(page)).text.includes(mark), `${how}: the next person sees none of it`);
+    noErrors(v, how, /401|Failed to load/);
+    await v.close();
   }
 
-  // Two accounts in two tabs of one browser: the later sign-in takes this
-  // browser's personal things; the other tab shows nothing personal until
-  // its person chooses to continue there.
-  {
-    const vp = VIEWPORTS[0];
-    const skin = SKINS[0];
-    const ada = await account("qa-ada@example.com", "qa-ada-password", "Ada");
-    const bea = await account("qa-bea@example.com", "qa-bea-password", "Bea");
-    const ctx = await browser.newContext({ viewport: vp.size, reducedMotion: "no-preference" });
-    await ctx.addInitScript(
-      ({ api, look }) => {
-        if (sessionStorage.getItem("__qa")) return;
-        sessionStorage.setItem("__qa", "1");
-        localStorage.setItem("np.apiBase", api);
-        localStorage.setItem("np.appearance.v1", JSON.stringify(look));
-      },
-      { api: API, look: skin.look },
-    );
-    const errors = [];
-    const tab = async (who, path) => {
-      const page = await ctx.newPage();
-      page.on("pageerror", (e) => errors.push(String(e)));
-      page.on("console", (m) => {
-        if (m.type() === "error") errors.push(m.text());
-      });
-      await page.goto(`${WEB}${path}`, { waitUntil: "networkidle" });
-      await page.evaluate((s) => sessionStorage.setItem("np.session", JSON.stringify(s)), who.session);
-      await page.reload({ waitUntil: "networkidle" });
-      return page;
-    };
-    try {
-      const one = await tab(ada, "/app/pal/?tool=dump");
-      const field = one.getByLabel("A thought, a worry, a to-do");
-      await field.fill("Ada in tab one");
-      await field.press("Enter");
-      await one.getByText("Ada in tab one", { exact: true }).waitFor();
-      const two = await tab(bea, "/app/");
-      await two.getByRole("slider").waitFor({ timeout: 10000 });
-      const heading = (p) => p.getByRole("heading", { level: 1, name: "Another account is open in this browser" });
-      check(await shows(heading(one)), "two tabs: the earlier tab steps back when another account signs in", "two tabs: the earlier tab still shows its things");
-      check((await one.getByText("Ada in tab one").count()) === 0, "two tabs: nothing personal shows in the earlier tab", "two tabs: Ada’s note still shows");
-      await one.bringToFront();
-      await shot(one, "another-account-1440-signal");
-      await axe(one, "another account in another tab");
-      await one.getByRole("button", { name: "Continue here" }).click();
-      check(await shows(one.getByLabel("A thought, a worry, a to-do")), "two tabs: Continue here shows Pal again in tab one", "two tabs: Continue here didn't bring the app back");
-      check(await shows(heading(two)), "…and the other tab steps back instead", "two tabs: the other tab didn't step back");
-      checkErrors(errors, "two tabs");
-    } catch (e) {
-      fail(`two tabs: ${String(e).split("\n")[0]}`);
-    }
-    await ctx.close();
-  }
-}
+  // Two accounts in two tabs: the later sign-in takes this browser; the
+  // other tab shows nothing personal until its person goes on there.
+  const ada = await account("qa-ada@example.com", "qa-ada-password", "Ada");
+  const bea = await account("qa-bea@example.com", "qa-bea-password", "Bea");
+  const v = await open(browser, { signedIn: false });
+  const tab = async (who, path) => {
+    const page = await v.context.newPage();
+    await page.goto(`${WEB}${path}`);
+    await page.evaluate((s) => sessionStorage.setItem("np.session", JSON.stringify(s)), who.session);
+    await page.reload();
+    return page;
+  };
+  const one = await tab(ada, "/app/pal/?tool=dump");
+  await one.getByPlaceholder("A thought, a worry, a to-do").fill(`Ada in tab one ${run}`);
+  await one.keyboard.press("Enter");
+  await one.getByText(`Ada in tab one ${run}`, { exact: true }).waitFor();
+  const two = await tab(bea, "/app/");
+  const heading = (p) => p.getByRole("heading", { level: 1, name: "Another account is open in this browser" });
+  check((await shows(heading(one))) && (await one.getByText(`Ada in tab one ${run}`).count()) === 0, "two tabs: the earlier one steps back and shows nothing");
+  await axe(one, "another account in another tab");
+  await button(one, "Continue here").click();
+  check(await shows(one.getByPlaceholder("A thought, a worry, a to-do")), "Continue here brings it back");
+  check(await shows(heading(two)), "and the other one steps back");
+  await v.close();
+});
 
-// ---- the look follows the account ------------------------------------------------------
-
-async function lookSync(browser) {
-  console.log("\nthe look follows the account");
-  const vp = VIEWPORTS[0];
-  const skin = SKINS[0];
+await part("look", async () => {
   const cy = await account("qa-cy@example.com", "qa-cy-password", "Cy");
   const saved = { skin: "classic", classic: { theme: "sepia", accent: "green" }, pal: { name: "Moss", talk: "Direct" }, updatedAt: new Date().toISOString() };
-  const put = await apiJson("/me/appearance", cy.token, { method: "PUT", json: { appearance: saved } });
-  if (put.status !== 200) throw new Error(`couldn't save a look for the check (${put.status})`);
-  const ctx = await context(browser, vp, skin, { signedIn: false, session: cy.session, day: null });
-  const { page, errors } = await open(ctx, "/app/settings/");
+  await api("/me/appearance", { token: cy.token, method: "PUT", json: { appearance: saved } });
+  const v = await open(browser, { session: cy.session });
+  const { page } = v;
+  const server = async () => (await api("/me/appearance", { token: cy.token })).appearance;
   const theme = () => page.evaluate(() => `${document.documentElement.dataset.skin}/${document.documentElement.dataset.theme}`);
-  const themeIs = (want) => page.waitForFunction((w) => `${document.documentElement.dataset.skin}/${document.documentElement.dataset.theme}` === w, want, { timeout: 8000 }).then(() => true, () => false);
-  const server = async () => (await apiJson("/me/appearance", cy.token)).data?.appearance ?? null;
-  const pick = (name) => page.getByRole("group", { name: "Theme" }).getByRole("button", { name, exact: true }).click();
-  try {
-    await signInUI(page, cy);
-    await page.getByRole("heading", { level: 1, name: "Settings" }).waitFor({ timeout: 10000 });
-    check(await themeIs("classic/sepia"), "a look saved on the server shows after signing in (Classic, Sepia)", `the server’s look didn't show (${await theme()})`);
-    const name = page.locator("section#pal").getByLabel("Name");
-    check((await name.inputValue()) === "Moss", "…with Pal’s name from the server (Moss)", `Pal is called “${await name.inputValue()}”, not Moss`);
-    await shot(page, "settings-look-synced-1440-signal");
+  const pick = (name) => button(page.getByRole("group", { name: "Theme" }), name).click();
+  await page.goto(`${WEB}/app/settings/#look`);
+  check(await until(async () => (await theme()) === "classic/sepia", 8000), "the look saved on the server shows after signing in", await theme());
+  await pick("Light");
+  await page.goto(`${WEB}/app/settings/#pal`);
+  const name = page.getByLabel("Name");
+  check((await name.inputValue()) === "Moss", "with Pal's name");
+  await name.fill("Fern");
+  await page.keyboard.press("Enter");
+  check(await until(async () => { const a = await server(); return a.classic.theme === "light" && a.pal.name === "Fern" && a.pal.talk === "Direct"; }, 8000, 300), "a change here reaches the server");
+  await page.goto(`${WEB}/app/settings/#look`);
+  const newer = { ...saved, classic: { theme: "dark", accent: "cyan" }, updatedAt: new Date(Date.now() + 1000).toISOString() };
+  await page.route("**/api/me/appearance", (route) => (route.request().method() === "PUT" ? answer(409, { error: "stale appearance", appearance: newer })(route) : route.continue()));
+  await pick("Sepia");
+  check(await until(async () => (await theme()) === "classic/dark", 8000), "a newer look from another device wins");
+  await page.unroute("**/api/me/appearance");
+  await page.route("**/api/me/appearance", (route) => route.abort());
+  await pick("Sepia");
+  await sleep(2500);
+  check((await server()).classic.theme === "light", "without the server a change waits here");
+  await page.unroute("**/api/me/appearance");
+  await page.reload();
+  check(await until(async () => (await server()).classic.theme === "sepia", 8000, 300), "and goes up the next time");
+  noErrors(v, "look", /409|Failed to load/);
+  await v.close();
+});
 
-    // A change here reaches the server about a second later, Pal's name too.
-    await pick("Light");
-    await name.fill("Fern");
-    await name.press("Enter");
-    const up = await poll(async () => {
-      const a = await server();
-      return a?.classic?.theme === "light" && a?.pal?.name === "Fern" && a?.pal?.talk === "Direct";
-    }, 8000);
-    check(up, "a change in the app reaches the server (Light, Pal called Fern)", `the change didn't reach the server (${JSON.stringify((await server())?.classic)})`);
+// ---- as an app -------------------------------------------------------------------------------
 
-    // 409: the server holds a newer copy, so this browser takes it.
-    const stored = { ...saved, classic: { theme: "dark", accent: "cyan" }, pal: { name: "Moss", talk: "Nerdy" }, updatedAt: new Date(Date.now() + 1000).toISOString() };
-    await page.route(`${API}/api/me/appearance`, (route) =>
-      route.request().method() === "PUT"
-        ? route.fulfill({ status: 409, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ error: "stale appearance", appearance: stored }) })
-        : route.continue(),
-    );
-    await pick("Sepia");
-    check(await themeIs("classic/dark"), "409: the newer copy from the server is taken (Dark)", `409: the stored copy wasn't taken (${await theme()})`);
-    await page.unroute(`${API}/api/me/appearance`);
-
-    // Offline: the change waits here, and goes up on the next load.
-    await page.route(`${API}/api/me/appearance`, (route) => route.abort("internetdisconnected"));
-    await pick("Sepia");
-    await page.waitForTimeout(2500);
-    check((await server())?.classic?.theme === "light", "offline: the change waits in this browser", `offline: the server changed anyway (${(await server())?.classic?.theme})`);
-    await page.unroute(`${API}/api/me/appearance`);
-    await page.reload({ waitUntil: "networkidle" });
-    const later = await poll(async () => (await server())?.classic?.theme === "sepia", 8000);
-    check(later, "…and goes up on the next load", `after the reload the server has ${(await server())?.classic?.theme}`);
-    checkErrors(errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e)), "look sync");
-  } catch (e) {
-    fail(`look sync: ${String(e).split("\n")[0]}`);
-    await page.screenshot({ path: `${OUT}/FAILED-look-sync.png` }).catch(() => undefined);
+await part("install", async () => {
+  const v = await open(browser);
+  const { page, context } = v;
+  await page.goto(`${WEB}/app/`);
+  const manifest = await page.evaluate(async () => {
+    const href = document.querySelector('link[rel="manifest"]').href;
+    const m = await (await fetch(href)).json();
+    const icons = await Promise.all(m.icons.map(async (i) => (await fetch(new URL(i.src, href))).ok));
+    return { start: new URL(m.start_url, href).pathname, scope: new URL(m.scope, href).pathname, display: m.display, maskable: m.icons.some((i) => /maskable/.test(i.purpose ?? "")), sizes: m.icons.map((i) => i.sizes), icons: icons.every(Boolean) };
+  });
+  check(manifest.start.endsWith("/app/") && manifest.scope.endsWith("/app/") && manifest.display === "standalone" && manifest.maskable && manifest.icons && manifest.sizes.includes("192x192") && manifest.sizes.includes("512x512"), "it can be installed", manifest);
+  if (BROWSER === "firefox") {
+    await v.close();
+    return section("  (Playwright's Firefox has no service workers)");
   }
-  await ctx.close();
-}
+  check(await until(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 20000, 200), "it is kept for opening without a connection");
+  await page.goto(`${WEB}/app/library/`);
+  await page.getByRole("list", { name: "All documents" }).waitFor({ timeout: 8000 });
+  await sleep(1000);
+  const kept = await page.evaluate(async () => {
+    const out = [];
+    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) out.push(r.url);
+    return out;
+  });
+  check(kept.length > 40 && kept.every((u) => new URL(u).origin === new URL(WEB).origin && !/\/api\//.test(u)), "no answer of the server is in there", kept.find((u) => /\/api\//.test(u)));
+  await context.setOffline(true);
+  for (const [path, what] of [["", /^(Good|Hello)/], ["library/", /^Library/], ["pal/", /^Pal/], ["settings/", /^Settings/]]) {
+    await page.goto(`${WEB}/app/${path}`).catch(() => undefined);
+    check(await shows(page.getByRole("heading", { level: 1, name: what }), 8000), `without a connection: /app/${path}`);
+  }
+  check(await shows(page.getByText(/^You’re offline\./)), "it says so");
+  await page.goto(`${WEB}/app/calm/`).catch(() => undefined);
+  check(await shows(page.getByRole("heading", { name: "Cold water" })), "and the calming steps");
+  await context.setOffline(false);
+  await v.close();
 
-// ---- run -------------------------------------------------------------------------------------
+  // A new version: served from a copy of the site by serve.mjs, which has to
+  // run on its own with nothing but csp.mjs beside it.
+  const site = resolve(here, "../../out");
+  if (!existsSync(join(site, "app/sw.js"))) return section("  (no built site beside this script: the update isn't checked)");
+  const folder = mkdtempSync(join(tmpdir(), "np-site-"));
+  cpSync(site, join(folder, "site"), { recursive: true });
+  for (const f of ["serve.mjs", "csp.mjs"]) cpSync(resolve(here, "..", f), join(folder, f));
+  const port = 4590 + Math.floor(Math.random() * 9);
+  const server = execFile(process.execPath, [join(folder, "serve.mjs"), join(folder, "site")], { cwd: tmpdir(), env: { PATH: process.env.PATH, HOST: "127.0.0.1", PORT: String(port) } });
+  try {
+    const at = `http://127.0.0.1:${port}`;
+    await until(() => fetch(`${at}/app/`).then((r) => r.ok, () => false), 8000);
+    const w = await open(browser, { signedIn: false });
+    await w.page.goto(`${at}/app/`);
+    await until(() => w.page.evaluate(() => Boolean(navigator.serviceWorker.controller)), 20000, 200);
+    const worker = join(folder, "site/app/sw.js");
+    writeFileSync(worker, readFileSync(worker, "utf8").replace(/"version":"[^"]+"/, '"version":"next"'));
+    await w.page.evaluate(() => (window.qaSame = true));
+    await w.page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    check(await shows(w.page.getByText("A new version is ready."), 20000), "a new version says that it is there");
+    check(await w.page.evaluate(() => window.qaSame === true), "and never reloads by itself");
+    await button(w.page, "Reload").click();
+    check(await until(() => w.page.evaluate(async () => !window.qaSame && (await caches.keys()).join() === "np-app-next").catch(() => false), 15000, 200), "Reload brings it in, and only it stays");
+    await w.close();
+    const head = async (path, headers = {}) => (await fetch(`${at}${path}`, { headers })).headers;
+    const script = /\/_next\/static\/[^"]+\.js/.exec(readFileSync(join(folder, "site/app/index.html"), "utf8"))[0];
+    check(/immutable/.test((await head(script)).get("cache-control")) && /no-cache/.test((await head("/app/")).get("cache-control")) && /no-cache/.test((await head("/app/sw.js")).get("cache-control")), "files that never change are kept for a year, pages are asked for again");
+    check((await head("/app/")).get("content-security-policy")?.includes("frame-ancestors 'none'"), "every page comes with its content policy");
+    const tag = (await head("/app/")).get("etag");
+    check((await fetch(`${at}/app/`, { headers: { "If-None-Match": tag } })).status === 304, "and unchanged pages aren't sent again");
+    check((await fetch(`${at}/..%2f..%2fetc/passwd`)).status === 404 && (await fetch(`${at}/nothing/here/`)).status === 404, "nothing outside the site is served");
+  } finally {
+    server.kill();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
 
-const browser = await chromium.launch({ args: ["--use-gl=swiftshader"] });
-try {
-  const login = await token();
-  const session = { token: login.token, base: API, user: login.user ?? null };
-  for (const vp of VIEWPORTS) {
-    for (const skin of SKINS) {
-      console.log(`\n${vp.name} · ${skin.name}`);
-      for (const st of STATES) {
-        if (ONLY.length && !ONLY.includes(st.name)) continue;
-        const label = `${st.name} @${vp.name} ${skin.name}`;
-        const ctx = await context(browser, vp, skin, { signedIn: st.signedIn, session });
-        const { page, errors } = await open(ctx, st.path);
-        try {
-          await st.run(page);
-          await page.waitForTimeout(300);
-          await shot(page, `${st.name}-${vp.name}-${skin.name}`, { full: Boolean(st.full) });
-          await axe(page, label);
-        } catch (e) {
-          fail(`${label}: ${String(e).split("\n")[0]}`);
-          await page.screenshot({ path: `${OUT}/FAILED-${st.name}-${vp.name}-${skin.name}.png` }).catch(() => undefined);
+// ---- how it fits ------------------------------------------------------------------------------
+
+const SCREENS = [
+  ["home", "app/", /^(Good|Hello)/],
+  ["library", "app/library/", /^Library/],
+  ["Pal", "app/pal/", /./],
+  ["Pal, talk", "app/pal/?tool=talk", /./],
+  ["settings", "app/settings/", /^Settings/],
+  ["settings, look", "app/settings/#look", /./],
+  ["settings, account", "app/settings/#account", /./],
+  ["calm", "app/calm/", /./],
+];
+const PUBLIC = [
+  ["landing", "", /Read it/],
+  ["learn", "learn/", /./],
+  ["lesson", "learn/interference/", /./],
+  ["make it yours", "appearance/", /./],
+  ["privacy", "privacy/", /./],
+];
+
+/** Everything that can be pressed is big enough; links inside a sentence are words. */
+const small = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("button, a[href], select, input:not([type=hidden]), [role=slider], [role=tab]")]
+      .filter((x) => x.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false && !x.closest("[inert], [aria-hidden=true]"))
+      .filter((x) => !(x.tagName === "A" && x.closest("p, dd, li")?.textContent.trim() !== x.textContent.trim() && getComputedStyle(x).display === "inline"))
+      .map((x) => [x, (x.labels?.[0] ?? x).getBoundingClientRect()])
+      .filter(([x, b]) => b.width > 1 && b.height > 1 && (b.height < 44 || b.width < 44) && !x.classList.contains("np-skip") && x.type !== "file")
+      .map(([x, b]) => `${x.getAttribute("aria-label") || x.textContent.trim().slice(0, 24) || x.tagName} ${Math.round(b.width)}×${Math.round(b.height)}`),
+  );
+
+await part("fit", async () => {
+  for (const look of Object.keys(LOOKS)) {
+    for (const size of ["phone", "desktop"]) {
+      const v = await open(browser, { size, look });
+      for (const [name, path, title] of [...SCREENS, ...PUBLIC]) {
+        await v.page.goto(`${WEB}/${path}`);
+        await shows(v.page.getByRole("heading", { name: title }));
+        await sleep(name === "library" ? 900 : 350);
+        await axe(v.page, `${name}, ${size}, ${look}`);
+        if (look === "signal") {
+          await fits(v.page, `${name}, ${size}`);
+          const tiny = await small(v.page);
+          check(tiny.length === 0, `${name}, ${size}: everything can be pressed`, tiny.slice(0, 5));
+          await v.page.screenshot({ path: `${OUT}/${name.replace(/\W+/g, "-")}-${size}.png` });
         }
-        checkErrors(errors, label);
-        await ctx.close();
       }
+      noErrors(v, `${size}, ${look}`);
+      await v.close();
     }
   }
-  if (!ONLY.length || ONLY.includes("behaviour")) await behaviour(browser, session);
-  if (!ONLY.length || ONLY.includes("accounts")) await accounts(browser);
-  if (!ONLY.length || ONLY.includes("look")) await lookSync(browser);
-} finally {
-  await browser.close();
-}
+  for (const [name, viewport, big] of [["200 % text on a phone", { width: 390, height: 844 }, true], ["200 % text on a desktop", { width: 1280, height: 800 }, true], ["320 × 256", { width: 320, height: 256 }], ["a phone lying down", { width: 844, height: 390 }]]) {
+    const v = await open(browser, { size: "desktop", context: { viewport } });
+    if (big) await v.context.addInitScript(() => document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = "200%")));
+    for (const [what, path] of [...SCREENS, ...PUBLIC]) {
+      await v.page.goto(`${WEB}/${path}`);
+      await sleep(450);
+      const over = await v.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      const cut = await v.page.evaluate(() =>
+        [...document.querySelectorAll("button, a[href], h1, h2, h3, label, p")]
+          .filter((x) => x.checkVisibility?.({ visibilityProperty: true }) !== false && x.scrollWidth > x.clientWidth + 2 && getComputedStyle(x).overflow === "hidden" && getComputedStyle(x).textOverflow !== "ellipsis" && x.clientWidth > 2)
+          .map((x) => x.textContent.trim().slice(0, 30)),
+      );
+      check(over <= 1 && cut.length === 0, `${name}: ${what}`, { over, cut: cut.slice(0, 3) });
+    }
+    await v.close();
+  }
+});
 
-console.log(failures ? `\n✗ ${failures} problem(s). Screenshots: ${OUT}` : `\n✓ all good. Screenshots: ${OUT}`);
-process.exit(failures ? 1 : 0);
+await browser.close();
+finish();

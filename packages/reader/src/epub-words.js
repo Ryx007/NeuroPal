@@ -1,13 +1,17 @@
-// The words of one EPUB chapter, counted as the reading page counts them
-// (packages/reader/page/frame.js, tokenize; the server does the same in
-// neuropal-backend/src/services/epubWords.js), but without a page: for a chapter
-// nobody has on the screen. With the screen off the web view gets no commands,
-// and the voice still has to go on into the next chapter.
+// The words of one EPUB chapter without a page. The reading page counts them
+// itself (page/frame.js, tokenize) and its count is the one that rules; this one
+// is for when there is no page: with the screen off a web view gets no commands,
+// and the voice still has to go on into the next chapter. It must say the same
+// as the page (e2e/books.test.mjs compares every case) and as the server, which
+// counts chapters when a book arrives (neuropal-backend/src/services/epubWords.js).
 //
 //   chapterTokens(xhtml) → { words, kinds, pids, glue, quiet }
-//
-// What the page says about a chapter counts more than this: only the page knows
-// what the book's styles hide.
+//     kinds   "w" a word, "eq" an equation, "img" a picture or drawing
+//     pids    the paragraph of each word
+//     glue    words that go on the one before without a space: "un" + "likely"
+//     quiet   [from, to] ranges that count but aren't read aloud: text the markup
+//             hides, and the little numbers that point to notes. What a book's
+//             stylesheet hides only the page knows.
 //
 // One pass over the string, no regular expression that can backtrack.
 
@@ -81,8 +85,8 @@ export function chapterTokens(xhtml) {
   const words = [];
   const kinds = [];
   const pids = [];
-  const glue = []; // words that go on the one before without a space: "un" + "likely"
-  const quiet = []; // [from, to]: counted, not spoken
+  const glue = [];
+  const quiet = [];
   const stack = []; // the elements around: { name, block, silent, sup, link }
   let made = 0; // blocks so far; 0 is the body
   let lastBlock = null;

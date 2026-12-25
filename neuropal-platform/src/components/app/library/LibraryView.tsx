@@ -297,7 +297,7 @@ export function LibraryView() {
       {visible.length ? (
         <>
           <h2 id={`${ids}-all`} className="np-sr-only">
-            {plain ? "All documents" : `${visible.length} documents`}
+            {plain ? "All documents" : visible.length === 1 ? "1 document" : `${visible.length} documents`}
           </h2>
           <ul className={styles.docs} data-view={prefs.libraryView} aria-labelledby={`${ids}-all`}>
             {visible.map((d) => (

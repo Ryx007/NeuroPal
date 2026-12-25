@@ -19,7 +19,7 @@ export function TimeField({ label, value, onChange }) {
       <T as="label" style={{ marginBottom: 6 }}>
         {label}
       </T>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <Part label="Hour" value={value.hour} max={23} onChange={(hour) => onChange({ ...value, hour })} onStep={(d) => step(d, 0)} />
         <T as="page">:</T>
         <Part label="Minute" value={value.minute} max={59} onChange={(minute) => onChange({ ...value, minute })} onStep={(d) => step(0, d * 5)} />
@@ -37,16 +37,13 @@ function Part({ label, value, max, onChange, onStep }) {
     setDraft(digits);
     if (digits) onChange(Math.min(max, parseInt(digits, 10)));
   };
+  const stepBy = (d) => () => {
+    setDraft(null);
+    onStep(d);
+  };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <IconButton
-        icon="remove"
-        label={`${label} earlier`}
-        onPress={() => {
-          setDraft(null);
-          onStep(-1);
-        }}
-      />
+    <View style={{ alignItems: "center" }}>
+      <IconButton icon="expand-less" label={`${label} later`} onPress={stepBy(1)} />
       <TextInput
         value={draft ?? two(value)}
         onFocus={() => setDraft(two(value))}
@@ -54,10 +51,12 @@ function Part({ label, value, max, onChange, onStep }) {
         onBlur={() => setDraft(null)}
         keyboardType="number-pad"
         selectTextOnFocus
+        maxFontSizeMultiplier={1.6}
         accessibilityLabel={label}
         style={{
-          minWidth: 68,
+          width: 84,
           minHeight: 56,
+          paddingHorizontal: 4,
           textAlign: "center",
           borderWidth: 1.5,
           borderColor: palette.control,
@@ -68,14 +67,7 @@ function Part({ label, value, max, onChange, onStep }) {
           fontSize: 26,
         }}
       />
-      <IconButton
-        icon="add"
-        label={`${label} later`}
-        onPress={() => {
-          setDraft(null);
-          onStep(1);
-        }}
-      />
+      <IconButton icon="expand-more" label={`${label} earlier`} onPress={stepBy(-1)} />
     </View>
   );
 }

@@ -1,6 +1,6 @@
-// Settings → Backend connection: which addresses are tried, which one is
-// in use, why the others failed, and a custom address field. The sign-in
-// screen shows the same body in a sheet ("Change server").
+// The server the app talks to: which one, whether it answers, and a field to
+// type another. Shown under Settings, Advanced, and from the sign-in screen
+// ("Change").
 
 import 'dart:async';
 
@@ -8,36 +8,34 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/backend.dart';
+import '../data/server_address.dart';
 import '../theme/np_style.dart';
 import '../widgets/np_buttons.dart';
-import '../widgets/np_text.dart';
 import 'settings_section.dart';
 
 class BackendSection extends StatelessWidget {
   const BackendSection({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const SettingsSection(
-      title: 'Backend connection',
-      children: [BackendConnectionBody()],
-    );
-  }
+  Widget build(BuildContext context) =>
+      const SettingsSection(title: 'Server', children: [ServerEditor()]);
 }
 
-/// The section's content without its panel and title.
-class BackendConnectionBody extends StatefulWidget {
-  const BackendConnectionBody({super.key});
+class ServerEditor extends StatefulWidget {
+  const ServerEditor({super.key, this.onSaved});
+
+  /// Another server is in use now.
+  final VoidCallback? onSaved;
 
   @override
-  State<BackendConnectionBody> createState() => _BackendConnectionBodyState();
+  State<ServerEditor> createState() => _ServerEditorState();
 }
 
-class _BackendConnectionBodyState extends State<BackendConnectionBody> {
+class _ServerEditorState extends State<ServerEditor> {
   late final TextEditingController _address = TextEditingController(
-    text: context.read<Backend>().customAddress ?? '',
+    text: context.read<Backend>().customServer ?? '',
   );
-  String? _addressError;
+  String? _problem;
 
   @override
   void dispose() {
@@ -45,32 +43,25 @@ class _BackendConnectionBodyState extends State<BackendConnectionBody> {
     super.dispose();
   }
 
-  Future<void> _save(Backend backend, {bool clear = false}) async {
-    if (clear) _address.clear();
-    final error = await backend.setCustomAddress(clear ? null : _address.text);
+  Future<void> _use(String? address) async {
+    final backend = context.read<Backend>();
+    final before = backend.server;
+    final problem = await backend.setServer(address);
     if (!mounted) return;
-    setState(() => _addressError = error);
-    if (error == null && backend.customAddress != null) {
-      _address.text = backend.customAddress!;
-    }
+    setState(() => _problem = problem);
+    if (problem != null) return;
+    _address.text = backend.customServer ?? '';
+    if (backend.server != before && backend.isOnline) widget.onSaved?.call();
   }
 
   @override
   Widget build(BuildContext context) {
     final s = NpStyle.of(context);
     final backend = context.watch<Backend>();
-    final active = backend.active;
-
-    final String status;
-    switch (backend.state) {
-      case BackendState.checking:
-        status = 'Checking…';
-      case BackendState.online:
-        status = 'Connected via ${active!.label}';
-      case BackendState.offline:
-        status = 'Offline — no address answered';
-    }
-
+    final name = serverName(backend.server);
+    final typed = _address.text.trim();
+    final plain =
+        typed.isNotEmpty && !isEncrypted(parseServerAddress(typed).base ?? 's');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -78,137 +69,79 @@ class _BackendConnectionBodyState extends State<BackendConnectionBody> {
           liveRegion: true,
           child: Row(
             children: [
-              Led(on: backend.isOnline),
+              Icon(
+                switch (backend.state) {
+                  BackendState.online => Icons.check_circle_outline_rounded,
+                  BackendState.checking => Icons.more_horiz_rounded,
+                  BackendState.offline => Icons.cloud_off_rounded,
+                },
+                size: 22,
+                color: s.textMuted,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  status,
-                  style: s.fonts.body(15, s.text, weight: FontWeight.w700),
+                  switch (backend.state) {
+                    BackendState.online => 'Connected to $name',
+                    BackendState.checking => 'Looking for $name…',
+                    BackendState.offline => backend.offlineMessage(),
+                  },
+                  style: s.fonts.body(16, s.text),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        for (final c in backend.candidates)
-          _CandidateRow(
-            candidate: c,
-            result: backend.results
-                .where((r) => r.candidate.base == c.base)
-                .firstOrNull,
-            active: active?.base == c.base,
-          ),
-        const SizedBox(height: 6),
-        Text(
-          'Tried in this order; the first one that answers is used. Each '
-          'server has its own sign-in.',
-          style: s.fonts.body(13, s.textFaint),
-        ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         TextField(
           controller: _address,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          style: s.fonts.mono(14.5, s.text),
+          enableSuggestions: false,
+          style: s.fonts.body(16, s.text),
           decoration: InputDecoration(
-            labelText: 'Custom address (tried first)',
-            hintText: 'http://192.168.1.20:4000',
-            errorText: _addressError,
+            labelText: 'Another server',
+            hintText: 'https://',
+            errorText: _problem,
+            errorMaxLines: 3,
           ),
-          onSubmitted: (_) => _save(backend),
+          onChanged: (_) => setState(() => _problem = null),
+          onSubmitted: _use,
         ),
-        const SizedBox(height: 10),
+        if (plain) ...[
+          const SizedBox(height: 8),
+          Text(
+            'This address isn’t encrypted. Fine at home or over Tailscale, '
+            'not on a network you share with strangers.',
+            style: s.fonts.body(14, s.textMuted),
+          ),
+        ],
+        const SizedBox(height: 12),
         Wrap(
           spacing: 10,
           runSpacing: 10,
           children: [
             NpButton(
-              label: 'Save address',
-              onPressed: () => _save(backend),
-            ),
-            if (backend.customAddress != null)
-              NpButton(
-                label: 'Clear',
-                kind: NpButtonKind.ghost,
-                onPressed: () => _save(backend, clear: true),
-              ),
-            NpButton(
-              label: 'Check now',
-              icon: Icons.network_check_rounded,
-              kind: NpButtonKind.ghost,
-              onPressed: backend.state == BackendState.checking
+              label: 'Use this server',
+              onPressed: typed.isEmpty
                   ? null
-                  : () => unawaited(backend.probe()),
+                  : () => unawaited(_use(_address.text)),
             ),
+            if (backend.customServer != null)
+              NpButton(
+                label: 'Use ${serverName(backend.defaultServer)}',
+                kind: NpButtonKind.ghost,
+                onPressed: () => unawaited(_use(null)),
+              ),
+            if (backend.state == BackendState.offline)
+              NpButton(
+                label: 'Try again',
+                kind: NpButtonKind.ghost,
+                onPressed: () => unawaited(backend.retry()),
+              ),
           ],
         ),
       ],
-    );
-  }
-}
-
-class _CandidateRow extends StatelessWidget {
-  const _CandidateRow({
-    required this.candidate,
-    required this.result,
-    required this.active,
-  });
-
-  final BackendCandidate candidate;
-  final CandidateResult? result;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = NpStyle.of(context);
-    final r = result;
-    final String state;
-    final IconData icon;
-    final Color color;
-    if (r == null) {
-      state = 'not checked yet';
-      icon = Icons.help_outline_rounded;
-      color = s.textFaint;
-    } else if (r.reachable) {
-      state = 'answers${r.latencyMs == null ? '' : ' in ${r.latencyMs} ms'}';
-      icon = Icons.check_circle_outline_rounded;
-      color = s.accentText;
-    } else {
-      state = r.error ?? 'no answer';
-      icon = Icons.cancel_outlined;
-      color = s.warn;
-    }
-    return Semantics(
-      container: true,
-      label:
-          '${candidate.label}, ${candidate.base}: $state${active ? ', in use' : ''}',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(icon, size: 20, color: color),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${candidate.label}${active ? '  ·  in use' : ''}',
-                    style: s.fonts.body(14.5, s.text, weight: FontWeight.w700),
-                  ),
-                  Text(candidate.base, style: s.fonts.mono(12, s.textMuted)),
-                  Text(state, style: s.fonts.body(13, color)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

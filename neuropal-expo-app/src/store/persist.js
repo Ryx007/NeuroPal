@@ -48,7 +48,13 @@ export const PARTS = [
     save: (s) => ({ docs: s.library.docs.map((d) => without(d, ["toc", "pageMap", "epub"])) }),
     load: hydrateLibrary,
   },
-  { key: "np.reader.v2", name: "your questions about documents", of: (s) => [s.reader.messages], save: (s) => ({ messages: s.reader.messages }), load: hydrateReader },
+  {
+    key: "np.reader.v2",
+    name: "your questions about documents and the reader’s settings",
+    of: (s) => [s.reader.messages, s.reader.settings],
+    save: (s) => ({ messages: s.reader.messages, settings: s.reader.settings }),
+    load: hydrateReader,
+  },
   { key: "np.focus.v1", name: "the focus timer", of: (s) => [s.focus], save: (s) => s.focus, load: hydrateFocus },
   { key: "np.reminders.v1", name: "your reminders", of: (s) => [s.reminders.items], save: (s) => ({ items: s.reminders.items }), load: hydrateReminders },
   { key: "np.flashcards.v1", name: "your flashcards", of: (s) => [s.flashcards.byDoc], save: (s) => ({ byDoc: s.flashcards.byDoc }), load: hydrateFlashcards },
@@ -61,8 +67,9 @@ export const PARTS = [
   },
 ];
 
-// The folders of files (services/fileStore.js) that belong to an account.
-const FOLDERS = ["notes"];
+// The folders of files (services/fileStore.js) that belong to an account, each
+// named folder + space: the notes, and what the reader keeps (src/reader/offline.js).
+const FOLDERS = ["notes", "places", "marks", "documents", "covers"];
 
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -402,6 +409,8 @@ export function createPersistence({ store, kv, files, tell = () => {} }) {
     /** Everything changed so far, now (the app is going to the background). */
     flush: collect,
     who: () => people.now,
+    /** What this account's own names end in: "" | "@id" | null (nobody is here). */
+    space: () => space,
     stop() {
       unsubscribe();
       clearTimeout(timer);

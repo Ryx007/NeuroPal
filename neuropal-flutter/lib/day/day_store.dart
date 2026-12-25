@@ -371,10 +371,14 @@ class DayStore extends ChangeNotifier {
     if (_owner == account) return;
     final owner = _owner;
     if (owner != null) {
-      unawaited(prefs.setString(_awayKey(owner), jsonEncode(_toJson())));
+      unawaited(prefs.setString(_awayKey(owner), jsonEncode(_toStorage())));
     }
     final away = _readSaved(_awayKey(account));
-    if (away == null || !_read(away)) _clear();
+    if (away == null) {
+      _clear();
+    } else {
+      _restore(away);
+    }
     _owner = account;
     _save();
     unawaited(prefs.remove(_awayKey(account)));
@@ -633,18 +637,17 @@ class DayStore extends ChangeNotifier {
         return false;
       });
 
-  void _load() {
-    Object? saved;
-    final raw = prefs.getString(storageKey);
-    if (raw != null) {
-      try {
-        saved = jsonDecode(raw);
-      } on FormatException {
-        // A broken save starts a fresh day rather than crash the app.
-        saved = null;
-      }
+  void _load() => _restore(_readSaved(storageKey));
+
+  /// Null when there is none, or a broken one (a fresh day rather than a
+  /// crash).
+  Map<String, Object?>? _readSaved(String key) {
+    try {
+      final saved = jsonDecode(prefs.getString(key) ?? 'null');
+      return saved is Map ? saved.cast<String, Object?>() : null;
+    } on FormatException {
+      return null;
     }
-    _restore(saved is Map ? saved.cast<String, Object?>() : null);
   }
 
   void _restore(Map<String, Object?>? src) {
