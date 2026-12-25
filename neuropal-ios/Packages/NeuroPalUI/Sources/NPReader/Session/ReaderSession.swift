@@ -404,6 +404,9 @@ final class ReaderSession: Identifiable {
         return s
     }
 
+    /// The text runs on under the foot of the page instead of ending above it.
+    var scrolls: Bool { pageSettings.layout == .scroll }
+
     private func sendStyle() {
         guard let look else { return }
         // The type travels once: 60 to 300 KB.

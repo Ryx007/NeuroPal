@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The reader with real fingers, on the fixtures: turning, jumping and coming
@@ -39,6 +40,18 @@ final class ReaderFlowTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
+    /// The beginning of a paragraph that stands on this page as a whole: there is a word for sure.
+    private func aWord(_ app: XCUIApplication) throws -> XCUICoordinate {
+        var found: CGRect?
+        func look(_ e: any XCUIElementSnapshot) {
+            if found == nil, e.elementType == .staticText, e.frame.height > 60, app.frame.contains(e.frame) { found = e.frame }
+            if found == nil { e.children.forEach(look) }
+        }
+        look(try app.webViews.firstMatch.snapshot())
+        let paragraph = try XCTUnwrap(found, "no paragraph on this page")
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: paragraph.minX + paragraph.width * 0.3, dy: paragraph.minY + 12))
+    }
+
     func testPagesTurnAndTheControlsComeAndGo() {
         let app = open(long)
         let first = page(app)
@@ -58,6 +71,7 @@ final class ReaderFlowTests: XCTestCase {
         let app = open(long)
         let before = page(app)
         touch(app, 0.5, 0.45).tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 5))
         app.buttons["Contents"].tap()
         let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '6 Phase matching'")).firstMatch
         XCTAssertTrue(chapter.waitForExistence(timeout: 5))
@@ -69,31 +83,29 @@ final class ReaderFlowTests: XCTestCase {
         wait("and back again") { page(app) == before }
     }
 
-    func testAWordCanBeHighlightedAndTheHighlightUndone() {
+    func testAWordCanBeHighlightedAndTheHighlightUndone() throws {
         let app = open()
-        touch(app, 0.3, 0.52).press(forDuration: 0.9)
+        let word = try aWord(app)
+        word.press(forDuration: 0.9)
         let yellow = app.buttons["Highlight in yellow"]
         XCTAssertTrue(yellow.waitForExistence(timeout: 5), "press and hold selects")
-        XCTAssertGreaterThan(abs(yellow.frame.midY - app.frame.height * 0.52), 30, "the bar isn't on the word")
+        XCTAssertGreaterThan(abs(yellow.frame.midY - word.screenPoint.y), 30, "the bar isn't on the word")
         yellow.tap()
         XCTAssertTrue(yellow.waitForNonExistence(timeout: 5))
-        touch(app, 0.3, 0.52).tap()
+        word.tap()
         let remove = app.buttons["Remove the highlight"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5), "a tap on it opens its bar")
         remove.tap()
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
         app.buttons["Undo"].tap()
-        touch(app, 0.3, 0.52).tap()
+        word.tap()
         XCTAssertTrue(remove.waitForExistence(timeout: 5), "it is there again")
     }
 
-    func testListeningGoesOnFromATappedWordAndStops() {
+    func testListeningGoesOnFromATappedWordAndStops() throws {
         let app = open(long, ["-NPReadAloud", "1"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
-        // The first line of a paragraph: there is a word for sure.
-        let paragraph = app.webViews.staticTexts.allElementsBoundByIndex.first { $0.frame.height > 60 && $0.isHittable }
-        paragraph?.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0)).withOffset(CGVector(dx: 0, dy: 12)).tap()
-        XCTAssertNotNil(paragraph, "no text")
+        try aWord(app).tap()
         XCTAssertFalse(app.buttons["Back to the library"].waitForExistence(timeout: 1.5), "a tapped word is where the voice goes, not the way to the controls")
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
@@ -119,5 +131,59 @@ final class ReaderFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Continue reading"].waitForExistence(timeout: 8))
         app.buttons["Read"].firstMatch.tap()
         wait("opened again at the same page", 12) { status(app).exists && page(app) == there }
+    }
+
+    /// Through the end of a page: one word is lit, always, and nothing stays lit behind it.
+    func testTheSpokenWordIsLitAndThePageFollows() throws {
+        let app = open(nil, ["-NPReadAloud", "1"])
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        let button = pause.frame
+        let first = page(app)
+        var lit: [[ClosedRange<Int>]] = []
+        let end = Date().addingTimeInterval(90)
+        while page(app) == first, Date() < end {
+            let picture = try Picture(XCUIScreen.main.screenshot().image)
+            lit.append(picture.bands(of: picture[Int(button.minX) + 10, Int(button.midY)], above: Int(button.minY) - 60))
+        }
+        print("A11Y-FLOW lit: \(lit)")
+        XCTAssertGreaterThan(page(app), first, "the page follows the voice")
+        // (while the page turns there may be none)
+        XCTAssertLessThanOrEqual(lit.filter(\.isEmpty).count, 1, "a word is lit")
+        XCTAssertTrue(lit.allSatisfy { $0.count <= 1 }, "only the spoken word is lit")
+    }
+}
+
+/// The screen, one dot a point.
+private struct Picture {
+    let width: Int, height: Int
+    private let dots: [UInt8]
+
+    init(_ image: UIImage) throws {
+        let (w, h) = (Int(image.size.width), Int(image.size.height))
+        let picture = try XCTUnwrap(image.cgImage)
+        var dots = [UInt8](repeating: 0, count: w * h * 4)
+        try dots.withUnsafeMutableBytes {
+            let context = try XCTUnwrap(CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.interpolationQuality = .none
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        (width, height, self.dots) = (w, h, dots)
+    }
+
+    subscript(x: Int, y: Int) -> [Int] { (0..<3).map { Int(dots[(y * width + x) * 4 + $0]) } }
+
+    /// The bands of rows in which this colour fills more than a hair's breadth.
+    func bands(of color: [Int], above bottom: Int) -> [ClosedRange<Int>] {
+        var bands: [ClosedRange<Int>] = []
+        for y in 0..<min(bottom, height) {
+            var filled = 0
+            for i in stride(from: y * width * 4, to: (y + 1) * width * 4, by: 4)
+            where abs(Int(dots[i]) - color[0]) < 12 && abs(Int(dots[i + 1]) - color[1]) < 12 && abs(Int(dots[i + 2]) - color[2]) < 12 { filled += 1 }
+            guard filled > 8 else { continue }
+            if let last = bands.last, y - last.upperBound < 12 { bands[bands.count - 1] = last.lowerBound...y } else { bands.append(y...y) }
+        }
+        return bands
     }
 }

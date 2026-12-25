@@ -138,6 +138,7 @@ struct ReaderView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 FootView(session: session, look: look, chipsOnly: stays && bars)
+                    .background { if session.scrolls { FootFade(color: look.background) } }
                     // (the row may reach into the home indicator's room, which is empty while reading)
                     .padding(.bottom, bars ? 0 : -min(14, safe.bottom))
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
@@ -190,6 +191,21 @@ struct ReaderView: View {
             if ReaderLaunch.readAloud { session.listen() }
             await session.launch(ReaderLaunch.show)
         }
+    }
+}
+
+/// In the scroll layout the text fades out before the status, so that both can be read.
+private struct FootFade: View {
+    let color: Color
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [color.opacity(0), color], startPoint: .top, endPoint: .bottom).frame(height: 24)
+            color
+        }
+        // From above the row to the edges of the screen.
+        .padding(EdgeInsets(top: -24, leading: -80, bottom: -60, trailing: -80))
+        .allowsHitTesting(false)
     }
 }
 
