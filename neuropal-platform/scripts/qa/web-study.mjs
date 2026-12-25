@@ -163,8 +163,22 @@ await part("tools", async () => {
     await button(panel, /^Again/).click();
     await soon(async () => (await front()) !== first && (await panel.getByText("0 recalled, 15 to go").count()) === 1 && /^Question/.test(await active(page)), `${size}: Again brings a card back later`);
     await button(panel, "Show answer").click();
+    // (a deck that another tab made meanwhile)
+    const decks = "np.app.studydecks.v1";
+    const beside = await v.context.newPage();
+    await beside.goto(`${WEB}/app/`);
+    await beside.evaluate(
+      ({ key, deck }) => {
+        const area = localStorage.getItem(key) ? localStorage : sessionStorage;
+        area.setItem(key, JSON.stringify({ ...JSON.parse(area.getItem(key) ?? "{}"), beside: deck }));
+      },
+      { key: decks, deck: { cards: [{ front: "a", back: "b" }], generatedAt: new Date().toISOString(), queue: [0], recalled: 0 } },
+    );
+    await beside.close();
     await button(panel, /^Got it/).click();
     await soon(async () => (await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: Got it puts it away`);
+    const kept = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), decks);
+    check(Boolean(kept.beside) && Object.keys(kept).length === 2, `${size}: and takes nothing away from the deck of another tab`, Object.keys(kept));
     await failing(page, "flashcards", answer(502, { error: "bad" }));
     await button(panel, "Make a new deck").click();
     await soon(async () => (await panel.getByText(/couldn’t make your flashcards/).count()) === 1 && (await panel.getByText("1 recalled, 14 to go").count()) === 1, `${size}: when a new deck isn't made, the old one stays`);

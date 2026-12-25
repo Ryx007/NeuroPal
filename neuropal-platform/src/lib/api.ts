@@ -135,6 +135,13 @@ export function updateSession(patch: Partial<Session>) {
   if (kept) keptSession.set({ ...kept, ...patch });
 }
 
+/**
+ * Where the signed-in account's own things are kept: this device, or, without
+ * "Keep me signed in", only this tab. Then they go with it when it closes, like
+ * the session, and nobody who opens the browser next finds them.
+ */
+export const personalArea = (): "local" | "session" => (tabSession.get() ? "session" : "local");
+
 /** true when the current session is kept on this device (localStorage). */
 export function sessionKept(): boolean {
   return !tabSession.get() && Boolean(keptSession.get());

@@ -289,6 +289,43 @@ test("a place read without a connection is sent by the next start, and once", as
   assert.deepEqual(patches("text").map((b) => b.lastWordIndex), [40]);
 });
 
+test("read on elsewhere while this phone was offline: nothing is wiped out unseen", async () => {
+  const first = await openAs("text");
+  db.offline = true;
+  first.page.turn();
+  await pass(1600);
+  first.s.stop();
+  await settle();
+  // Meanwhile the laptop got to word 500.
+  db.place.text = { ...db.place.text, lastWordIndex: 500, lastPage: 1, progress: 0.8, positionAt: "2026-12-24T10:00:00.000Z", lastOpenedAt: "2026-12-24T10:00:00.000Z" };
+  db.offline = false;
+  server.requests.length = 0;
+  await sendUnsent();
+  assert.deepEqual(patches("text"), [], "the document isn't open: it waits");
+  const { s } = await openAs("text");
+  await pass(1600);
+  assert.deepEqual([s.state.position, s.state.back], [40, 500], "this phone's place, and the other one a tap away");
+  s.goBack();
+  await pass(1600);
+  assert.equal(patches("text").at(-1).lastWordIndex, 500);
+  s.stop();
+});
+
+test("the connection comes back while reading: the server is asked before anything is written over", async () => {
+  const { s, page } = await openAs("text");
+  page.turn();
+  await pass(1600);
+  db.offline = true;
+  page.turn();
+  await pass(1600);
+  const { at } = JSON.parse(disk.get("file:///data/files/np/places/text.json"));
+  db.place.text = { ...db.place.text, lastWordIndex: 560, positionAt: new Date(Date.parse(at) - 1).toISOString() };
+  db.offline = false;
+  await pass(20000);
+  assert.deepEqual([s.state.position, s.state.back], [80, 560]);
+  s.stop();
+});
+
 test("the last word is the end: progress 1 (EXA-32)", async () => {
   const { s, page } = await openAs("text");
   page.at(0, 560, "turn");
@@ -714,4 +751,14 @@ test("in a browser on the server's own address a book's address is still a whole
   assert.equal(net.whole("/api/documents/b/epub/t/x/OPS/", "https://np.test/reader?id=b"), "https://np.test/api/documents/b/epub/t/x/OPS/");
   assert.equal(net.whole("http://10.0.0.5:4000/api/x", "https://np.test/"), "http://10.0.0.5:4000/api/x");
   assert.equal(net.whole("http://np.test/api/x", undefined), "http://np.test/api/x");
+});
+
+test("a book's style sheet from anywhere costs nothing, and its files are found", async () => {
+  const { filesIn } = await import("../src/reader/bookFiles.js");
+  for (const css of [`@import x${" ".repeat(200000)}`, "@import x ".repeat(20000), `url(${" ".repeat(200000)}`, "url( ".repeat(40000)]) {
+    const t0 = process.hrtime.bigint();
+    filesIn("Styles/a.css", css);
+    assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 1500, css.slice(0, 12));
+  }
+  assert.deepEqual(filesIn("Styles/a.css", '@import url("b.css") screen; p { background: url( ../Images/p.png ) }').sort(), ["Images/p.png", "Styles/b.css"]);
 });

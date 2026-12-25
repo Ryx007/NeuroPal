@@ -32,9 +32,12 @@ function pathFrom(from, ref) {
   return parts.join("/") || null;
 }
 
-const REFERENCE = /(\s(?:src|xlink:href|href|poster)\s*=\s*)("([^"]*)"|'([^']*)')/g;
-const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]*))\s*\)/g;
-const CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^'")\s;]+))\s*\)?\s*([^;]*);/g;
+// Every quantifier has an end: without one, a book with "@import x" and a few
+// thousand spaces after it held up the whole app for seconds.
+const REFERENCE = /(\s(?:src|xlink:href|href|poster)\s{0,20}=\s{0,20})("([^"]*)"|'([^']*)')/g;
+const CSS_URL = /url\(\s{0,20}(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^'")\s]{0,2000}))\s{0,20}\)/g;
+const CSS_IMPORT = /@import\s{1,20}(?:url\(\s{0,20})?(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^'")\s;]{1,2000}))(?:\s{0,20}\))?([^;]{0,500});/g;
+const LINK = /<link\b[^>]{0,4000}>/gi;
 const PICTURE_OR_STYLE = /\.(?:css|png|jpe?g|gif|webp|svg|avif)$/i;
 const isStyle = (path) => /\.css$/i.test(path);
 const plain = (ref) => ref.replace(/&amp;/g, "&");
@@ -104,7 +107,7 @@ export async function withSavedFiles(record, href, xhtml, room) {
   if (!files.size) return xhtml;
   const fileFor = (ref) => files.get(pathFrom(href, plain(ref)) ?? "");
   return xhtml
-    .replace(/<link\b[^>]*>/gi, (tag) => {
+    .replace(LINK, (tag) => {
       const rel = attribute(tag, "rel");
       const css = /\bstylesheet\b/i.test(rel) && !/\balternate\b/i.test(rel) ? fileFor(attribute(tag, "href")) : undefined;
       return css === undefined ? tag : `<style>${inMedia(css, attribute(tag, "media")).replace(/<\/(style)/gi, "<\\/$1")}</style>`;

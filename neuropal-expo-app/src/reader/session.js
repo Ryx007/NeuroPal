@@ -302,8 +302,7 @@ class ReaderSession {
     const { signal } = this.life;
     const [saved, place] = await Promise.all([savedDocument(this.id), savedPlace(this.id)]);
     if (signal.aborted) return;
-    this.place = openPlace({ device: place ? { position: place.position, at: place.at } : null });
-    if (place?.unsent) this.place = { ...this.place, unsent: true };
+    this.place = openPlace({ device: place });
     this.marks.load().then(async () => {
       if (signal.aborted) return;
       this.repair();
@@ -418,6 +417,7 @@ class ReaderSession {
     if (this.state.voice.on) this.stopVoice();
     this.stream = null;
     this.place = placeShown(this.place);
+    this.dropNearBack(book);
     const position = within(book, this.place.position);
     this.shownBook = null;
     this.set({ book, doc, phase: "open", problem: null, position, first: position, last: position, back: this.place.back });
@@ -721,11 +721,11 @@ class ReaderSession {
   }
 
   keepPlace() {
-    const { position, at, unsent } = this.place;
+    const { position, at, unsent, heard } = this.place;
     const { book } = this.state;
     if (!at || !book) return;
     this.keptAt = Date.now();
-    savePlace({ id: this.id, position, at, unsent, chapter: book.hasChapters ? book.chapterTitle(position) : "", body: this.placeBody() });
+    savePlace({ id: this.id, kind: book.kind, position, at, unsent, heard, chapter: book.hasChapters ? book.chapterTitle(position) : "", body: this.placeBody() });
   }
 
   /** What Home and the library say about it, without waiting for the server. */
@@ -758,15 +758,16 @@ class ReaderSession {
     this.placeFails = 0;
     this.lastReadAt ??= session?.lastOpenedAt ?? null;
     const server = placeFromSession(session, this.kind(), packPosition);
-    const before = this.place;
-    const late = !this.answered && before.moved;
     this.answered = true;
-    this.place = placeKnown(before, server);
-    // It came late and the person has moved on: their place stands, and the one
-    // the server had is a tap away.
-    const { book } = this.state;
-    if (late && !this.place.go && server && book && apart(book, server.position, before.position) > 300) this.place = { ...this.place, back: server.position };
+    this.place = placeKnown(this.place, server);
+    if (!this.place.go) this.dropNearBack();
     this.adopt();
+  }
+
+  /** A few lines away is no other place to go back to. */
+  dropNearBack(book = this.state.book) {
+    const { back, position } = this.place;
+    if (book && back !== null && apart(book, back, position) <= 300) this.place = { ...this.place, back: null };
   }
 
   /** The place object may want the page somewhere else now (another device read on). */
@@ -805,8 +806,10 @@ class ReaderSession {
       this.keepPlace();
       if (!this.life.signal.aborted && this.place.go) this.adopt();
     } catch {
-      // It is kept on this phone; again when there is quiet, or a connection.
-      if (!this.life.signal.aborted) this.later("place", () => this.sendPlace(), Math.min(120000, 5000 * 2 ** this.placeFails++));
+      // It is kept on this phone. When the server is there again it is asked
+      // first: somebody may have read on elsewhere meanwhile. askPlace sends then.
+      this.answered = false;
+      if (!this.life.signal.aborted) this.later("askPlace", () => !this.answered && this.askPlace(), Math.min(120000, 5000 * 2 ** this.placeFails++));
     }
   }
 

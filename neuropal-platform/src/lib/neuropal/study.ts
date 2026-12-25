@@ -7,9 +7,10 @@
 // signed in, and cleared when its session ends.
 //
 // Only these five calls leave the browser; nothing else is sent anywhere.
+import { personalArea } from "@/lib/api";
+import { OWN } from "@/lib/keys";
 import { createStoredValue, useStored } from "@/lib/store";
 import { ApiError, request, seg } from "./client";
-import { onForget, STUDY_DECKS_KEY } from "./localData";
 import { personalOpen } from "./owner";
 import type { Citation, Flashcard, FlashcardsReply, QuizDifficulty, StudyAnswer, StudyDepth } from "./types";
 
@@ -148,10 +149,7 @@ function parseDecks(raw: string): Decks {
   return out;
 }
 
-const decksStore = createStoredValue<Decks>({ key: STUDY_DECKS_KEY, area: "local", fallback: EMPTY_DECKS, parse: parseDecks });
-
-// localData.ts clears the stored decks by key; this drops the copy in memory.
-onForget(() => decksStore.clear());
+const decksStore = createStoredValue<Decks>({ key: OWN.decks, area: personalArea, fallback: EMPTY_DECKS, parse: parseDecks });
 
 /** This document's deck on this device, or null. */
 export function useDeck(docId: string): Deck | null {

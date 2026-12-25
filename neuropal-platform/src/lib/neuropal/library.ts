@@ -20,7 +20,7 @@ interface Library {
 
 const EMPTY: Library = { docs: null, saved: false, error: null };
 let state = EMPTY;
-let asking: Promise<void> | null = null;
+let asking: { account: string | null; answer: Promise<void> } | null = null;
 let askedAt = 0;
 const listeners = new Set<() => void>();
 
@@ -45,8 +45,11 @@ export const isProcessing = (d: NPDocument) => PROCESSING.includes(d.status as D
 
 /** Ask the server for the list. One request at a time: a slow answer is waited for, never cancelled by the next question. */
 export function refreshLibrary(): Promise<void> {
-  asking ??= (async () => {
-    const account = currentAccount();
+  const account = currentAccount();
+  if (asking?.account === account) return asking.answer;
+  const mine = { account, answer: Promise.resolve() };
+  asking = mine;
+  mine.answer = (async () => {
     if (!state.docs) {
       const list = await savedList();
       if (list && !state.docs && currentAccount() === account) set({ docs: list, saved: true });
@@ -61,9 +64,9 @@ export function refreshLibrary(): Promise<void> {
       if (currentAccount() === account) set({ error: e });
     }
   })().finally(() => {
-    asking = null;
+    if (asking === mine) asking = null;
   });
-  return asking;
+  return mine.answer;
 }
 
 /** The list if it is younger than this, else a fresh one. */

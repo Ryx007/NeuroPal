@@ -242,17 +242,15 @@ export function NotePanel() {
   const mark = useReading((s) => s.selection?.mark ?? null);
   const quote = useReading((s) => s.selection?.text ?? "");
   const [note, setNote] = useState(() => r.state.marks.find((a) => a.id === mark)?.note ?? "");
-  // Closing keeps what was typed, whichever way it closes.
+  // Kept while typing, and at once whichever way this closes, the tab included.
   const latest = useRef(note);
   useEffect(() => {
     latest.current = note;
-  }, [note]);
-  useEffect(
-    () => () => {
-      if (mark) r.saveNote(mark, latest.current);
-    },
-    [r, mark],
-  );
+    if (!mark) return;
+    const t = window.setTimeout(() => r.saveNote(mark, note), 800);
+    return () => window.clearTimeout(t);
+  }, [r, mark, note]);
+  useEffect(() => (mark ? r.typing(() => r.saveNote(mark, latest.current)) : undefined), [r, mark]);
   if (!mark) return null;
   return (
     <>

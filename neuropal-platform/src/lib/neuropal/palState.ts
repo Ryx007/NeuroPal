@@ -1,15 +1,14 @@
 "use client";
 // What Pal remembers on this device:
-//   chat  the last 30 Talk messages. Stored where the session is stored: this
-//         tab only by default, or this device when "Keep me signed in" is on;
-//         signing out clears it. (The server keeps its own copy until
+//   chat  the last 30 Talk messages. (The server keeps its own copy until
 //         "Clear chat".)
-//   sit   the running "Sit with me" session and the last notes (localStorage,
-//         so a reload never loses the timer).
+//   sit   the running "Sit with me" session and the last notes, so a reload
+//         never loses the timer.
 // Both belong to the signed-in account (owner.ts): written only while it is
-// signed in, and cleared when its session ends (localData.ts).
-import { useSyncExternalStore } from "react";
-import { sessionKept, sessionStore } from "@/lib/api";
+// signed in, where the session is (this tab, or this device when "Keep me
+// signed in" is on), and cleared when it signs out (localData.ts).
+import { personalArea } from "@/lib/api";
+import { OWN } from "@/lib/keys";
 import { createStoredValue, useStored } from "@/lib/store";
 import { freshId } from "./day";
 import { personalOpen } from "./owner";
@@ -46,31 +45,9 @@ function parseChat(raw: string): PalChatItem[] {
   return out.slice(-CHAT_KEEP);
 }
 
-const EMPTY_CHAT: PalChatItem[] = [];
-const CHAT_KEY = "np.app.palchat.v1";
-const tabChat = createStoredValue<PalChatItem[]>({ key: CHAT_KEY, area: "session", fallback: EMPTY_CHAT, parse: parseChat });
-const keptChat = createStoredValue<PalChatItem[]>({ key: CHAT_KEY, area: "local", fallback: EMPTY_CHAT, parse: parseChat });
+export const chatStore = createStoredValue<PalChatItem[]>({ key: OWN.chat, area: personalArea, fallback: [], parse: parseChat });
 
-const chatArea = () => (sessionKept() ? keptChat : tabChat);
-
-export const chatStore = {
-  subscribe(listener: () => void) {
-    const a = tabChat.subscribe(listener);
-    const b = keptChat.subscribe(listener);
-    const c = sessionStore.subscribe(listener);
-    return () => {
-      a();
-      b();
-      c();
-    };
-  },
-  get: () => chatArea().get(),
-  getServer: () => EMPTY_CHAT,
-};
-
-export function useChat(): PalChatItem[] {
-  return useSyncExternalStore(chatStore.subscribe, chatStore.get, chatStore.getServer);
-}
+export const useChat = () => useStored(chatStore);
 
 /**
  * Add a message. `account` (owner.ts `currentAccount()` when the message was
@@ -79,24 +56,8 @@ export function useChat(): PalChatItem[] {
 export function pushChat(item: { role: "user" | "pal"; text: string; crisis?: boolean; local?: boolean }, account?: string | null) {
   const t = clean(item.text, 4000);
   if (!t || !personalOpen(account)) return;
-  const area = chatArea();
   const entry: PalChatItem = { id: freshId("m"), role: item.role, text: t, at: new Date().toISOString(), crisis: Boolean(item.crisis), local: Boolean(item.local) };
-  area.set([...area.get(), entry].slice(-CHAT_KEEP));
-}
-
-/** The session moved (Keep me signed in on/off): the chat moves with it. */
-export function moveChat(toKept: boolean) {
-  const from = toKept ? tabChat : keptChat;
-  const to = toKept ? keptChat : tabChat;
-  const list = from.get();
-  if (list.length) to.set(list);
-  from.clear();
-}
-
-/** Forget the chat in this browser (both places). */
-export function clearLocalChat() {
-  tabChat.clear();
-  keptChat.clear();
+  chatStore.set([...chatStore.get(), entry].slice(-CHAT_KEEP));
 }
 
 // ---- sit with me ------------------------------------------------------------------------
@@ -170,7 +131,7 @@ function parseSit(raw: string): SitData {
   return { sit, notes };
 }
 
-export const sitStore = createStoredValue<SitData>({ key: "np.app.palsit.v1", area: "local", fallback: EMPTY_SIT, parse: parseSit });
+export const sitStore = createStoredValue<SitData>({ key: OWN.sit, area: personalArea, fallback: EMPTY_SIT, parse: parseSit });
 
 export const useSit = () => useStored(sitStore);
 

@@ -5,7 +5,7 @@
 // the laptop. So the rules live here once, as plain functions: a state and an
 // event in, a new state and what to do out. No clock, no network.
 //
-//   let s = openPlace({ device })             device = what this device saved, or null
+//   let s = openPlace({ device })             device = what this device saved ({position, at, heard, unsent}), or null
 //   s = placeKnown(s, server)                 the server answered: {position, at} or null (never opened)
 //   s = placeMoved(s, position, now, how)     how: "turn" | "voice" | "jump" | "scroll"
 //   const body = placeToSend(s)               what to PATCH, or null
@@ -13,6 +13,12 @@
 //
 // After placeKnown or placeSent, `s.go` says that the page has to move to
 // s.position (a newer place from another device); clear it with placeShown.
+//
+// The newest place counts. But who reads without a connection doesn't know what
+// was read elsewhere, and must not wipe it out unseen: `heard` is the stamp of
+// the server's place this device last heard of. If the server's is from after
+// that, a document that is open offers the way there (`back`), and a kept place
+// waits until its document is opened (placeMayGo).
 import { newerPlace } from "./index.js";
 
 /** @typedef {{position:number, at:string}} Place */
@@ -24,8 +30,10 @@ export function openPlace({ device = null } = {}) {
     at: device ? device.at : null,
     // Does anybody (this device, the server) know where the person was?
     known: device !== null,
+    // The stamp of the server's place this device last heard of.
+    heard: device?.heard ?? null,
     // The place still has to go to the server.
-    unsent: false,
+    unsent: Boolean(device?.unsent),
     // Did the person or the voice move in this app since it was opened?
     moved: false,
     // The page has to be taken to `position`.
@@ -41,7 +49,7 @@ export function openPlace({ device = null } = {}) {
 
 /** The server has answered. null = it has no place for this document. */
 export function placeKnown(s, server) {
-  const known = { ...s, known: true };
+  const known = { ...s, known: true, heard: server?.at ?? s.heard };
   if (!server || !server.at) {
     // Only this device has one: the server should have it too.
     return s.at ? { ...known, unsent: true } : known;
@@ -49,7 +57,7 @@ export function placeKnown(s, server) {
   if (!s.at) return { ...known, position: server.position, at: server.at, go: server.position !== s.position };
   const newer = newerPlace({ position: s.position, at: s.at }, server);
   if (newer.at === s.at && newer.position === s.position) {
-    return { ...known, unsent: s.unsent || server.at !== s.at || server.position !== s.position };
+    return { ...known, unsent: s.unsent || server.at !== s.at || server.position !== s.position, back: missed(s, server) ? server.position : s.back };
   }
   const elsewhere = server.position !== s.position;
   return {
@@ -63,6 +71,15 @@ export function placeKnown(s, server) {
     settled: elsewhere ? 0 : s.settled,
   };
 }
+
+/** Read somewhere else since this device last heard of it, without a word about it here. */
+const missed = (mine, server) => server.position !== mine.position && server.at !== mine.at && (!mine.heard || server.at > mine.heard);
+
+/**
+ * May a place that was kept here go to the server while its document is closed?
+ * Not over one from another device that the person hasn't seen here.
+ */
+export const placeMayGo = (kept, server) => !server || !server.at || !missed(kept, server);
 
 /**
  * The person or the voice is somewhere else now. Not for a new layout (type
@@ -104,7 +121,7 @@ export function placeToSend(s) {
 
 /** The server has stored it and says what holds now ({position, at}, or null from an older server). */
 export function placeSent(s, sent, answer) {
-  const left = { ...s, seconds: Math.max(0, s.seconds - sent.seconds) };
+  const left = { ...s, seconds: Math.max(0, s.seconds - sent.seconds), heard: answer?.at ?? sent.at ?? s.heard };
   // Moved again while it was on its way: that still has to go.
   if (sent.at && s.at === sent.at && s.position === sent.position) left.unsent = false;
   return answer && answer.at && s.at && answer.at > s.at ? placeKnown(left, answer) : left;

@@ -32,6 +32,19 @@ void main() {
     );
   });
 
+  test('a hostile style sheet costs nothing', () {
+    for (final css in [
+      '@import x${' ' * 100000}',
+      '@import x ' * 10000,
+      'url(${' ' * 100000}',
+      'url( ' * 20000,
+    ]) {
+      final clock = Stopwatch()..start();
+      filesIn('Styles/book.css', css);
+      expect(clock.elapsedMilliseconds, lessThan(2000), reason: css.substring(0, 12));
+    }
+  });
+
   test('a saved chapter carries them inside', () async {
     final files = {
       'Styles/book.css': '@import "base.css" screen; h1 { background: url(../Images/dot.png) }',

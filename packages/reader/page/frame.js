@@ -1270,6 +1270,17 @@
     },
     true,
   );
+  // The middle button opens links in a new tab by itself: here the app is asked, as always.
+  document.addEventListener(
+    "auxclick",
+    (e) => {
+      const link = linkOf(e.target);
+      if (!link) return;
+      e.preventDefault();
+      if (e.button === 1) follow(link);
+    },
+    true,
+  );
   document.addEventListener("contextmenu", (e) => {
     if (touches.size || (sel && sel.touch) || performance.now() < swallowClick) e.preventDefault();
   });

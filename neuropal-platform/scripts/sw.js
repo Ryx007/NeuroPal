@@ -13,12 +13,15 @@ const CACHE = `np-app-${BUILD.version}`;
 const SHELL = new Set(BUILD.shell);
 const LATER = new Set(BUILD.later);
 
+// Past the browser's own cache: yesterday's page would name yesterday's scripts.
+// (What is in _next/static has its contents in its name.)
+const fresh = (path) => new Request(path, { cache: path.includes("/_next/static/") ? "default" : "reload" });
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      // Past the browser's own cache: yesterday's page would name yesterday's scripts.
-      await cache.addAll(BUILD.shell.map((path) => new Request(path, { cache: path.includes("/_next/static/") ? "default" : "reload" })));
+      await cache.addAll(BUILD.shell.map(fresh));
     })(),
   );
 });
@@ -39,7 +42,7 @@ self.addEventListener("message", (event) => {
     event.waitUntil(
       (async () => {
         const cache = await caches.open(CACHE);
-        for (const path of LATER) if (!(await cache.match(path))) await cache.add(path).catch(() => undefined);
+        for (const path of LATER) if (!(await cache.match(path))) await cache.add(fresh(path)).catch(() => undefined);
       })(),
     );
   }
@@ -64,7 +67,7 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE);
       const saved = await cache.match(path);
       if (saved) return saved;
-      const answer = await fetch(request);
+      const answer = await fetch(LATER.has(path) ? fresh(path) : request);
       if (answer.ok) event.waitUntil(cache.put(path, answer.clone()));
       return answer;
     })(),

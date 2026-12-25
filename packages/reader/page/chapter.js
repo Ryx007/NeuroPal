@@ -62,13 +62,17 @@ function numberedEntities(source, parser) {
   });
 }
 
+// A book's <img name="body"> or <form name="createElement"> stands in for the
+// document's own thing of that name, so a book's document is only asked past them.
+const rootOf = (doc) => Object.getOwnPropertyDescriptor(Document.prototype, "documentElement").get.call(doc);
+
 const VOID_TAGS = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i;
 
 /** The chapter as a document: read as the XHTML it is, else as HTML the way browsers forgive it. */
 function parseBook(xhtml) {
   const parser = new DOMParser();
   const source = withoutDoctype(String(xhtml).replace(/^\ufeff/, ""));
-  const ok = (d) => d && d.documentElement && d.documentElement.localName === "html" && !d.getElementsByTagName("parsererror").length;
+  const ok = (d) => rootOf(d)?.localName === "html" && !Document.prototype.getElementsByTagName.call(d, "parsererror").length;
   let doc = parser.parseFromString(source, "application/xhtml+xml");
   if (!ok(doc)) doc = parser.parseFromString(numberedEntities(source, parser), "application/xhtml+xml");
   if (!ok(doc)) {
@@ -96,16 +100,19 @@ function cleanBook(xhtml) {
   const parsed = parseBook(xhtml);
   // Into an HTML document, so that it is written out as HTML.
   const html = document.implementation.createHTMLDocument("");
-  html.replaceChild(html.importNode(parsed.documentElement, true), html.documentElement);
+  const root = html.importNode(rootOf(parsed), true);
+  html.replaceChild(root, html.documentElement);
   const gone = [];
   const prefixed = [];
-  const walker = html.createTreeWalker(html.documentElement, NodeFilter.SHOW_ELEMENT);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   for (let el = walker.currentNode; el; el = walker.nextNode()) {
     if (GONE.test(el.localName) || (/^link$/i.test(el.localName) && !/(?:^|\s)stylesheet(?:\s|$)/i.test(el.getAttribute("rel") || ""))) {
       gone.push(el);
       continue;
     }
     if (el.prefix && KNOWN_NAMESPACE.test(el.namespaceURI)) prefixed.push(el);
+    // (an <a name> is a place to go to; these would hide the document's own names)
+    if (/^(?:img|form)$/i.test(el.localName)) el.removeAttribute("name");
     for (const name of el.getAttributeNames()) {
       if (/^on/i.test(name) || /^(?:srcdoc|ping|autofocus|autoplay|contenteditable|nonce|target)$/i.test(name) || /^data-np-/i.test(name)) el.removeAttribute(name);
       else if (ADDRESS.test(name) && ACTS.test(el.getAttribute(name) || "")) el.removeAttribute(name);
@@ -115,12 +122,12 @@ function cleanBook(xhtml) {
   // <svg:svg> and <m:math>: Chrome and WebKit would write the prefix out, and as
   // HTML that is an unknown element with the drawing's text in it.
   for (const el of prefixed) {
-    const plain = html.createElementNS(el.namespaceURI, el.localName);
+    const plain = document.createElementNS(el.namespaceURI, el.localName);
     for (const a of [...el.attributes]) plain.setAttributeNS(a.namespaceURI, a.name, a.value);
     plain.append(...el.childNodes);
     el.replaceWith(plain);
   }
-  return html.documentElement.outerHTML;
+  return root.outerHTML;
 }
 
 /**

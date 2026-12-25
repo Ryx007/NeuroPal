@@ -5,8 +5,9 @@
 //   · after a sign-out no copy of a document stays on the phone, and nothing of
 //     the last account in memory;
 //   · the one voice that older versions had goes on reading its own language.
-import { mergeAnnotations } from "../reader-core/index";
-import { saveProgress } from "../services/network";
+import { mergeAnnotations, packPosition } from "../reader-core/index";
+import { placeFromSession, placeMayGo } from "../reader-core/place";
+import { getProgress, saveProgress } from "../services/network";
 import { listVoices } from "../services/tts";
 import { appStore } from "../store";
 import { getApiStatus, subscribeApi } from "../store/ApiLink";
@@ -27,10 +28,16 @@ async function sendAll(same) {
   };
   for (const p of places) {
     if (openNow()?.id === p.id) continue;
-    // `at` says when: a newer place from another device stays.
-    if (p.body) await saveProgress(p.id, { ...p.body, at: p.at }).catch(gone);
+    if (p.body) {
+      // Read on elsewhere while this phone was offline: it waits until the
+      // document is opened, where the person sees both places.
+      const there = await getProgress(p.id).catch(gone);
+      if (!same()) return;
+      if (there && !placeMayGo(p, placeFromSession(there, p.kind, packPosition))) continue;
+      if (there !== undefined) await saveProgress(p.id, { ...p.body, at: p.at }).catch(gone);
+    }
     if (!same()) return;
-    await savePlace({ ...p, unsent: false });
+    await savePlace({ ...p, unsent: false, heard: p.at });
   }
   for (const m of marks) {
     if (openNow()?.id === m.id) continue;

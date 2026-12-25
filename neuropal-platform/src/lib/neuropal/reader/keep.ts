@@ -4,7 +4,7 @@
 import { epubManifest, epubPath, fetchBookFile, getText } from "../documents";
 import { KEEP_BYTES, offlineOn, saveDocument, savedDocument, savedFile, saveFile, type SavedDocument } from "../offline";
 import { docId, type DocumentText, type EpubManifest, type NPDocument } from "../types";
-import { filesIn } from "./books";
+import { filesIn } from "./bookFiles";
 
 /** One book may take a quarter of the room, a file of it 8 MB. */
 const BOOK_BYTES = KEEP_BYTES / 4;

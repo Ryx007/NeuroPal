@@ -2,9 +2,11 @@
 // minimum day, the brain dump), Pal's chat and "Sit with me" are kept here
 // for ONE account at a time — the owner — and are written only while the
 // owner is signed in. Another account's session clears them first
-// (localData.ts), so nothing of one account ever shows to another.
+// (localData.ts), so nothing of one account ever shows to another. A session
+// for one tab only has them in that tab only (lib/api.ts personalArea).
 // No imports of the stores themselves: they import this.
-import { apiBaseStore, sessionStore, type Session } from "@/lib/api";
+import { apiBaseStore, personalArea, sessionStore, type Session } from "@/lib/api";
+import { OWN } from "@/lib/keys";
 import { createStoredValue } from "@/lib/store";
 
 /** The signed-in session for the CURRENT server, or null. */
@@ -42,8 +44,8 @@ export function currentAccount(): string | null {
 
 /** The account this browser's personal things belong to (null: nobody's yet). */
 export const ownerStore = createStoredValue<string | null>({
-  key: "np.app.owner.v1",
-  area: "local",
+  key: OWN.owner,
+  area: personalArea,
   fallback: null,
   parse: (raw) => raw || null,
   serialize: (v) => v ?? "",

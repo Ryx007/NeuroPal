@@ -4,7 +4,7 @@
 //   … --browser webkit|firefox   --only marks,voice   (parts run on their own)
 // The site must be the built one (npm run build && npm start): opening
 // without a connection needs its service worker.
-import { api, axe, BROWSER, check, documents, finish, fits, launch, open, OUT, part, section, session, sleep, until, WEB } from "./lib.mjs";
+import { API, api, axe, BROWSER, check, documents, finish, fits, launch, open, OUT, part, section, session, sleep, until, WEB } from "./lib.mjs";
 import { boxOf, chapter, pageMark, pageNumber, painted, phrase, select, show, turning, where, words } from "./reader.mjs";
 
 const browser = await launch();
@@ -631,6 +631,84 @@ await part("offline", async () => {
   const left = await w.page.evaluate(async () => (await indexedDB.databases?.())?.some((d) => d.name === "np-offline") ?? false);
   check(!left, "without “Keep me signed in” no document is stored");
   await w.close();
+});
+
+await part("waiting", async () => {
+  // Read here while the server can't say what was read elsewhere.
+  await fresh(PAPER);
+  await api(`/documents/${PAPER}/progress`, { token, method: "PATCH", json: { progress: 0.61, lastWordIndex: 3000, lastPage: 8, at: new Date().toISOString() } });
+  const v = await open(browser);
+  const { page } = v;
+  const away = (r) => (r.request().method() === "GET" ? r.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, body: "{}" }) : r.continue());
+  await page.route(`**/documents/${PAPER}/progress`, away);
+  await show(page, PAPER);
+  await turning(page, () => page.keyboard.press("ArrowRight"));
+  await sleep(500);
+  await page.goto(`${WEB}/app/library/`);
+  await page.unroute(`**/documents/${PAPER}/progress`);
+  await page.reload();
+  await sleep(4000);
+  check((await progress(PAPER))?.lastWordIndex === 3000, "a page turned without knowing doesn't write over the place reached elsewhere");
+  await show(page, PAPER);
+  const offer = button(page, /^Back to page/);
+  check(await until(() => offer.count(), 5000), "and once it is open again both places are there");
+  await turning(page, () => offer.click());
+  check((await pageNumber(page)) >= 7, "a tap leads to the other one", await where(page));
+
+  // A document that is gone doesn't hold up what waits for others.
+  await page.goto(`${WEB}/app/library/`);
+  await page.evaluate(
+    ({ id }) =>
+      new Promise((ok) => {
+        const o = indexedDB.open("np-offline");
+        o.onsuccess = () => {
+          const tx = o.result.transaction("places", "readwrite");
+          tx.objectStore("places").put({ id, kind: "text", position: 5, at: new Date().toISOString(), unsent: true, heard: null, body: { progress: 0.1, lastWordIndex: 5, lastPage: 1 } });
+          tx.oncomplete = () => (o.result.close(), ok());
+        };
+      }),
+    { id: "0123456789abcdef01234567" },
+  );
+  const asked = [];
+  page.on("request", (r) => r.method() === "GET" && /0123456789abcdef01234567/.test(r.url()) && asked.push(r.url()));
+  for (let i = 0; i < 2; i += 1) {
+    await page.reload();
+    await sleep(3000);
+  }
+  check(asked.length === 1, "the place of a deleted document is asked for once and then forgotten", asked.length);
+
+  // A note is kept while it is typed, whichever way the page goes.
+  for (const how of ["Back to the library", "reload", "the tab closes"]) {
+    await fresh(PAPER);
+    const w = await open(browser, { kept: false });
+    await show(w.page, PAPER);
+    await select(w.page, await phrase(w.page, 30));
+    await w.page.getByRole("toolbar", { name: "Selected words" }).getByRole("button", { name: "Note", exact: true }).click();
+    await w.page.getByLabel("Your note").pressSequentially(`half a thought, ${how}`, { delay: 5 });
+    if (how === "reload") await w.page.reload();
+    else if (how === "the tab closes") await w.page.close({ runBeforeUnload: false });
+    else await w.page.goto(`${WEB}/app/library/`);
+    check(await until(async () => (await marksOf(PAPER)).some((a) => a.note === `half a thought, ${how}`), 6000), `a note that is being typed survives: ${how}`);
+    await w.close();
+  }
+  // Signed in for the tab only, and the server away: a highlight waits in the tab.
+  await fresh(PAPER);
+  const t = await open(browser, { kept: false });
+  await show(t.page, PAPER);
+  await sleep(800);
+  await t.page.route(`${API}/**`, (r) => r.abort());
+  await select(t.page, await phrase(t.page, 30));
+  await t.page.getByRole("toolbar", { name: "Selected words" }).getByRole("button", { name: "Blue" }).click();
+  await sleep(300);
+  await t.page.getByRole("link", { name: "Back to the library" }).first().click();
+  await t.page.getByRole("heading", { level: 1, name: "Library" }).waitFor();
+  await t.page.unroute(`${API}/**`);
+  await t.page.reload();
+  check(await until(async () => (await marksOf(PAPER)).some((a) => a.color === "blue"), 8000), "what a tab couldn't send waits in it");
+  check(await until(() => t.page.evaluate(() => sessionStorage.getItem("np.app.waiting.v1") === null), 3000), "and only until it is sent");
+  await t.close();
+  noErrors(v, "waiting");
+  await v.close();
 });
 
 await part("fit", async () => {

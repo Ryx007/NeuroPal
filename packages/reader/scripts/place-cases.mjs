@@ -1,7 +1,7 @@
 // What the Dart and Swift ports of src/place.js are checked against: runs of
 // events with the state after each one and what would be sent.
 import { packPosition } from "../src/index.js";
-import { openPlace, placeBackDone, placeFromSession, placeKnown, placeMoved, placeRead, placeSent, placeShown, placeToSend } from "../src/place.js";
+import { openPlace, placeBackDone, placeFromSession, placeKnown, placeMayGo, placeMoved, placeRead, placeSent, placeShown, placeToSend } from "../src/place.js";
 
 let seed = 9;
 const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
@@ -12,7 +12,7 @@ export function buildPlaceCases() {
   seed = 9;
   const runs = [];
   for (let r = 0; r < 60; r++) {
-    const device = rnd(2) ? place() : null;
+    const device = rnd(2) ? { ...place(), ...(rnd(3) ? { heard: T(rnd(40)) } : {}), ...(rnd(3) ? {} : { unsent: true }) } : null;
     let s = openPlace({ device });
     let onItsWay = null;
     const steps = [{ do: "open", device, state: s, send: placeToSend(s) }];
@@ -46,5 +46,13 @@ export function buildPlaceCases() {
     [{ lastWordIndex: 4, positionAt: null, lastOpenedAt: null }, "text"],
     [null, "text"],
   ].map(([session, kind]) => ({ session, kind, out: placeFromSession(session, kind, packPosition) }));
-  return { runs, sessions };
+  const mayGo = [
+    [{ position: 100, at: T(20), heard: T(5) }, null],
+    [{ position: 100, at: T(20), heard: T(5) }, { position: 900, at: T(5) }],
+    [{ position: 100, at: T(20), heard: T(5) }, { position: 900, at: T(9) }],
+    [{ position: 100, at: T(20), heard: T(5) }, { position: 100, at: T(9) }],
+    [{ position: 100, at: T(20) }, { position: 900, at: T(9) }],
+    [{ position: 100, at: T(20) }, { position: 0, at: null }],
+  ].map(([kept, server]) => ({ kept, server, out: placeMayGo(kept, server) }));
+  return { runs, sessions, mayGo };
 }

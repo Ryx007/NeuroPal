@@ -14,14 +14,13 @@
 // (lib/neuropal/lookSync.ts).
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useAppearance } from "@/components/AppearanceProvider";
 import { hostOf } from "@/lib/api";
 import { refreshSession } from "@/lib/neuropal/account";
 import { currentSession } from "@/lib/neuropal/client";
 import { checkServer, useConnection } from "@/lib/neuropal/connection";
 import { useDaySync } from "@/lib/neuropal/daySync";
-import { claimLocalData } from "@/lib/neuropal/localData";
 import { normalizePal, palSay } from "@/lib/neuropal/look";
 import { startLookSync } from "@/lib/neuropal/lookSync";
 import { tickSit, useSit } from "@/lib/neuropal/palState";
@@ -67,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // steps (no network there); a change still waiting goes up on the next page.
   useEffect(() => (calm ? undefined : startLookSync()), [calm]);
   useDaySync(!calm); // the day too (lib/neuropal/daySync.ts), by the same rule
-  useUnsent(!calm && signedIn && localData === "ok");
+  useUnsent(!calm && signedIn && localData);
 
   useEffect(() => rememberPath(path), [path]);
 
@@ -84,16 +83,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useGateTitle(gate);
 
-  const content = !ready ? null : calm ? (
-    children
-  ) : !signedIn ? (
-    <SignIn />
-  ) : localData === "ok" ? (
-    children
-  ) : localData === "elsewhere" && account ? (
-    <OtherAccountHere account={account} />
-  ) : null;
-  const alone = calm || gate || (reading && localData === "ok");
+  // (the calming steps are in the page itself: they show before, and without, any script)
+  const content = calm ? children : !ready ? null : !signedIn ? <SignIn /> : localData ? children : null;
+  const alone = calm || gate || (reading && localData);
 
   return (
     <div className={styles.shell} data-alone={alone || undefined}>
@@ -247,32 +239,6 @@ function Shortcuts({ enabled, calm }: { enabled: boolean; calm: boolean }) {
       ) : null}
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
     </>
-  );
-}
-
-// ---- another account took this browser, in another tab ------------------------------
-
-// This browser keeps one account's day, chat and notes at a time. When an
-// account signs in in another tab, this tab stops showing them (they are
-// that account's now) until the person here chooses to continue.
-function OtherAccountHere({ account }: { account: string }) {
-  const id = useId();
-  return (
-    <section className={styles.elsewhere} aria-labelledby={`${id}-title`}>
-      <h1 id={`${id}-title`} className="np-title">
-        Another account is open in this browser
-      </h1>
-      <p>
-        Someone signed in with a different account in another tab. This browser keeps one account’s things at a time, so yours were cleared from
-        it. They are still on your server.
-      </p>
-      <p>Continuing here clears the other account’s things from this browser, and its tab will show this message.</p>
-      <div>
-        <button type="button" className="np-btn" onClick={() => claimLocalData(account)}>
-          Continue here
-        </button>
-      </div>
-    </section>
   );
 }
 

@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { hostOf } from "@/lib/api";
 import { clearSaved, savedSize } from "@/lib/neuropal/offline";
 import { setPrefs, usePrefs } from "@/lib/neuropal/prefs";
-import { signOutHere, useAppSession } from "@/lib/neuropal/session";
+import { useAppSession } from "@/lib/neuropal/session";
 import { announce } from "../common/announce";
+import { SignOut } from "./SignOut";
 import { SwitchRow } from "./SwitchRow";
 import styles from "./settings.module.css";
 
@@ -29,16 +30,17 @@ export function AdvancedTopic() {
       <div>
         <h3>Server</h3>
         <p className={styles.address}>{hostOf(base)}</p>
-        <button type="button" className={`np-btn np-btn--ghost ${styles.after}`} onClick={() => signOutHere()}>
-          Sign out to use another
-        </button>
+        <SignOut className={`np-btn np-btn--ghost ${styles.after}`}>Sign out to use another</SignOut>
       </div>
       <SwitchRow
         label="Keep documents on this device"
         help={kept ? "The last 20 you opened, up to 200 MB. They open without a connection. Turn it off on a computer you share." : "Only with “Keep me signed in on this device”, under Account."}
         checked={kept && keepDocuments}
         disabled={!kept}
-        onChange={(v) => setPrefs({ keepDocuments: v })}
+        onChange={(v) => {
+          setPrefs({ keepDocuments: v });
+          if (!v) void clearSaved();
+        }}
       />
       {saved?.documents ? (
         <div>

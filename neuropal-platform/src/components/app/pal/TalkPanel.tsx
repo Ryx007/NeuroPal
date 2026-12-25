@@ -10,7 +10,7 @@ import { palSay, type PalLook } from "@/lib/neuropal/look";
 import { currentAccount, personalOpen } from "@/lib/neuropal/owner";
 import { clearPalChat, palChat } from "@/lib/neuropal/pal";
 import { chatContext, CRISIS_REPLY, looksLikeCrisis, MESSAGE_MAX_CHARS } from "@/lib/neuropal/palLogic";
-import { CHAT_SHOWN, clearLocalChat, pushChat, useChat } from "@/lib/neuropal/palState";
+import { CHAT_SHOWN, chatStore, pushChat, useChat } from "@/lib/neuropal/palState";
 import { announce } from "../common/announce";
 import { HelpLines } from "../common/HelpLines";
 import { openCalm } from "../common/appNav";
@@ -82,7 +82,7 @@ export function TalkPanel({ pal, day }: { pal: PalLook; day: DayData }) {
   };
 
   const clear = async () => {
-    clearLocalChat();
+    chatStore.clear();
     let line = "Cleared.";
     try {
       await clearPalChat();

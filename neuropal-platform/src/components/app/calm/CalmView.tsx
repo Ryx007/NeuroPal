@@ -2,10 +2,13 @@
 // The calming steps (DBT's TIPP: temperature, intense movement, paced
 // breathing, paired relaxation). The whole screen, one step at a time, one
 // colour, people to call always at the top. No connection, no sign-in.
-// Shown over whatever is open (AppShell), or as a page of its own.
-import { useEffect, useId, useRef, useState } from "react";
+// Shown over whatever is open (AppShell), or as a page of its own. That page is
+// in the HTML: the numbers open without any script (<details>), and if the
+// scripts don't come within a few seconds the other steps show below the first.
+import { useEffect, useRef, useState } from "react";
 import { useAppearance } from "@/components/AppearanceProvider";
 import { skinAttributes } from "@/lib/appearance";
+import { useHydrated } from "@/lib/store";
 import { HelpLines } from "../common/HelpLines";
 import { CloseIcon, PhoneIcon } from "../common/icons";
 import styles from "./calm.module.css";
@@ -38,25 +41,24 @@ const STEPS = [
 ] as const;
 
 export function CalmView({ onDone }: { onDone: () => void }) {
-  const id = useId();
+  const scripts = useHydrated();
   const [step, setStep] = useState(0);
-  const [people, setPeople] = useState(false);
   const { title, time, body, caution } = STEPS[step];
   const last = step === STEPS.length - 1;
   return (
     <div className={styles.calm}>
       <h1 className="np-sr-only">Calming steps</h1>
       <div className={styles.top}>
-        <button type="button" className={styles.people} aria-expanded={people} aria-controls={`${id}-people`} onClick={() => setPeople(!people)}>
-          <PhoneIcon />
-          Talk to someone
-        </button>
+        <details className={styles.numbers}>
+          <summary className={styles.people}>
+            <PhoneIcon />
+            Talk to someone
+          </summary>
+          <HelpLines />
+        </details>
         <button type="button" className="np-icon-btn" aria-label="Close the calming steps" onClick={onDone}>
           <CloseIcon />
         </button>
-      </div>
-      <div id={`${id}-people`} className={styles.numbers} hidden={!people}>
-        <HelpLines />
       </div>
 
       <div className={styles.middle}>
@@ -72,6 +74,15 @@ export function CalmView({ onDone }: { onDone: () => void }) {
           </p>
         </div>
         {step === 2 ? <Breathing /> : null}
+        {scripts ? null : (
+          <ol className={styles.rest}>
+            {STEPS.slice(1).map((s) => (
+              <li key={s.title}>
+                <b>{s.title}.</b> {s.body}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
 
       <div className={styles.bottom}>

@@ -329,6 +329,21 @@ for (const name of BROWSERS) {
       await page.context().close();
     });
 
+    test("a book whose names hide the document's own opens like any other", async () => {
+      const page = await fresh();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      const names = ["body", "head", "fonts", "documentElement", "createElement", "createRange", "createTreeWalker", "querySelector", "addEventListener", "getElementsByTagName", "importNode"];
+      const body = `${names.map((n, i) => (i % 2 ? `<form name="${n}"></form>` : `<img name="${n}" src="x.png" alt=""/>`)).join("")}<p>${sentence(12)}</p><p><a name="here">A place</a> ${sentence(5)}</p>`;
+      await read(page, [epubChapter(net.apiUrl, body)]);
+      await page.waitForTimeout(300);
+      const [t] = await eventsOf(page, "tokens");
+      assert.equal(t.count, 19 + 6); // (a picture is a word, too)
+      assert.ok(await (await inside(page, 0)).evaluate(() => Boolean(document.querySelector('a[name="here"]')) && getComputedStyle(document.body).display === "block"));
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
     test("links: inside the chapter they move there, others are handed to the app", async () => {
       const page = await fresh({ touch: false });
       const body = `<p><a id="in" href="#note">1</a> <a id="next" href="two.xhtml#x">next</a> <a id="web" href="https://example.org/a">web</a></p>${Array.from({ length: 20 }, () => `<p>${paragraph()}</p>`).join("")}<p id="note">The note itself.</p>`;
@@ -343,6 +358,11 @@ for (const name of BROWSERS) {
       await page.waitForTimeout(100);
       assert.deepEqual((await eventsOf(page, "link")).map((l) => [l.href.replace(net.apiUrl, ""), l.external]), [["/documents/1/epub/ticket/OEBPS/two.xhtml#x", false], ["https://example.org/a", true]]);
       assert.equal(page.url(), `${net.appUrl}/`);
+      // (the middle button would open a tab of its own)
+      await f.click("#web", { button: "middle" });
+      await page.waitForTimeout(200);
+      assert.equal((await eventsOf(page, "link")).length, 3);
+      assert.equal(page.context().pages().length, 1);
       await page.context().close();
     });
 

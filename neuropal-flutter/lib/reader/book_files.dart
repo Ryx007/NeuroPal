@@ -31,17 +31,21 @@ String? bookPath(String from, String ref) {
   }
 }
 
+// Every quantifier has an end: without one, a book with "@import x" and a few
+// thousand spaces after it held up the whole app for seconds.
 final RegExp _reference = RegExp(
-  '(\\s(?:src|xlink:href|href|poster)\\s*=\\s*)("([^"]*)"|\'([^\']*)\')',
+  '(\\s(?:src|xlink:href|href|poster)\\s{0,20}=\\s{0,20})'
+  '("([^"]*)"|\'([^\']*)\')',
 );
 final RegExp _cssUrl = RegExp(
-  'url\\(\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\'")\\s]*))\\s*\\)',
+  'url\\(\\s{0,20}(?:"([^"]{0,2000})"|\'([^\']{0,2000})\''
+  '|([^\'")\\s]{0,2000}))\\s{0,20}\\)',
 );
 final RegExp _cssImport = RegExp(
-  '@import\\s+(?:url\\(\\s*)?(?:"([^"]*)"|\'([^\']*)\'|([^\'")\\s;]+))'
-  '\\s*\\)?\\s*([^;]*);',
+  '@import\\s{1,20}(?:url\\(\\s{0,20})?(?:"([^"]{0,2000})"|\'([^\']{0,2000})\''
+  '|([^\'")\\s;]{1,2000}))(?:\\s{0,20}\\))?([^;]{0,500});',
 );
-final RegExp _link = RegExp(r'<link\b[^>]*>', caseSensitive: false);
+final RegExp _link = RegExp(r'<link\b[^>]{0,4000}>', caseSensitive: false);
 
 const Map<String, String> _types = {
   'png': 'image/png',

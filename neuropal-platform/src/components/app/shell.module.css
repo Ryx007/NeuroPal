@@ -212,14 +212,6 @@
   }
 }
 
-.elsewhere {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  max-width: 38rem;
-  margin: 4vh auto 0;
-}
-
 /* ---- keys ---- */
 .goHint {
   position: fixed;

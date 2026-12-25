@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { packPosition } from "../src/index.js";
-import { openPlace, placeBackDone, placeFromSession, placeKnown, placeMoved, placeRead, placeSent, placeShown, placeToSend } from "../src/place.js";
+import { openPlace, placeBackDone, placeFromSession, placeKnown, placeMayGo, placeMoved, placeRead, placeSent, placeShown, placeToSend } from "../src/place.js";
 
 const T = (min) => new Date(Date.UTC(2026, 11, 24, 12, min)).toISOString();
 
@@ -32,6 +32,21 @@ test("the saved copy opens at once; a newer place from another device wins, with
   assert.deepEqual([moved.position, moved.back, placeToSend(moved)], [4200, 120, null]);
   const mine = placeKnown(s, { position: 90, at: T(5) });
   assert.deepEqual([mine.position, mine.go, placeToSend(mine).position], [120, false, 120]);
+});
+
+test("read here without a connection, further on elsewhere meanwhile: this place stands, the other is a tap away", () => {
+  // Heard of at T(0); read on the phone at T(30) up to 4200; here at T(40), offline.
+  const device = { position: 120, at: T(40), heard: T(0), unsent: true };
+  const s = placeKnown(openPlace({ device }), { position: 4200, at: T(30) });
+  assert.deepEqual([s.position, s.go, s.back, placeToSend(s).position, s.heard], [120, false, 4200, 120, T(30)]);
+  // While the document is closed nothing of it goes.
+  assert.equal(placeMayGo(device, { position: 4200, at: T(30) }), false);
+  assert.equal(placeMayGo({ ...device, heard: undefined }, { position: 4200, at: T(30) }), false, "never heard of any");
+  assert.equal(placeMayGo(device, { position: 80, at: T(0) }), true, "the one this device knew");
+  assert.equal(placeMayGo(device, null), true);
+  // What was sent is what the server has, and what this device has heard of.
+  const sent = placeSent(s, placeToSend(s), { position: 120, at: T(40) });
+  assert.deepEqual([sent.unsent, sent.heard], [false, T(40)]);
 });
 
 test("a tab left open can't take back the place reached on the phone", () => {

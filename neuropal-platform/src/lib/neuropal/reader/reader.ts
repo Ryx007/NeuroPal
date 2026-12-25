@@ -13,7 +13,7 @@ import { PageView } from "@/lib/reader-core/page/host.js";
 import { ApiError, errorText } from "../client";
 import { epubManifest, getDocument, getProgress, getRecap, getText, pageImageUrl, reingestDocument, saveProgress, saveProgressOnExit, ticketFor, type PlaceBody } from "../documents";
 import { knownDocument } from "../library";
-import { offlineOn, rememberPlace, savedDocument, savedPlace, touchSaved, type SavedDocument } from "../offline";
+import { offlineOn, rememberPlace, savedDocument, savedPlace, touchSaved, type SavedDocument, type SavedPlace } from "../offline";
 import { prefsStore } from "../prefs";
 import { PROCESSING, type Citation, type DocumentStatus, type NPDocument, type Recap } from "../types";
 import { EpubBook, TextBook, type Book, type ChapterCommand, type SearchHit, type Stream, type Tokens } from "./books";
@@ -355,8 +355,7 @@ export class Reader {
     const { signal } = this.life;
     const [saved, place] = await Promise.all([savedDocument(this.id), savedPlace(this.id)]);
     if (signal.aborted) return;
-    this.place = openPlace({ device: place ? { position: place.position, at: place.at } : null });
-    if (place?.unsent) this.place = { ...this.place, unsent: true };
+    this.place = openPlace({ device: place });
     void this.marks.load().then(async () => {
       if (signal.aborted) return;
       this.repair();
@@ -497,6 +496,7 @@ export class Reader {
     if (this.state.voice.on) this.stopVoice();
     this.stream = null;
     this.place = placeShown(this.place);
+    this.dropNearBack(book);
     const position = within(book, this.place.position);
     this.shownBook = null;
     this.set({ book, doc, phase: "open", problem: null, position, first: position, last: position, back: this.place.back });
@@ -823,11 +823,17 @@ export class Reader {
     };
   }
 
+  private kept: SavedPlace | null = null;
   private keepPlace() {
-    const { position, at, unsent } = this.place;
-    if (!at || !this.state.book) return;
+    const { position, at, unsent, heard } = this.place;
+    const { book } = this.state;
+    if (!at) return;
+    if (book) this.kept = { id: this.id, kind: book.kind, position, at, unsent, heard, chapter: book.hasChapters ? book.chapterTitle(position) : "", body: this.placeBody() };
+    // Closed while the last place was on its way: the answer is about that one.
+    else if (this.kept?.at === at) this.kept = { ...this.kept, unsent, heard };
+    else return;
     this.keptAt = performance.now();
-    rememberPlace({ id: this.id, position, at, unsent, chapter: this.state.book.hasChapters ? this.state.book.chapterTitle(position) : "", body: this.placeBody() });
+    rememberPlace(this.kept);
   }
 
   private kind(): "text" | "epub" {
@@ -852,17 +858,16 @@ export class Reader {
     this.placeFails = 0;
     this.lastReadAt ??= session?.lastOpenedAt ?? null;
     const server = placeFromSession(session, this.kind(), packPosition);
-    const before = this.place;
-    const late = !this.answered && before.moved;
     this.answered = true;
-    this.place = placeKnown(before, server);
-    // It came late and the person has moved on: their place stands, and the
-    // one the server had is a tap away.
-    const { book } = this.state;
-    if (late && !this.place.go && server && book && apart(book, server.position, before.position) > 300) {
-      this.place = { ...this.place, back: server.position };
-    }
+    this.place = placeKnown(this.place, server);
+    if (!this.place.go) this.dropNearBack();
     this.adopt();
+  }
+
+  /** A few lines away is no other place to go back to. */
+  private dropNearBack(book = this.state.book) {
+    const { back, position } = this.place;
+    if (book && back !== null && apart(book, back, position) <= 300) this.place = { ...this.place, back: null };
   }
 
   /** The place object may want the page somewhere else now (another device read on). */
@@ -906,8 +911,10 @@ export class Reader {
       if (signal.aborted) return;
       if (this.place.go) this.adopt();
     } catch {
-      // It is kept on this device; again when there is quiet, or a connection.
-      if (!signal.aborted) this.placeTimer = window.setTimeout(() => void this.sendPlace(), Math.min(120000, 5000 * 2 ** this.placeFails++));
+      // It is kept on this device. When the server is there again it is asked
+      // first: somebody may have read on elsewhere meanwhile. askPlace sends then.
+      this.answered = false;
+      if (!signal.aborted) window.setTimeout(() => !signal.aborted && !this.answered && void this.askPlace(), Math.min(120000, 5000 * 2 ** this.placeFails++));
     }
   }
 
@@ -920,6 +927,7 @@ export class Reader {
   }
 
   private leaving(exiting: boolean) {
+    this.draft?.();
     if (!this.state.book) return;
     this.keepPlace();
     void this.sendPlace(exiting);
@@ -1100,6 +1108,15 @@ export class Reader {
   openNote(id: string) {
     const a = this.state.marks.find((x) => x.id === id);
     if (a) this.set({ selection: { start: a.wordStart, end: a.wordEnd, text: a.excerpt, box: null, mark: id }, panel: "note" });
+  }
+  private draft: (() => void) | null = null;
+  /** A note is being typed: `save` writes it down before this page goes. Answers the end of it, which saves too. */
+  typing(save: () => void): () => void {
+    this.draft = save;
+    return () => {
+      save();
+      if (this.draft === save) this.draft = null;
+    };
   }
   saveNote(id: string, note: string) {
     const a = this.marks.all.find((x) => x.id === id);

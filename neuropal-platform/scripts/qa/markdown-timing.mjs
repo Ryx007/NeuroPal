@@ -152,6 +152,27 @@ ok(
   cited === '<div><p>Grounded <button type="button" class="cite" aria-label="Source 1: p. 1">1</button>, also <button type="button" class="cite" aria-label="Source 2: p. 2">2</button>, not [3].</p></div>',
   `source markers become buttons, only for real sources: ${cited}`,
 );
+// A book's style sheets and pages come from anywhere, too.
+const { filesIn } = await import("../../src/lib/neuropal/reader/bookFiles.ts");
+const LONG = 200000;
+for (const [what, path, source] of [
+  ["@import and spaces", "a.css", `@import x${" ".repeat(LONG)}`],
+  ["many @import without an end", "a.css", "@import x ".repeat(LONG / 10)],
+  ["@import and an open quote", "a.css", '@import "'.repeat(LONG / 9)],
+  ["url( and spaces", "a.css", `url(${" ".repeat(LONG)}`],
+  ["many url(", "a.css", "url( ".repeat(LONG / 5)],
+  ["src and spaces", "a.xhtml", ` src${" ".repeat(LONG)}`],
+  ["src= and an open quote", "a.xhtml", ' src="'.repeat(LONG / 6)],
+]) {
+  const t0 = performance.now();
+  filesIn(path, source);
+  const ms = Math.round(performance.now() - t0);
+  ok(ms < 1500, `a book's file with ${what}: ${ms} ms`);
+}
+assert.deepEqual(filesIn("Styles/a.css", '@import url("b.css") screen;\n@import \'c.css\';\n@font-face{src:url( ../Fonts/x.woff2 )} p{background:url(data:image/png;base64,AAAA)}').sort(), ["Fonts/x.woff2", "Styles/b.css", "Styles/c.css"]);
+assert.deepEqual(filesIn("Text/1.xhtml", '<link href="../Styles/a.css"/><img src = "../Images/p%20q.png#x"/><a href="2.xhtml">').sort(), ["Images/p q.png", "Styles/a.css"]);
+ok(true, "the pictures and styles a book's page names are found");
+
 assert.equal(markdownToPlain("**a** [b](https://x.example/c) `d`\n# e"), "a b (https://x.example/c) d\ne");
 ok(true, "plain text drops the formatting and keeps link addresses");
 

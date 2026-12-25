@@ -367,6 +367,14 @@ export function useDaySync(active: boolean) {
   useEffect(() => (active ? startDaySync() : undefined), [active]);
 }
 
+/** Sends what the server hasn't heard, now (before signing out). True: nothing of the day is only here. */
+export async function syncDayNow(): Promise<boolean> {
+  const nothing = () => dayStore.get().sync.edit === dayStore.get().sync.syncedEdit;
+  for (let i = 0; busy && i < 50; i += 1) await new Promise((r) => window.setTimeout(r, 100));
+  if (!nothing()) await run(); // (does nothing with the sync switched off)
+  return nothing();
+}
+
 /** "Keep my day in sync". On again counts as a first sync (the loop sees the switch and sends). */
 export function setDaySyncEnabled(on: boolean): boolean {
   return updateDay((d) => setSyncEnabled(d, on));

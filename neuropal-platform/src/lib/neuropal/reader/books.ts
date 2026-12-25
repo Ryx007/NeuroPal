@@ -32,6 +32,7 @@ import {
   type Timeline,
   type WordRange,
 } from "./core";
+import { bookPath, CSS_IMPORT, CSS_URL, filesIn, LINK, REFERENCE } from "./bookFiles";
 import type { SpeechStream } from "./tts";
 
 export interface ContentsRow {
@@ -429,40 +430,6 @@ export class EpubBook implements Book {
   }
 }
 
-/** Where a file named in a book's file lies: "../images/a.png" from "Text/ch1.xhtml" → "images/a.png". */
-export function bookPath(from: string, ref: string): string | null {
-  if (!ref || /^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(ref)) return null;
-  try {
-    const u = new URL(ref, `http://book/${from.split("/").map(encodeURIComponent).join("/")}`);
-    return u.pathname.slice(1).split("/").map(decodeURIComponent).join("/");
-  } catch {
-    return null;
-  }
-}
-
-const REFERENCE = /(\s(?:src|xlink:href|href|poster)\s*=\s*)("([^"]*)"|'([^']*)')/g;
-const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]*))\s*\)/g;
-const CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^'")\s;]+))\s*\)?\s*([^;]*);/g;
-const PICTURE_OR_STYLE = /\.(?:css|png|jpe?g|gif|webp|svg|avif)$/i;
-
-/** The files a chapter (or a style sheet) needs to look right. */
-export function filesIn(from: string, source: string): string[] {
-  const out = new Set<string>();
-  const add = (ref: string) => {
-    const path = bookPath(from, ref.replace(/&amp;/g, "&").split("#")[0]);
-    if (path) out.add(path);
-  };
-  if (/\.css$/i.test(from)) {
-    for (const rule of [CSS_URL, CSS_IMPORT]) for (const m of source.matchAll(rule)) add(m[1] ?? m[2] ?? m[3] ?? "");
-  } else {
-    for (const m of source.matchAll(REFERENCE)) {
-      const ref = m[3] ?? m[4] ?? "";
-      if (PICTURE_OR_STYLE.test(ref.split(/[?#]/)[0])) add(ref);
-    }
-  }
-  return [...out];
-}
-
 const dataUrl = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader();
@@ -515,7 +482,7 @@ async function withSavedFiles(id: string, href: string, xhtml: string): Promise<
     return m?.[1] ?? m?.[2] ?? "";
   };
   return xhtml
-    .replace(/<link\b[^>]*>/gi, (tag) => {
+    .replace(LINK, (tag) => {
       const css = /\bstylesheet\b/i.test(attribute(tag, "rel")) && !/\balternate\b/i.test(attribute(tag, "rel")) ? fileFor(attribute(tag, "href")) : undefined;
       return css === undefined ? tag : `<style>${inMedia(css, attribute(tag, "media")).replace(/<\/(style)/gi, "<\\/$1")}</style>`;
     })

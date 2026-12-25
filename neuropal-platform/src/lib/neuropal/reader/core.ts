@@ -74,6 +74,8 @@ export interface PlaceState {
   position: number;
   at: string | null;
   known: boolean;
+  /** The stamp of the server's place this device last heard of. */
+  heard: string | null;
   unsent: boolean;
   moved: boolean;
   go: boolean;
@@ -85,6 +87,12 @@ export interface PlaceState {
 export interface KnownPlace {
   position: number;
   at: string;
+}
+
+/** A place kept on this device. */
+export interface KeptPlace extends KnownPlace {
+  heard?: string | null;
+  unsent?: boolean;
 }
 
 export interface PlaceMessage {
@@ -159,7 +167,8 @@ interface CoreApi {
 }
 
 interface PlaceApi {
-  openPlace(o: { device: KnownPlace | null }): PlaceState;
+  openPlace(o: { device: KeptPlace | null }): PlaceState;
+  placeMayGo(kept: KeptPlace, server: KnownPlace | null): boolean;
   placeKnown(s: PlaceState, server: KnownPlace | null): PlaceState;
   placeMoved(s: PlaceState, position: number, now: string, how?: "turn" | "voice" | "jump" | "scroll"): PlaceState;
   placeRead(s: PlaceState, seconds: number): PlaceState;
@@ -227,7 +236,7 @@ export const {
   normalizeReaderSettings,
   annotationsMarkdown,
 } = C;
-export const { openPlace, placeKnown, placeMoved, placeRead, placeShown, placeBackDone, placeToSend, placeSent, placeFromSession } = P;
+export const { openPlace, placeKnown, placeMayGo, placeMoved, placeRead, placeShown, placeBackDone, placeToSend, placeSent, placeFromSession } = P;
 export const {
   shapeText,
   partAt,

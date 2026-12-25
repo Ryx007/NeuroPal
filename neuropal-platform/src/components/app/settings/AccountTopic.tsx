@@ -4,14 +4,16 @@
 // ask first: they can't be undone). A server for one person has no account,
 // only "Disconnect".
 import { useId, useState, type FormEvent } from "react";
-import { hostOf, saveSession, userLabel } from "@/lib/api";
+import { hostOf, userLabel } from "@/lib/api";
 import { changePassword, deleteAccount, logoutEverywhere } from "@/lib/neuropal/account";
-import { ApiError, currentSession, errorText } from "@/lib/neuropal/client";
-import { moveChat } from "@/lib/neuropal/palState";
-import { signOutHere, useAppSession } from "@/lib/neuropal/session";
+import { ApiError, errorText } from "@/lib/neuropal/client";
+import { endSession, keepSession } from "@/lib/neuropal/localData";
+import { waitInThisTab } from "@/lib/neuropal/offline";
+import { useAppSession } from "@/lib/neuropal/session";
 import { announce } from "../common/announce";
 import { Dialog } from "../common/Dialog";
 import { PasswordField } from "../common/PasswordField";
+import { SignOut } from "./SignOut";
 import { SwitchRow } from "./SwitchRow";
 import styles from "./settings.module.css";
 
@@ -30,9 +32,7 @@ export function AccountTopic() {
       <>
         <p>The server at {hostOf(base)} is for one person: it has no account and no password.</p>
         <div className={styles.row}>
-          <button type="button" className="np-btn np-btn--ghost" onClick={() => signOutHere()}>
-            Disconnect
-          </button>
+          <SignOut>Disconnect</SignOut>
         </div>
       </>
     );
@@ -45,7 +45,7 @@ export function AccountTopic() {
     try {
       await logoutEverywhere();
       setAsking(null);
-      signOutHere();
+      endSession("signed-out");
       announce("Signed out on every device.");
     } catch (e) {
       setProblem(errorText(e));
@@ -65,11 +65,9 @@ export function AccountTopic() {
         label="Keep me signed in on this device"
         help={kept ? "Until you sign out. Only on a device you trust." : "Off: closing this tab signs you out."}
         checked={kept}
-        onChange={(keep) => {
-          const s = currentSession();
-          if (!s) return;
-          saveSession(s, { keep });
-          moveChat(keep);
+        onChange={async (keep) => {
+          if (!keep) await waitInThisTab();
+          keepSession(keep);
           announce(keep ? "You’ll stay signed in on this device." : "Signed in for this tab only now.");
         }}
       />
@@ -88,9 +86,7 @@ export function AccountTopic() {
         </div>
       )}
       <div className={styles.row}>
-        <button type="button" className="np-btn np-btn--ghost" onClick={() => signOutHere()}>
-          Sign out
-        </button>
+        <SignOut>Sign out</SignOut>
         <button type="button" className="np-btn np-btn--quiet" onClick={() => setAsking("everywhere")}>
           Sign out everywhere
         </button>
@@ -195,7 +191,7 @@ function DeleteAccount({ onCancel }: { onCancel: () => void }) {
     setBusy(true);
     try {
       await deleteAccount(password);
-      signOutHere("deleted");
+      endSession("deleted");
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
       const wait = err instanceof ApiError ? err.retryAfter : null;

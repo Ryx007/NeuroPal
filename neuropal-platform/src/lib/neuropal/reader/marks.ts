@@ -77,7 +77,12 @@ export class Marks {
 
   /** The tab is hidden or closing: what is still to send goes now. */
   flush(leaving: boolean) {
-    if (this.dirty.size) void this.sync(leaving);
+    if (!this.dirty.size) return;
+    // Changed after the request that is on its way left: it goes after that
+    // one, or at once when there is no after.
+    if (this.running && leaving) void this.run(true);
+    else if (this.running) void this.running.then(() => this.flush(false));
+    else void this.sync(leaving);
   }
 
   private async run(leaving: boolean) {

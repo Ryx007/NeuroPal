@@ -19,11 +19,27 @@
   padding: 0.75rem 1.25rem;
 }
 
+/* The numbers open below the button, over the whole width; Close stays beside it. */
 .top {
   position: sticky;
   z-index: 1;
   top: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
   background: var(--np-surface);
+}
+
+.top:has([open]) {
+  position: static;
+}
+
+.top > * {
+  grid-row: 1;
+}
+
+.top > :last-child {
+  grid-column: 2;
 }
 
 .people,
@@ -63,9 +79,44 @@
 }
 
 .numbers {
+  grid-column: 1 / -1;
+}
+
+.numbers > summary {
+  list-style: none;
+}
+
+.numbers > summary::-webkit-details-marker {
+  display: none;
+}
+
+.numbers > section {
   width: min(40rem, 100%);
   margin: 0 auto;
-  padding: 0.5rem 1.25rem 1.5rem;
+  padding: 1rem 0 0.75rem;
+}
+
+/* Only until the scripts are there; shown when they take too long to come. */
+.rest {
+  display: flex;
+  max-height: 0;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(34rem, 100%);
+  overflow: hidden;
+  animation: late 1ms linear 4s forwards;
+}
+
+@keyframes late {
+  to {
+    max-height: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rest {
+    max-height: none;
+  }
 }
 
 .middle {

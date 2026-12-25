@@ -128,7 +128,7 @@ await part("calm", async () => {
   await page.keyboard.press("c");
   const layer = page.getByRole("dialog", { name: "Calming steps" });
   check(await shows(layer.getByRole("heading", { name: "Cold water" })), "C opens the calming steps over the page");
-  await button(layer, "Talk to someone").click();
+  await layer.getByText("Talk to someone", { exact: true }).click();
   await soon(async () => (await layer.getByRole("link", { name: "112" }).getAttribute("href")) === "tel:112" && (await layer.getByRole("link", { name: /02 2327 2327/ }).count()) === 1, "with people to call one tap away");
   await axe(page, "calming steps");
   for (const title of ["Move hard", "Breathe out slowly", "Tense and let go"]) {
@@ -148,6 +148,16 @@ await part("calm", async () => {
   await page.goto(`${WEB}/app/calm/`);
   check(await shows(page.getByRole("heading", { name: "Cold water" })), "they have an address of their own");
   await v.close();
+
+  // Without scripts (switched off, or one of them cut off on a bad line).
+  const bare = await browser.newContext({ javaScriptEnabled: false });
+  const plain = await bare.newPage();
+  await plain.goto(`${WEB}/app/calm/`);
+  const text = async () => plain.locator("body").innerText();
+  await soon(async () => /Cold water/.test(await text()) && /Breathe out slowly/.test(await text()), "without any script every step is on the page");
+  await plain.getByText("Talk to someone", { exact: true }).click();
+  await soon(async () => plain.locator('a[href="tel:112"]').first().isVisible(), "and the numbers open");
+  await bare.close();
   const w = await open(browser, { signedIn: false });
   await w.page.goto(`${WEB}/app/`);
   await button(w.page, "Calming steps").click();
@@ -457,71 +467,133 @@ await part("settings", async () => {
 
 // ---- accounts on one browser ---------------------------------------------------------------
 
-/** Everything this tab's storage holds, and today's check-ins. */
-const held = (page) =>
-  page.evaluate(() => ({
-    text: JSON.stringify({ ...localStorage, ...sessionStorage }),
-    checkins: JSON.parse(localStorage.getItem("np.app.day.v1") ?? "{}").checkins?.length ?? 0,
-  }));
+/** Everything this browser holds, this tab's own included. */
+const held = (page) => page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+const dump = (page) => page.getByPlaceholder("A thought, a worry, a to-do");
 
 await part("accounts", async () => {
-  for (const how of ["signing out", "a session that ends elsewhere"]) {
-    const ada = await account("qa-ada@example.com", "qa-ada-password", "Ada");
-    const bea = await account("qa-bea@example.com", "qa-bea-password", "Bea");
-    const v = await open(browser, { session: ada.session, kept: how === "signing out" });
-    const { page } = v;
-    const mark = `ada${run}${how.length}`;
+  const ada = () => account("qa-ada@example.com", "qa-ada-password", "Ada");
+  const bea = await account("qa-bea@example.com", "qa-bea-password", "Bea");
+  /** Ada talks with Pal and writes into the brain dump. */
+  const writes = async (page, mark) => {
     await page.goto(`${WEB}/app/pal/?tool=talk`);
     await page.getByLabel("Message to Pal").fill(`Ada asks ${mark}`);
     await page.keyboard.press("Enter");
     await page.getByRole("list", { name: "Chat with Pal" }).getByText(/That sounds like a lot/).waitFor({ timeout: 15000 });
     await page.getByRole("tab", { name: "Brain dump" }).click();
-    await page.getByPlaceholder("A thought, a worry, a to-do").fill(`Ada dumps ${mark}`);
+    await dump(page).fill(`Ada dumps ${mark}`);
     await page.keyboard.press("Enter");
-    const before = await held(page);
-    check(before.text.includes(`Ada asks ${mark}`) && before.text.includes(`Ada dumps ${mark}`), `${how}: what is hers is kept while she is here`);
-    if (how === "signing out") {
-      await page.goto(`${WEB}/app/settings/#account`);
-      await button(page, "Sign out").first().click();
-    } else {
-      await api("/auth/logout-all", { token: ada.token, method: "POST" });
-      await page.reload();
-    }
-    check(await shows(page.getByText(how === "signing out" ? /^Signed out\. Your day and the chat/ : /^Your session ended, so you’re signed out here\. Your day/), 10000), `${how}: the sign-in page says what happened`);
-    const gone = await held(page);
-    check(!gone.text.includes(mark) && gone.checkins === 0 && !/np\.app\.owner|np\.session/.test(gone.text), `${how}: nothing of hers is left in this browser`);
-    await signIn(page, bea);
+  };
+  const none = async (page, mark, what) => {
     await gate(page).waitFor({ state: "detached", timeout: 10000 });
     await page.goto(`${WEB}/app/pal/?tool=dump`);
-    await page.getByPlaceholder("A thought, a worry, a to-do").waitFor();
-    await soon(async () => (await page.getByText(mark).count()) === 0 && !(await held(page)).text.includes(mark), `${how}: the next person sees none of it`);
-    noErrors(v, how, /401|Failed to load/);
+    await dump(page).waitFor();
+    await soon(async () => (await page.getByText(mark).count()) === 0 && !(await held(page)).includes(mark), what);
+  };
+
+  // Signing out: everything goes.
+  let v = await open(browser, { session: (await ada()).session });
+  let { page } = v;
+  let mark = `ada1${run}`;
+  await writes(page, mark);
+  let all = await held(page);
+  check(all.includes(`Ada asks ${mark}`) && all.includes(`Ada dumps ${mark}`), "what is hers is kept while she is here");
+  await page.goto(`${WEB}/app/settings/#account`);
+  await button(page, "Sign out").first().click();
+  check(await shows(page.getByText(/^Signed out\. Your day and the chat/), 10000), "signing out: the sign-in page says what happened");
+  all = await held(page);
+  check(!all.includes(mark) && !/np\.app\.owner|np\.session/.test(all), "nothing of hers is left in this browser");
+  await signIn(page, bea);
+  await none(page, mark, "and the next person sees none of it");
+  noErrors(v, "signing out", /401|Failed to load/);
+  await v.close();
+
+  // The server ends the session: what she wrote waits, unseen, for her alone.
+  for (const next of ["she", "someone else"]) {
+    const her = await ada();
+    v = await open(browser, { session: her.session });
+    page = v.page;
+    mark = `ada2${run}${next.length}`;
+    await writes(page, mark);
+    await api("/auth/logout-all", { token: her.token, method: "POST" });
+    await page.reload();
+    check(await shows(page.getByText(/^Your session ended\. Sign in again/), 10000) && (await page.getByText(mark).count()) === 0, "a session the server ends: the sign-in page says so and shows nothing");
+    await signIn(page, next === "she" ? her : bea);
+    if (next === "she") {
+      await gate(page).waitFor({ state: "detached", timeout: 10000 });
+      await page.goto(`${WEB}/app/pal/?tool=dump`);
+      check(await shows(page.getByText(`Ada dumps ${mark}`, { exact: true })), "when she signs in again it is there");
+    } else await none(page, mark, "when someone else signs in it is gone");
+    noErrors(v, `a session that ends, then ${next}`, /401|Failed to load/);
     await v.close();
   }
 
-  // Two accounts in two tabs: the later sign-in takes this browser; the
-  // other tab shows nothing personal until its person goes on there.
-  const ada = await account("qa-ada@example.com", "qa-ada-password", "Ada");
-  const bea = await account("qa-bea@example.com", "qa-bea-password", "Bea");
-  const v = await open(browser, { signedIn: false });
+  // Without a connection signing out asks first.
+  v = await open(browser, { session: (await ada()).session });
+  page = v.page;
+  await page.goto(`${WEB}/app/pal/?tool=dump`);
+  await dump(page).waitFor();
+  await sleep(4000);
+  await page.route(`${API}/**`, (r) => r.abort());
+  await dump(page).fill(`Ada offline ${run}`);
+  await page.keyboard.press("Enter");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Account" }).or(page.getByRole("tab", { name: "Account" })).first().click().catch(() => undefined);
+  await button(page, "Sign out").first().click();
+  const ask = page.getByRole("dialog", { name: "Sign out anyway?" });
+  check(await shows(ask.getByText("What you changed in your day"), 12000), "what the server hasn't heard of isn't thrown away without asking");
+  await axe(page, "sign out anyway?");
+  await button(ask, "Stay signed in").click();
+  await page.unroute(`${API}/**`);
+  await button(page, "Sign out").first().click();
+  check(await shows(gate(page), 12000), "with the server there it goes out first, and nobody has to be asked");
+  await v.close();
+
+  // Signed in for the tab only: two people, two tabs, and nothing stays.
+  v = await open(browser, { signedIn: false });
   const tab = async (who, path) => {
-    const page = await v.context.newPage();
-    await page.goto(`${WEB}${path}`);
-    await page.evaluate((s) => sessionStorage.setItem("np.session", JSON.stringify(s)), who.session);
-    await page.reload();
-    return page;
+    const p = await v.context.newPage();
+    await p.goto(`${WEB}${path}`);
+    await p.evaluate((s) => sessionStorage.setItem("np.session", JSON.stringify(s)), who.session);
+    await p.reload();
+    return p;
   };
-  const one = await tab(ada, "/app/pal/?tool=dump");
-  await one.getByPlaceholder("A thought, a worry, a to-do").fill(`Ada in tab one ${run}`);
+  const one = await tab(await ada(), "/app/pal/?tool=dump");
+  await dump(one).fill(`Ada in tab one ${run}`);
   await one.keyboard.press("Enter");
-  await one.getByText(`Ada in tab one ${run}`, { exact: true }).waitFor();
-  const two = await tab(bea, "/app/");
-  const heading = (p) => p.getByRole("heading", { level: 1, name: "Another account is open in this browser" });
-  await soon(async () => (await shows(heading(one))) && (await one.getByText(`Ada in tab one ${run}`).count()) === 0, "two tabs: the earlier one steps back and shows nothing");
-  await axe(one, "another account in another tab");
-  await button(one, "Continue here").click();
-  check(await shows(one.getByPlaceholder("A thought, a worry, a to-do")), "Continue here brings it back");
-  check(await shows(heading(two)), "and the other one steps back");
+  const two = await tab(bea, "/app/pal/?tool=dump");
+  await dump(two).waitFor();
+  await sleep(1500);
+  check((await one.getByText(`Ada in tab one ${run}`, { exact: true }).count()) === 1 && (await two.getByText(`Ada in tab one ${run}`).count()) === 0, "two tabs, two people: each sees their own");
+  await one.close();
+  await two.close();
+  const after = await v.context.newPage();
+  await after.goto(`${WEB}/app/`);
+  await gate(after).waitFor();
+  check(!/Ada in tab one|np\.app\.(?:owner|day|palchat)/.test(await held(after)), "and when the tabs are closed nothing of them is left");
+  await v.close();
+
+  // Ada signs out in one tab, Bea signs in in the other, which had her chat open.
+  v = await open(browser, { session: (await ada()).session });
+  page = v.page;
+  mark = `ada3${run}`;
+  await writes(page, mark);
+  const other = await v.context.newPage();
+  await other.goto(`${WEB}/app/pal/?tool=talk`);
+  await other.getByText(`Ada asks ${mark}`).first().waitFor();
+  await other.getByRole("link", { name: "Library" }).click();
+  await other.getByRole("heading", { level: 1, name: "Library" }).waitFor();
+  await page.goto(`${WEB}/app/settings/#account`);
+  await button(page, "Sign out").first().click();
+  await gate(other).waitFor({ timeout: 10000 });
+  await signIn(other, bea);
+  await gate(other).waitFor({ state: "detached", timeout: 10000 });
+  await other.getByRole("link", { name: "Pal" }).click();
+  await other.getByRole("tab", { name: "Talk" }).click();
+  await other.getByLabel("Message to Pal").fill("Bea asks");
+  await other.keyboard.press("Enter");
+  await sleep(2500);
+  check((await other.getByText(mark).count()) === 0 && !(await held(other)).includes(mark), "a tab that had her chat open forgets it, too");
   await v.close();
 });
 

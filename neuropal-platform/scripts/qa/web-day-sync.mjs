@@ -82,16 +82,13 @@ async function device(browser, { vp = VIEWPORTS[0], skin = SKINS[0], signedIn = 
   await ctx.addInitScript(
     ({ api, look, s }) => {
       try {
-        // Once per device (shared by its tabs), then the session once per tab.
+        // Once per device, shared by its tabs: signed in to stay.
         if (!localStorage.getItem("__qa_init")) {
           localStorage.clear();
           localStorage.setItem("__qa_init", "1");
           localStorage.setItem("np.apiBase", api);
           localStorage.setItem("np.appearance.v1", JSON.stringify(look));
-        }
-        if (!sessionStorage.getItem("__qa")) {
-          sessionStorage.setItem("__qa", "1");
-          if (s) sessionStorage.setItem("np.session", JSON.stringify(s));
+          if (s) localStorage.setItem("np.session.kept", JSON.stringify(s));
         }
       } catch {
         /* a browser error page (offline) has no storage */
@@ -129,13 +126,14 @@ const nextSync = (page, timeout = 10000) =>
     () => null,
   );
 
-const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") || "null"));
-const syncedAt = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("np.app.day.v1") || "{}").sync?.syncedAt ?? null);
+// (a session for one tab has its day in that tab)
+const stored = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("np.app.day.v1") ?? localStorage.getItem("np.app.day.v1") ?? "null"));
+const syncedAt = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("np.app.day.v1") ?? localStorage.getItem("np.app.day.v1") ?? "{}").sync?.syncedAt ?? null);
 
 /** After an answer arrived: until the page has taken it (it stamps syncedAt). */
 const adopted = (page, prev) =>
   page
-    .waitForFunction((p) => (JSON.parse(localStorage.getItem("np.app.day.v1") || "{}").sync?.syncedAt ?? null) !== p, prev, { timeout: 5000 })
+    .waitForFunction((p) => (JSON.parse(sessionStorage.getItem("np.app.day.v1") ?? localStorage.getItem("np.app.day.v1") ?? "{}").sync?.syncedAt ?? null) !== p, prev, { timeout: 5000 })
     .then(() => true, () => false);
 
 /** The tab becomes visible again: the app syncs (§8 "When to sync"), and takes the answer. */
@@ -505,13 +503,13 @@ try {
     await two.close();
   }
 
-  console.log("\ntwo accounts in two tabs: a tab that hasn't heard yet that the browser changed hands never writes its day as the other's");
+  console.log("\ntwo accounts in two tabs, each signed in for its tab only: neither ever has the other's day");
   {
     const regB = await post("/auth/register", { email: `qa-day-b-${Date.now().toString(36)}@example.com`, password: "qa-day-password-b", name: "Bea", inviteCode: "np-dev" });
     const bodyB = await regB.json();
     const sessionB = { token: bodyB.token, base: API, user: { id: bodyB.user?.id, email: bodyB.user?.email, name: bodyB.user?.name } };
-    // One tab-only session per tab. `deaf`: the tab never hears the other
-    // tab's storage events, the stand-in for one that hasn't heard yet.
+    // `deaf`: the tab never hears the other tab's storage events, as one that
+    // the browser has put to sleep.
     const signInTab = ({ s, deaf }) => {
       if (!sessionStorage.getItem("__qa_acct")) {
         sessionStorage.setItem("__qa_acct", "1");
@@ -540,15 +538,15 @@ try {
     const held = nextSync(one, 30000);
     await one.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await sleep(500);
-    // …while account B signs in in tab 2: this browser's day becomes B's.
+    // …while account B signs in in tab 2.
     const two = await tab(C, "C-B", "/app/pal/?tool=dump", { init: [signInTab, { s: sessionB, deaf: false }] });
-    check(!JSON.stringify((await stored(two)) ?? {}).includes(secret), "B's sign-in cleared A's day from this browser");
-    // Tab 1 still believes the day is A's. Its answer arrives now.
+    check(!JSON.stringify((await stored(two)) ?? {}).includes(secret), "B's tab starts without anything of A's");
+    // Tab 1's answer arrives now.
     release();
     check(await held, "tab 1's held sync came back");
     await sleep(1500);
     const after = await stored(two);
-    check(!JSON.stringify(after ?? {}).includes(secret), "tab 1 didn't write A's day where B's lives (it read the owner from storage, in the day's lock)", `stored now: ${JSON.stringify(after)?.slice(0, 160)}`);
+    check(!JSON.stringify(after ?? {}).includes(secret), "tab 1 didn't write A's day where B's lives", `stored now: ${JSON.stringify(after)?.slice(0, 160)}`);
     check((await two.getByText(secret, { exact: true }).count()) === 0, "tab 2 never shows A's line");
     await syncNow(two);
     const serverB = (await api("/me/day", sessionB.token)).data;

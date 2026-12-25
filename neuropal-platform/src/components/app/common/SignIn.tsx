@@ -11,6 +11,7 @@ import { apiBaseStore, hostOf, parseBase, saveSession, unreachableServer, userLa
 import { authConfig, fetchMe, register, signIn } from "@/lib/neuropal/account";
 import { ApiError } from "@/lib/neuropal/client";
 import { clearSessionNotice, type SessionNotice } from "@/lib/neuropal/localData";
+import { ownerStore } from "@/lib/neuropal/owner";
 import { normalizePal } from "@/lib/neuropal/look";
 import { useSessionNotice } from "@/lib/neuropal/session";
 import { useStored } from "@/lib/store";
@@ -40,8 +41,7 @@ const sentence = (s: string) => {
 /** How the last session ended, in plain words. */
 function noticeText(n: SessionNotice): string {
   if (n.reason === "deleted") return "Your account is deleted, and everything in it.";
-  const parts = [n.reason === "ended" ? "Your session ended, so you’re signed out here." : "Signed out."];
-  if (n.cleared) parts.push("Your day and the chat with Pal were cleared from this browser.");
+  const parts = [n.reason === "ended" ? "Your session ended. Sign in again: what you wrote is still here." : "Signed out. Your day and the chat with Pal were cleared from this browser."];
   if (n.stopped) parts.push(`${n.stopped === 1 ? "An upload that wasn’t finished was" : `${n.stopped} uploads that weren’t finished were`} stopped.`);
   return parts.join(" ");
 }
@@ -81,7 +81,8 @@ export function SignIn() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [invite, setInvite] = useState("");
-  const [keep, setKeep] = useState(false);
+  // (someone who was kept signed in here, until the server ended it, goes on like that)
+  const [keep, setKeep] = useState(() => ownerStore.get() !== null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [waitUntil, setWaitUntil] = useState(0);
