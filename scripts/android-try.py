@@ -180,6 +180,9 @@ def step(name):
     return run
 
 
+# No dialogs about programs that don't respond: while the emulator wakes up they are
+# about its own ones, and they lie over the app. The log still has the app's.
+shell("settings put global hide_error_dialogs 1")
 # No animations: the apps take that as "less motion", and the dump waits for a still screen.
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0")
 shell("settings put system screen_off_timeout 1800000; settings put system accelerometer_rotation 0; settings put system user_rotation 0")
@@ -189,8 +192,7 @@ adb("logcat", "-c")
 start()
 
 
-@step("sign in")
-def _():
+def sign_in():
     first = find(r"sign in.*|skip the first steps", 60)
     if first and re.match("skip", first[0], re.I):
         shot("00-first-steps")
@@ -210,8 +212,13 @@ def _():
     shot("02-home")
 
 
+step("sign in")(sign_in)
+
+
 @step("library")
 def _():
+    if find(r".*\(field 2\)", 2, need=False):  # a slow start: once more
+        sign_in()
     if not find(r"library\b.*", 4, need=False):
         tap(r"open navigation", 3, need=False)
     tap(r"library\b.*")
@@ -346,10 +353,10 @@ def _():
 
 
 log = adb("logcat", "-d", "-v", "brief", wait=90)
-ours = [line for line in log.splitlines() if re.search(r"ReactNativeJS|flutter|AndroidRuntime|chromium|neuropal|DEBUG", line, re.I)]
+ours = [line for line in log.splitlines() if re.search(r"ReactNativeJS|flutter|AndroidRuntime|chromium|neuropal|DEBUG|ANR in", line, re.I)]
 with open(f"{OUT}/log.txt", "w", encoding="utf-8") as f:
     f.write("\n".join(ours)[-400000:])
-for bad in re.findall(r"^E/AndroidRuntime.*FATAL EXCEPTION.*$|^E/ReactNativeJS.*$|^E/flutter.*$", log, re.M)[:12]:
+for bad in re.findall(rf"^E/AndroidRuntime.*FATAL EXCEPTION.*$|^E/ReactNativeJS.*$|^E/flutter.*$|^.*ANR in {re.escape(APP)}.*$", log, re.M)[:12]:
     faults.append(bad[:200])
     say("✗", bad[:300])
 
