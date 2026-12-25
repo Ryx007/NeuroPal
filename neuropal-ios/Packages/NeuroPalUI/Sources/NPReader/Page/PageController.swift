@@ -42,7 +42,7 @@ final class PageController: NSObject {
         scroll.contentInsetAdjustmentBehavior = .never
         #if DEBUG
         webView.isInspectable = true
-        webView.configuration.userContentController.addUserScript(WKUserScript(source: Self.finger, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        webView.configuration.userContentController.addUserScript(WKUserScript(source: Self.probe + Self.finger, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         #endif
         load()
     }
@@ -67,6 +67,42 @@ final class PageController: NSObject {
         try? await Task.sleep(for: .milliseconds(1000))
     }
 
+    // TEMP-PROBE
+    func probe(_ what: String) async {
+        _ = try? await webView.callAsyncJavaScript("npFinger({ probe: what })", arguments: ["what": what], in: nil, contentWorld: .page)
+        try? await Task.sleep(for: .milliseconds(400))
+    }
+
+    private static let probe = """
+    const NPLOG = { box: null, lines: [], keep: 0 };
+    function npLog(s) {
+      NPLOG.lines.push(s);
+      if (!NPLOG.box) {
+        const d = document.createElement("div"); d.setAttribute("data-np-ui", "");
+        d.style.cssText = "position:fixed;left:6px;right:6px;top:4px;z-index:99;background:#fff;padding:3px";
+        document.documentElement.appendChild(d); NPLOG.box = d;
+      }
+      NPLOG.box.textContent = "";
+      for (const l of NPLOG.lines.slice(-16)) { const e = document.createElement("div"); e.textContent = l; e.style.cssText = "color:#000 !important;font:10px/1.25 monospace !important"; NPLOG.box.appendChild(e); }
+    }
+    if (window !== window.top) addEventListener("message", (e) => {
+      const m = e.data && e.data.__nph; if (!m || (m.type !== "speak" && m.type !== "hush")) return;
+      setTimeout(() => {
+        const h = CSS.highlights.get("np-word"), r = h ? [...h] : [];
+        const b = r[0] ? r[0].getClientRects() : [];
+        const tag = r[0] ? r[0].startContainer.parentElement.tagName : "-";
+        const s = `${m.type[0]} ${m.word} ${m.playing ? "P" : "p"}${m.follow ? "F" : "f"} n${r.length} ${r[0] ? JSON.stringify(String(r[0]).slice(0, 12)) : ""} ${tag} ${b.length ? [b[0].left, b[0].top, b[0].width, b[0].height].map(Math.round).join(",") : "no box"}`;
+        if (/^H/.test(tag) || m.type === "hush" || !b.length) { if (NPLOG.last) npLog(NPLOG.last); NPLOG.last = ""; npLog(s); NPLOG.keep = 2; }
+        else if (NPLOG.keep > 0) { NPLOG.keep -= 1; npLog(s); NPLOG.last = ""; }
+        else NPLOG.last = s;
+      }, 60);
+    });
+    function PROBE(what) {
+      if (what === "noafter") { const c = document.createElement("style"); c.textContent = "html body :is(h1,h2,h3,h4,h5,h6)::after{display:none !important}"; document.head.appendChild(c); }
+    }
+
+    """
+
     /// In the page and in every chapter: the page passes the finger on to the chapter that is showing.
     private static let finger = """
     if (window === window.top) {
@@ -75,6 +111,7 @@ final class PageController: NSObject {
       const m = e.data && e.data.npFinger;
       if (!m) return;
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      if (m.probe) return PROBE(m.probe);
       const send = (type, x, y) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent(type,
         { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y }));
       const at = m.at;
