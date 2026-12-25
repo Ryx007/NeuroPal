@@ -3,8 +3,9 @@ import Testing
 @testable import NPDay
 
 /// Day sync against a real NeuroPal backend, two devices of one account, then
-/// another account on the first device, and the first account deleted. Off unless NP_E2E_HOST is set
-/// (see RealServerTests in NPCoreTests; invite code NP_E2E_INVITE, else np-e2e).
+/// another account on the first device and the first one back, and at last
+/// deleted. Off unless NP_E2E_HOST is set (see RealServerTests in NPCoreTests;
+/// invite code NP_E2E_INVITE, else np-e2e).
 @MainActor
 @Suite("Day sync on a real server", .enabled(if: ProcessInfo.processInfo.environment["NP_E2E_HOST"] != nil))
 struct DaySyncRealServerTests {
@@ -16,8 +17,8 @@ struct DaySyncRealServerTests {
         func cancel() {}
     }
 
-    private func device(_ day: DayData = .starter) -> (store: DayStore, session: AppSession, sync: DaySync) {
-        let store = DayStore(day: day, fileURL: nil, chatURL: nil)
+    private func device(_ day: DayData = .starter, file: URL? = nil) -> (store: DayStore, session: AppSession, sync: DaySync) {
+        let store = DayStore(day: day, fileURL: file, chatURL: nil)
         let session = AppSession(host: host, store: MemorySessionStore(), makeAPI: { HTTPNeuroPalAPI(host: $0) })
         return (store, session, DaySync(store: store, session: session, defaults: nil, timer: { _, _ in Never() }, now: { Date() }))
     }
@@ -27,7 +28,7 @@ struct DaySyncRealServerTests {
         var before = DayData.sample
         before.addDump("written before there was an account")
         before.recordCheckIn(.yellow, level: 0.5, at: Date().addingTimeInterval(-600))
-        let phone = device(before)
+        let phone = device(before, file: FileManager.default.temporaryDirectory.appending(path: "day-\(UUID().uuidString).json"))
         let pad = device()
         phone.sync.start()
         pad.sync.start()
@@ -68,7 +69,8 @@ struct DaySyncRealServerTests {
         await pad.sync.syncNow()
         #expect(pad.store.day.syncBody == settled)
 
-        // Someone else signs in on the phone.
+        // Someone else signs in on the phone, before its last line was sent.
+        phone.store.addDump("not sent yet")
         phone.session.signOut()
         try await phone.session.register(email: "x-\(email)", password: "correct horse", name: nil, inviteCode: invite)
         await phone.sync.syncNow()
@@ -77,12 +79,20 @@ struct DaySyncRealServerTests {
         await pad.sync.syncNow()
         #expect(pad.store.day.dump.count == 1, "and nothing happened to the first account's day")
 
+        // The first one is back: the line was only put away.
+        phone.session.signOut()
+        try await phone.session.signIn(email: email, password: "correct horse")
+        await phone.sync.syncNow()
+        await pad.sync.syncNow()
+        #expect(pad.store.day.dump.map(\.text).contains("not sent yet") && pad.store.day.dump.count == 2)
+        #expect(phone.store.day.syncBody == pad.store.day.syncBody)
+
         // The first account is deleted: the password is needed, and nothing stays.
         pad.session.onAccountDeleted = { pad.store.startOver() }
         await #expect(throws: APIError.forbidden("the password is not right")) {
             try await pad.session.deleteAccount(password: "wrong horse")
         }
-        #expect(pad.session.phase == .signedIn && pad.store.day.dump.count == 1)
+        #expect(pad.session.phase == .signedIn && pad.store.day.dump.count == 2)
         try await pad.session.deleteAccount(password: "correct horse")
         #expect(pad.session.phase == .signedOut && pad.store.day == .starter)
         await #expect(throws: APIError.server(status: 401, message: "invalid email or password")) {
