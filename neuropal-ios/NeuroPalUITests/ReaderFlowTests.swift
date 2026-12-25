@@ -13,7 +13,7 @@ final class ReaderFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-NPMock", "1", "-NPScreen", "reader"] + (document.map { ["-NPDoc", $0] } ?? []) + more
         app.launch()
-        XCTAssertTrue(status(app).waitForExistence(timeout: 30), "nothing to read")
+        wait("nothing to read", 30) { status(app).exists && page(app) > 0 }
         return app
     }
 

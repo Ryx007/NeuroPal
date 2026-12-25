@@ -335,7 +335,6 @@ struct SearchPanel: View {
                 (Text(hit.before + " ") + Text(hit.match).font(theme.font(.bodyBold, size: 16, relativeTo: .body)).foregroundColor(theme.accentText) + Text(" " + hit.after))
                     .font(theme.bodyFont)
                     .foregroundStyle(theme.onSurface)
-                    .lines(3)
                     .multilineTextAlignment(.leading)
                 Text(["Page \(page)", chapter].compactMap { $0 }.joined(separator: ", ")).font(theme.footnote).foregroundStyle(theme.onSurfaceVariant).multilineTextAlignment(.leading)
             }
@@ -363,12 +362,12 @@ struct SearchField: View {
             TextField(prompt, text: $text, prompt: theme.prompt(prompt))
                 .font(theme.bodyFont)
                 .foregroundStyle(theme.onSurface)
-                .accessibilityLabel(prompt)
                 .focused(focused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .frame(minHeight: 48)
+                .accessibilityLabel(prompt)
             if !text.isEmpty {
                 Button { text = "" } label: { Label("Clear", systemImage: "xmark.circle.fill") }
                     .labelStyle(.iconOnly)

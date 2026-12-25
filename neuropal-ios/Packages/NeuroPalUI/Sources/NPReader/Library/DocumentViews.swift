@@ -200,7 +200,7 @@ struct ContinueCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Continue reading").font(theme.footnote).foregroundStyle(theme.onSurfaceVariant)
-                    Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lines(3)
+                    Text(document.title).font(theme.sectionTitle).foregroundStyle(theme.onSurface).lines(5)
                     if !document.byline.isEmpty { Text(document.byline).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lines(1) }
                     if !place.isEmpty { Text(place).font(theme.secondLine).foregroundStyle(theme.onSurfaceVariant).lines(2) }
                 }
