@@ -81,8 +81,8 @@ final class AccessibilityAuditTests: XCTestCase {
             // A slider says its name and value itself; the words above it are for the eye.
             return element == nil && screen == "settings-reading"
         case .hitRegion:
-            // Nothing to tap: the dots that say which step it is.
-            return element?.elementType == .other
+            // Nothing to tap: the dots that say which step it is; words that can be held to copy them.
+            return element?.elementType == .other || element?.elementType == .staticText
         case .dynamicType:
             // Titles and buttons in the system's bars stop growing (a long press
             // shows them large), and widgets don't grow with the app's text.

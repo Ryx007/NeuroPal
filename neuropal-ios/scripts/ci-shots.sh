@@ -51,21 +51,13 @@ case "$WHICH" in
   ipad) ID=$(pick '^iPad (Air|Pro) 11-inch|^iPad Air') ;;
   *) echo "iphone or ipad?"; exit 2 ;;
 esac
-# This one time instead of the iPhone's pictures: the UI tests (every screen
-# through Xcode's accessibility audit). The next commit takes it out again.
-if [ "$WHICH" = iphone ]; then
-  brew install --quiet xcodegen >/dev/null 2>&1
-  NP_IPHONE_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1800 zsh "$HERE/mac-build.sh" ui-test iphone 2>&1 | tee "$OUT/audit.txt"
-  cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
-  exit 0
-fi
+# One time: on the iPad the UI tests instead of the pictures. The next commit takes it out again.
 if [ "$WHICH" = ipad ]; then
   brew install --quiet xcodegen >/dev/null 2>&1
   mkdir -p "$OUT"; ABS=$(cd "$OUT" && pwd)
-  TEST_RUNNER_NP_OUT="$ABS" NP_ONLY_TESTING=NeuroPalUITests/TurnTests NP_IPAD_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1500 \
-    zsh "$HERE/mac-build.sh" ui-test ipad 2>&1 | tee "$OUT/turn.txt"
+  TEST_RUNNER_NP_OUT="$ABS" NP_IPAD_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=1900 \
+    zsh "$HERE/mac-build.sh" ui-test ipad 2>&1 | tee "$OUT/audit.txt"
   cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
-  ls "$ABS"/turn-*.png >/dev/null 2>&1 || xcrun xcresulttool export attachments --path "$PWD"/dd/Logs/Test/*.xcresult --output-path "$OUT/attachments"
   exit 0
 fi
 say "starting $WHICH $ID"
@@ -114,6 +106,9 @@ while IFS='|' read -r name devices looks size wait args; do
     say "$name $look"
   done
 done < "$HERE/shots.txt"
+brew install --quiet xcodegen >/dev/null 2>&1
+NP_ONLY_TESTING=NeuroPalUITests/TreeTests NP_IPHONE_ID="$ID" NP_DERIVED="$PWD/dd" NP_UITEST_TIMEOUT=900 zsh "$HERE/mac-build.sh" ui-test iphone 2>&1 | tail -3
+cp "$PWD/dd.uitest.log" "$OUT/uitest.log"
 limit 60 xcrun simctl shutdown "$ID" >/dev/null 2>&1
 
 python3 -m pip install --quiet --break-system-packages pillow >/dev/null 2>&1 || python3 -m pip install --quiet pillow

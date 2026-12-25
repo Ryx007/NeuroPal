@@ -40,7 +40,6 @@ enum SettingsPlace: String, Hashable, Identifiable {
 /// Settings: a list of topics, each with what is set now. A topic opens its
 /// page; on a wide screen the page stands beside the list.
 public struct SettingsRootView: View {
-    @Environment(\.npTheme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [SettingsPlace] = SettingsPlace.launch.map { [$0] } ?? []
 
@@ -53,8 +52,7 @@ public struct SettingsRootView: View {
             NavigationStack(path: $path) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
-                        Text("Settings").font(theme.pageTitle()).tracking(theme.displayTracking).foregroundStyle(theme.onSurface)
-                            .accessibilityAddTraits(.isHeader)
+                        SettingsTitle()
                         ForEach(SettingsPlace.topics, id: \.self) { group in
                             VStack(spacing: 0) {
                                 ForEach(group) { place in
@@ -76,70 +74,57 @@ public struct SettingsRootView: View {
     }
 }
 
-/// The list at the left, the open topic at the right.
+/// The list at the left, the open topic at the right. (Two stacks: a split view
+/// inside a tab keeps the room it had at the top when an iPad is turned, and its
+/// titles end up under the bar.)
 private struct SettingsBeside: View {
     @Environment(\.npTheme) private var theme
-    @Environment(\.tabBarPlacement) private var bar
     @Binding var path: [SettingsPlace]
 
     private var topic: SettingsPlace { path.first ?? .look }
 
     var body: some View {
-        switch DebugLaunch.string("NPTry") {
-        case "b": columns.id(bar == .sidebar)
-        case "c": stacks
-        default: columns
-        }
-    }
-
-    private var columns: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
-            list
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { NPBarTitle("Settings") }
-                .toolbar(removing: .sidebarToggle)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 330, max: 380)
-        } detail: {
-            page
-        }
-        .navigationSplitViewStyle(.balanced)
-    }
-
-    private var stacks: some View {
         HStack(spacing: 0) {
-            NavigationStack { list.toolbar(.hidden, for: .navigationBar) }.frame(width: 330)
-            page
-        }
-    }
-
-    private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                ForEach(SettingsPlace.topics, id: \.self) { group in
-                    VStack(spacing: 4) {
-                        ForEach(group) { place in
-                            let on = place == topic
-                            Button { path = [place] } label: {
-                                TopicRow(place: place, arrow: false).padding(.horizontal, 12)
-                                    .background(theme.controlShape.fill(on ? theme.selected : Color.clear))
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        SettingsTitle().padding(.horizontal, 12)
+                        ForEach(SettingsPlace.topics, id: \.self) { group in
+                            VStack(spacing: 4) {
+                                ForEach(group) { place in
+                                    let on = place == topic
+                                    Button { path = [place] } label: {
+                                        TopicRow(place: place, arrow: false).padding(.horizontal, 12)
+                                            .background(theme.controlShape.fill(on ? theme.selected : Color.clear))
+                                    }
+                                    .buttonStyle(.npRow)
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
                             }
-                            .buttonStyle(.npRow)
-                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 24)
                 }
+                .background(NPBackground())
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationTitle("Settings")
             }
-            .padding(12)
+            .frame(width: 330)
+            NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = [topic] + $0 })) {
+                SettingsPage(place: topic).navigationDestination(for: SettingsPlace.self) { SettingsPage(place: $0) }
+            }
+            .id(topic)
         }
-        .background(NPBackground())
-        .navigationTitle("Settings")
     }
+}
 
-    private var page: some View {
-        NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = [topic] + $0 })) {
-            SettingsPage(place: topic).navigationDestination(for: SettingsPlace.self) { SettingsPage(place: $0) }
-        }
-        .id(topic)
+private struct SettingsTitle: View {
+    @Environment(\.npTheme) private var theme
+
+    var body: some View {
+        Text("Settings").font(theme.pageTitle()).tracking(theme.displayTracking).foregroundStyle(theme.onSurface)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
